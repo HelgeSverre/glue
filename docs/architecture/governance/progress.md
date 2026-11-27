@@ -16,6 +16,26 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 4 — One session lookup
+
+**Scope.** Four independent implementations walked `~/.glue/sessions/*/meta.json`.
+
+**Evidence.** `SessionStore.listSessions` (canonical), a verbatim re-walk in
+`session_command.dart`, `_findSessionOrReport` (which re-listed everything to
+find one id), and `trace_command.dart`'s `findLatestSession` +
+`_loadSessionMeta` (which checked `meta.json` exists *and* then re-listed).
+
+**Changed.** `SessionStore.findSession(sessionsDir, id)` is the one lookup.
+`session_command.listSessions` is now a one-line enrichment over
+`SessionStore.listSessions` (it only adds the surface's runtime-patch fields),
+`_findSessionOrReport` and `trace_command` both call `findSession`, and
+`findLatestSession` lost its redundant directory check.
+
+**Verification.** CLI `session_command` and `trace_command` suites green (273
+tests across the touched paths); analyze clean.
+
+---
+
 ## Round 3 — One resolver for the Glue home directory
 
 **Scope.** Five places decided where Glue keeps its data, and they disagreed

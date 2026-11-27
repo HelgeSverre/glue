@@ -531,6 +531,19 @@ class SessionStore {
     return sessions;
   }
 
+  /// Finds one saved session by id, or `null` when it does not exist.
+  ///
+  /// The single lookup path for `glue session show|apply|export|diff`,
+  /// `glue trace`, and the resume pickers. Callers that need to
+  /// distinguish "missing" from "unparseable" should check for the
+  /// `meta.json` file themselves first.
+  static SessionMeta? findSession(String sessionsDir, String sessionId) {
+    for (final meta in listSessions(sessionsDir)) {
+      if (meta.id.value == sessionId) return meta;
+    }
+    return null;
+  }
+
   /// Loads the conversation log for a session from its [sessionDir].
   static List<Map<String, dynamic>> loadConversation(String sessionDir) {
     final file = File(p.join(sessionDir, 'conversation.jsonl'));

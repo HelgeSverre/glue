@@ -17,29 +17,15 @@ import 'package:path/path.dart' as p;
 /// `cli/lib/src/app.dart` `_captureRuntimePatch`); these are the
 /// host-side commands that turn it into something useful.
 
-/// Loads all sessions from the on-disk store sorted by start time
-/// descending. Sessions without a runtime patch on disk are still
-/// listed — call sites distinguish via [SessionSummary.patchPath].
-List<SessionSummary> listSessions(Environment env) {
-  final dir = Directory(env.sessionsDir);
-  if (!dir.existsSync()) return const [];
-  final metas = <SessionMeta>[];
-  for (final entry in dir.listSync().whereType<Directory>()) {
-    final metaFile = File(p.join(entry.path, 'meta.json'));
-    if (!metaFile.existsSync()) continue;
-    try {
-      metas.add(
-        SessionMeta.fromJson(
-          jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>,
-        ),
-      );
-    } catch (_) {
-      /* skip corrupt meta */
-    }
-  }
-  metas.sort((a, b) => b.startTime.compareTo(a.startTime));
-  return metas.map((m) => SessionSummary.from(m, env)).toList();
-}
+/// All sessions, newest first, with the runtime-patch information this
+/// surface needs. Sessions without a patch on disk are still listed —
+/// call sites distinguish via [SessionSummary.patchPath].
+///
+/// Discovery and sorting live in [SessionStore.listSessions]; this only
+/// adds the surface-specific enrichment.
+List<SessionSummary> listSessions(Environment env) => SessionStore.listSessions(
+  env.sessionsDir,
+).map((meta) => SessionSummary.from(meta, env)).toList();
 
 class SessionSummary {
   final SessionMeta meta;
@@ -396,14 +382,12 @@ class SessionListCommand extends Command<int> {
 /// Dart stack trace to the user (M16). Callers return a non-zero exit code
 /// when this returns null.
 SessionSummary? _findSessionOrReport(Environment env, String id) {
-  final matches = listSessions(
-    env,
-  ).where((s) => s.meta.id.value == id).toList();
-  if (matches.isEmpty) {
+  final meta = SessionStore.findSession(env.sessionsDir, id);
+  if (meta == null) {
     stderr.writeln('Session not found: $id');
     return null;
   }
-  return matches.first;
+  return SessionSummary.from(meta, env);
 }
 
 class SessionShowCommand extends Command<int> {
