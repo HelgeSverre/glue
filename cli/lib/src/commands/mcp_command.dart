@@ -169,7 +169,7 @@ class McpAddCommand extends Command<int> {
     final writer = McpConfigWriter(userConfigPath(env));
     try {
       writer.addServer(spec, overwrite: results.flag('force'));
-    } on McpConfigWriteError catch (e) {
+    } on ConfigWriteError catch (e) {
       stderr.writeln(e.message);
       return 1;
     }
@@ -347,7 +347,7 @@ class McpRemoveCommand extends Command<int> {
 
     try {
       writer.removeServer(id);
-    } on McpConfigWriteError catch (e) {
+    } on ConfigWriteError catch (e) {
       stderr.writeln(e.message);
       return 1;
     }
@@ -404,7 +404,7 @@ Future<int> _setEnabled(ArgResults results, {required bool enabled}) async {
   final writer = McpConfigWriter(userConfigPath(env));
   try {
     writer.setEnabled(id, enabled);
-  } on McpConfigWriteError catch (e) {
+  } on ConfigWriteError catch (e) {
     stderr.writeln(e.message);
     return 1;
   }

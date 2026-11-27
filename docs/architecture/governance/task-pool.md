@@ -24,8 +24,8 @@ mechanically expressible, and record the round in `progress.md`.
 |---|------|--------|-------|
 | 6 | Single session-listing/lookup implementation | done | `SessionStore.listSessions` + new `SessionStore.findSession`; `session_command` and `trace_command` delegate. |
 | 7 | Single `GLUE_HOME` resolver | done | `glue_core`'s `resolveGlueDir`; `Environment`, `GlueConfig`, `setup`, `completions` and the runtime bootstrap all use it. |
-| 8 | One atomic-write + one dir-permission helper | open | `storage/file_utils.dart:atomicWrite` is canonical; `conversation_config_writer`, `mcp_config_writer` (×2), `credential_store` hand-roll it. `chmod` guarding duplicated 4×. |
-| 9 | One YAML-surgical config writer | open | `McpConfigWriter` and `ConversationConfigWriter` share read→edit→validate→rename; two identical error types. |
+| 8 | One atomic-write + one dir-permission helper | done | `atomicWrite` is now exported and used by every writer; `chmod` guarding remains in `file_utils` + credential store by design. |
+| 9 | One YAML-surgical config writer | done | `ConfigYamlWriter`; both writers keep only their semantic operations, one `ConfigWriteError`. |
 | 10 | One table formatter for non-interactive output | open | `TableFormatter` exists; 6 hand-rolled column padders + 3 box-table renderers. ~150 LOC. |
 | 11 | One box/frame renderer | open | `ui/box.dart` vs `ui/panel_modal.dart` (heavy/tape borders); `Box.heavy`/`Box.rounded` are dead. |
 | 12 | Move POSIX `shQuote` to `glue_core` | open | 3 identical copies across three packages, because it lives in the topmost package. |

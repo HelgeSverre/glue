@@ -16,6 +16,48 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 5 — One config.yaml write engine
+
+**Scope.** `McpConfigWriter` and `ConversationConfigWriter` each implemented
+"read → follow symlinks → bootstrap from template → refuse a non-mapping root
+→ scoped `yaml_edit` mutation → re-parse to validate → replace atomically",
+with two identical error types. Three further call sites
+(`catalog_refresh_service`, `config`, `catalog` commands) hand-rolled the
+tmp+rename step.
+
+**Evidence.** `grep .tmp` in `lib/` outside `atomicWrite` found five copies,
+one of which (`McpConfigWriter`) used a *fixed* `.tmp` name (collision-prone)
+and lacked the symlink-cycle guard that `ConversationConfigWriter` had. The
+reason the CLI duplicated the recipe: `atomicWrite` was not exported from the
+`glue_harness` barrel.
+
+**Changed.**
+
+- New `ConfigYamlWriter` (`glue_harness/src/config/config_yaml_writer.dart`):
+  symlink resolution with cycle detection, template bootstrap, root-type
+  refusal, scoped mutation, validation hook, atomic write. One
+  `ConfigWriteError` replaces `McpConfigWriteError` and
+  `ConversationConfigWriteError`.
+- `McpConfigWriter` and `ConversationConfigWriter` keep only their semantic
+  operations; the MCP writer's four add-server cases are preserved, and the
+  comments-only-root case now routes through the shared `replace()`.
+- `catalog_refresh_service`, `config init` and `catalog refresh` call
+  `atomicWrite`; `file_utils.dart` is exported from the harness barrel.
+
+Behaviour change (a fix, not a regression): `McpConfigWriter` now refuses to
+append to a file whose YAML is malformed, and follows symlinks like the
+conversation writer always did.
+
+**Verification.** 50 config-writer tests + the MCP and catalog command suites
+green; analyze clean.
+
+**Anti-regression.** `check_architecture` forbids `.tmp`/`.bak` literals
+anywhere outside `file_utils.dart`, with an allowlist of two documented
+exceptions (the credential store's secure-write sequence, and the doctor's
+scan for stale temp files).
+
+---
+
 ## Round 4 — One session lookup
 
 **Scope.** Four independent implementations walked `~/.glue/sessions/*/meta.json`.

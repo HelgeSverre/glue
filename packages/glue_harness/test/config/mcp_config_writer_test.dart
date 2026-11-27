@@ -118,7 +118,7 @@ mcp:
       writer.addServer(const McpStdioServerSpec(id: 'x', command: 'a'));
       expect(
         () => writer.addServer(const McpStdioServerSpec(id: 'x', command: 'b')),
-        throwsA(isA<McpConfigWriteError>()),
+        throwsA(isA<ConfigWriteError>()),
       );
 
       writer.addServer(
@@ -363,7 +363,7 @@ mcp:
 
       expect(
         () => McpConfigWriter(configPath).removeServer('missing'),
-        throwsA(isA<McpConfigWriteError>()),
+        throwsA(isA<ConfigWriteError>()),
       );
     });
   });
@@ -392,7 +392,7 @@ mcp:
 
       expect(
         () => McpConfigWriter(configPath).setEnabled('ghost', true),
-        throwsA(isA<McpConfigWriteError>()),
+        throwsA(isA<ConfigWriteError>()),
       );
     });
   });
@@ -454,7 +454,7 @@ mcp:
         () => McpConfigWriter(
           configPath,
         ).updateAuth('ghost', auth: const McpOAuthAuth()),
-        throwsA(isA<McpConfigWriteError>()),
+        throwsA(isA<ConfigWriteError>()),
       );
     });
   });

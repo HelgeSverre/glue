@@ -96,7 +96,7 @@ reasoning:
       () => ConversationConfigWriter(
         configPath,
       ).setReasoning(const ReasoningConfig(effort: ReasoningEffort.high)),
-      throwsA(isA<ConversationConfigWriteError>()),
+      throwsA(isA<ConfigWriteError>()),
     );
     expect(File(configPath).readAsStringSync(), original);
   });

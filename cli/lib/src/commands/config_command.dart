@@ -30,13 +30,9 @@ ConfigInitResult initUserConfig(Environment environment, {bool force = false}) {
   if (existed && !force) {
     return ConfigInitResult(status: ConfigInitStatus.exists, path: path);
   }
-  file.parent.createSync(recursive: true);
-  // Atomic write (tmp + rename) so a kill mid-write can't leave a truncated
-  // config.yaml — matters most for `--force`, which overwrites a working
-  // file (L8).
-  final tmp = File('$path.tmp');
-  tmp.writeAsStringSync(buildConfigTemplate());
-  tmp.renameSync(path);
+  // Atomic write so a kill mid-write can't leave a truncated config.yaml —
+  // matters most for `--force`, which overwrites a working file (L8).
+  atomicWrite(file, buildConfigTemplate());
   return ConfigInitResult(
     status: existed ? ConfigInitStatus.overwritten : ConfigInitStatus.created,
     path: path,

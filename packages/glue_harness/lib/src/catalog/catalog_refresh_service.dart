@@ -7,6 +7,8 @@ library;
 
 import 'dart:io';
 
+import 'package:glue_harness/src/storage/file_utils.dart';
+
 import 'package:glue_harness/src/catalog/remote_catalog_fetcher.dart';
 
 class CatalogRefreshService {
@@ -24,11 +26,7 @@ class CatalogRefreshService {
     final result = await fetcher.fetch(url, ifModifiedSince: ifModifiedSince);
     switch (result) {
       case FetchUpdated(:final yaml):
-        final file = File(cachePath);
-        file.parent.createSync(recursive: true);
-        final tmp = File('$cachePath.tmp');
-        tmp.writeAsStringSync(yaml);
-        tmp.renameSync(file.path);
+        atomicWrite(File(cachePath), yaml);
       case FetchNotModified():
       case FetchFailed():
         // No-op — keep the existing cache. Logging is the caller's concern.

@@ -128,13 +128,10 @@ void _checkSingleSourceRules(Directory root, List<String> failures) {
     why: 'use atomicWrite() from storage/file_utils.dart, not a hand-rolled '
         'tmp+rename',
     allowed: const {
-      // task #8: each of these re-implements atomicWrite().
-      'packages/glue_harness/lib/src/config/conversation_config_writer.dart',
-      'packages/glue_harness/lib/src/config/mcp_config_writer.dart',
-      'packages/glue_harness/lib/src/catalog/catalog_refresh_service.dart',
+      // The credential store must write 0600 *before* the rename, which
+      // atomicWrite does for the temp file but not for an existing target
+      // with looser mode; it keeps its own secure sequence.
       'packages/glue_strategies/lib/src/credentials/credential_store.dart',
-      'cli/lib/src/commands/config_command.dart',
-      'cli/lib/src/commands/catalog_command.dart',
       // The doctor scans for leftover `.tmp` files by name.
       'cli/lib/src/doctor/doctor.dart',
     },

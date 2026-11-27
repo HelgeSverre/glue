@@ -90,10 +90,7 @@ Future<RefreshOutcome> refreshCatalog({
           failures.add((uri: uri, reason: 'invalid catalog: $invalid'));
         } else {
           final file = File(cachePath);
-          file.parent.createSync(recursive: true);
-          final tmp = File('$cachePath.tmp');
-          tmp.writeAsStringSync(yaml);
-          tmp.renameSync(file.path);
+          atomicWrite(file, yaml);
           return RefreshWrote(uri: uri, bytes: file.lengthSync());
         }
       case FetchNotModified():
