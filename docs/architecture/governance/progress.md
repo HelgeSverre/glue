@@ -16,6 +16,25 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 6 — One POSIX quoting implementation
+
+**Scope.** `shQuote` existed three times, byte-identical, in three layers.
+
+**Evidence.** `glue_runtimes/src/common/shell_quote.dart` (10 call sites),
+`GrepTool._shQuote` in `glue_harness/src/agent/tools.dart`, and
+`ShellCompleter._shellEscape` in `glue_strategies/src/shell/shell_completer.dart`.
+The harness had also grown a tilde-aware variant (`_shQuotePath`) that the
+other two needed and did not have.
+
+**Changed.** `glue_core/src/shell_quote.dart` owns `shQuote` and
+`shQuotePath`; the runtimes copy is deleted and its three importers use
+`glue_core`, the harness and strategy copies are deleted, and the tilde-aware
+behaviour is now available everywhere. 9 new tests.
+
+**Verification.** glue_core suite green; analyze clean across the workspace.
+
+---
+
 ## Round 5 — One config.yaml write engine
 
 **Scope.** `McpConfigWriter` and `ConversationConfigWriter` each implemented

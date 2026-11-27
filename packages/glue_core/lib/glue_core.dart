@@ -11,6 +11,7 @@
 ///
 /// - Identity types ([SessionId], [ProjectId], …)
 /// - Glue's on-disk locations ([resolveGlueDir] and friends)
+/// - POSIX shell quoting ([shQuote], [shQuotePath])
 /// - Conversation messages and tool-call vocabulary ([Message],
 ///   [ToolCall], [LlmChunk], [Tool], [ToolResult])
 /// - The agent event vocabulary ([AgentEvent] and variants) — the single
@@ -30,6 +31,7 @@ export 'package:glue_core/src/model_catalog.dart';
 export 'package:glue_core/src/model_ref.dart';
 export 'package:glue_core/src/running_command_handle.dart';
 export 'package:glue_core/src/runtime_event.dart';
+export 'package:glue_core/src/shell_quote.dart';
 export 'package:glue_core/src/tool.dart';
 export 'package:glue_core/src/usage_report.dart';
 export 'package:glue_core/src/usage_stats.dart';

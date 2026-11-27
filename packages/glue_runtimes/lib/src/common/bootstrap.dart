@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:glue_runtimes/src/common/host_bundle.dart';
 import 'package:glue_runtimes/src/common/runtime_exception.dart';
-import 'package:glue_runtimes/src/common/shell_quote.dart';
+import 'package:glue_core/glue_core.dart';
 
 /// Result of a successful workspace bootstrap.
 class BootstrapResult {
