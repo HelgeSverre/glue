@@ -16,6 +16,43 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 3 — One resolver for the Glue home directory
+
+**Scope.** Five places decided where Glue keeps its data, and they disagreed
+whenever `GLUE_HOME` was set.
+
+**Evidence.**
+
+- `Environment.glueDir` (canonical, expands `~`).
+- `GlueConfig.load` re-derived `$HOME/.glue/{config.yaml,cache,models,credentials}`
+  inline whenever `environment == null` — silently ignoring `GLUE_HOME`.
+- `setup_command.dart` built `$GLUE_HOME ?? $HOME/.glue` by hand, without
+  expanding `~`.
+- `completions_command.dart` joined `$HOME/.glue/completions` by hand.
+- `host_bundle.dart` (glue_runtimes, *below* the harness and therefore unable
+  to import `Environment`) read `GLUE_HOME` itself.
+
+**Changed.**
+
+- `glue_core/src/glue_home.dart` is the single rule:
+  `resolveGlueDir({vars, home})` → `$GLUE_HOME` (tilde-expanded) → `$HOME/.glue`
+  → `$USERPROFILE/.glue` → `./.glue`. Plus `expandTildePath`, now the one tilde
+  implementation (the strategies `expandUserPath` delegates to it).
+- `Environment.glueDir` delegates; `GlueConfig.load` resolves one
+  `Environment` up front so config, catalog cache, models override and
+  credentials can no longer disagree; `setup`, `completions` and
+  `host_bundle` all call `resolveGlueDir`.
+- 15 new tests in `glue_core/test/glue_home_test.dart`.
+
+**Verification.** `dart analyze --fatal-infos` clean; glue_core, glue_runtimes,
+glue_harness and the CLI config/commands/doctor suites green.
+
+**Anti-regression.** `check_architecture` now forbids reading
+`Platform.environment['GLUE_HOME']` or hand-joining `$home/.glue` outside
+`glue_core/src/glue_home.dart` — with **no** allowlist.
+
+---
+
 ## Round 2 — Break the `glue_strategies` → `glue_server` inversion
 
 **Scope.** `glue_strategies` (rank: strategies) depended on `glue_server`

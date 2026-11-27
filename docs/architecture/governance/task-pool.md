@@ -22,8 +22,8 @@ mechanically expressible, and record the round in `progress.md`.
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 6 | Single session-listing/lookup implementation | open | 4 impls: `SessionStore.listSessions` (canonical), `session_command.dart:29`, `session_command.dart:403`, `trace_command.dart:97`. ~60 LOC + 11 call sites. |
-| 7 | Single `GLUE_HOME` resolver | open | `Environment.glueDir` (canonical) + `setup_command.dart:17`, `host_bundle.dart:259`, `glue_config.dart:274/304/316` (silently ignores `GLUE_HOME`). |
+| 6 | Single session-listing/lookup implementation | done | `SessionStore.listSessions` + new `SessionStore.findSession`; `session_command` and `trace_command` delegate. |
+| 7 | Single `GLUE_HOME` resolver | done | `glue_core`'s `resolveGlueDir`; `Environment`, `GlueConfig`, `setup`, `completions` and the runtime bootstrap all use it. |
 | 8 | One atomic-write + one dir-permission helper | open | `storage/file_utils.dart:atomicWrite` is canonical; `conversation_config_writer`, `mcp_config_writer` (×2), `credential_store` hand-roll it. `chmod` guarding duplicated 4×. |
 | 9 | One YAML-surgical config writer | open | `McpConfigWriter` and `ConversationConfigWriter` share read→edit→validate→rename; two identical error types. |
 | 10 | One table formatter for non-interactive output | open | `TableFormatter` exists; 6 hand-rolled column padders + 3 box-table renderers. ~150 LOC. |

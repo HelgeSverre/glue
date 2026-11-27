@@ -103,12 +103,9 @@ void _checkSingleSourceRules(Directory root, List<String> failures) {
   _forbidPattern(
     root,
     pattern: RegExp(r"""Platform\.environment\[['"]GLUE_HOME"""),
-    owner: 'packages/glue_harness/lib/src/core/environment.dart',
-    why: 'GLUE_HOME is resolved by Environment',
-    // The runtimes package sits below the harness and cannot import
-    // Environment; it is fixed by passing the session dir in instead
-    // (task #7).
-    allowed: const {'packages/glue_runtimes/lib/src/common/host_bundle.dart'},
+    owner: 'packages/glue_core/lib/src/glue_home.dart',
+    why: 'GLUE_HOME is resolved by resolveGlueDir',
+    allowed: const {},
     failures: failures,
   );
 
@@ -117,14 +114,9 @@ void _checkSingleSourceRules(Directory root, List<String> failures) {
   _forbidPattern(
     root,
     pattern: RegExp(r"""\$(?:home|HOME)/\.glue|p\.join\(home, ['"]\.glue"""),
-    owner: 'packages/glue_harness/lib/src/core/environment.dart',
-    why: 'build glue paths from Environment, not from a hand-rolled home join',
-    allowed: const {
-      // task #7: these fall back to a hand-rolled home join when no
-      // Environment is supplied.
-      'packages/glue_harness/lib/src/config/glue_config.dart',
-      'cli/lib/src/commands/completions_command.dart',
-    },
+    owner: 'packages/glue_core/lib/src/glue_home.dart',
+    why: 'build glue paths with resolveGlueDir, not a hand-rolled home join',
+    allowed: const {},
     failures: failures,
   );
 
@@ -165,6 +157,8 @@ void _forbidPattern(
       final hits = <int>[];
       final lines = file.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
+        // Documentation may mention a path without resolving it.
+        if (_isCommentLine(lines[i])) continue;
         if (pattern.hasMatch(lines[i])) hits.add(i + 1);
       }
       if (hits.isEmpty) continue;
@@ -182,7 +176,7 @@ const _ratchets = <String, _Ratchet>{
     description: '`catch (_) {}` blocks with no statement and no explanation',
   ),
   'env-readers': _Ratchet(
-    budget: 19,
+    budget: 18,
     description: 'library files that read `Platform.environment` directly',
   ),
   'console-writers': _Ratchet(
@@ -256,6 +250,11 @@ class _Ratchet {
   const _Ratchet({required this.budget, required this.description});
   final int budget;
   final String description;
+}
+
+bool _isCommentLine(String line) {
+  final t = line.trimLeft();
+  return t.startsWith('//') || t.startsWith('*') || t.startsWith('/*');
 }
 
 Iterable<Directory> _libDirs(Directory root) {

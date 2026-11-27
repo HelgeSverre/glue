@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:glue_core/glue_core.dart';
 import 'package:path/path.dart' as p;
 
 /// Result of building a host-side workspace bundle.
@@ -100,7 +101,7 @@ Future<HostBundle> buildHostBundle({
     );
   }
 
-  final baseDir = sessionDir ?? await _defaultSessionDir(sessionId);
+  final baseDir = sessionDir ?? _defaultSessionDir(sessionId);
   await Directory(baseDir).create(recursive: true);
 
   final tempGitDir = Directory(p.join(baseDir, 'bootstrap.git'));
@@ -256,12 +257,11 @@ Future<String?> _readHostRemoteUrl(String hostCwd) async {
   }
 }
 
-Future<String> _defaultSessionDir(String sessionId) async {
-  final home =
-      Platform.environment['GLUE_HOME'] ??
-      p.join(Platform.environment['HOME'] ?? '.', '.glue');
-  return p.join(home, 'sessions', sessionId);
-}
+String _defaultSessionDir(String sessionId) => p.join(
+  resolveGlueDir(vars: Platform.environment),
+  'sessions',
+  sessionId,
+);
 
 /// Generates a short opaque session id used to namespace the bundle
 /// file and synthetic commit message. Cloud runtimes that don't yet

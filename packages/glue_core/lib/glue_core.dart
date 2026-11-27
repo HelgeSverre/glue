@@ -10,6 +10,7 @@
 /// Re-exports:
 ///
 /// - Identity types ([SessionId], [ProjectId], …)
+/// - Glue's on-disk locations ([resolveGlueDir] and friends)
 /// - Conversation messages and tool-call vocabulary ([Message],
 ///   [ToolCall], [LlmChunk], [Tool], [ToolResult])
 /// - The agent event vocabulary ([AgentEvent] and variants) — the single
@@ -21,6 +22,7 @@ library;
 export 'package:glue_core/src/agent_event.dart';
 export 'package:glue_core/src/app_constants.dart';
 export 'package:glue_core/src/content_part.dart';
+export 'package:glue_core/src/glue_home.dart';
 export 'package:glue_core/src/ids.dart';
 export 'package:glue_core/src/llm_client.dart';
 export 'package:glue_core/src/message.dart';
