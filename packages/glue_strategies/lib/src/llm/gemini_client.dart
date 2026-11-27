@@ -7,7 +7,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/src/llm/message_mapper.dart';
@@ -108,9 +107,7 @@ class GeminiClient implements LlmClient {
         body: body,
         providerName: 'Gemini',
         parse: (bytes) => parseStreamEvents(
-          decodeSse(
-            bytes,
-          ).map((e) => jsonDecode(e.data) as Map<String, dynamic>),
+          decodeSseJson(bytes),
           showThoughts: reasoning.showThoughts,
         ),
       ),

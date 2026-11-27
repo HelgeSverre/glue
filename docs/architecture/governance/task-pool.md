@@ -30,12 +30,12 @@ mechanically expressible, and record the round in `progress.md`.
 | 11 | One box/frame renderer | open | `ui/box.dart` vs `ui/panel_modal.dart` (heavy/tape borders); `Box.heavy`/`Box.rounded` are dead. |
 | 12 | Move POSIX `shQuote` to `glue_core` | done | One implementation plus the tilde-aware `shQuotePath`, available to every layer. |
 | 13 | One retry/backoff primitive | open | `llm/retry.dart` (full jitter stream) vs `mcp_client/connection_state.dart` (curve) vs 2 fixed-delay loops. |
-| 14 | One SSE→JSON stream pipeline | open | Same 4-line closure in anthropic/openai/gemini clients. |
+| 14 | One SSE→JSON stream pipeline | done | `decodeSseJson` in `llm/sse.dart`. |
 | 15 | One tool-registry builder | done | `buildCoreTools` in `glue_harness/src/agent/tool_registry.dart`; the ACP/TUI difference is now explicit. |
 | 16 | One provider-adapter registry | done | `buildProviderAdapters` in `glue_strategies/src/providers/provider_registry.dart`. |
 | 17 | Collapse `/runtime` env re-derivation into the runtimes' `*Config.fromOptions`/diagnostics | open | `slash/runtime.dart:41` re-parses keys already owned by each runtime adapter; already drifted. |
 | 18 | One conversation-transcript model | done | `SessionReplayEntry`/`SessionReplayKind` deleted; `SessionReplay` carries `NormalizedSessionEvent`. `ShareEntry`/`ConversationEntry` remain because they are render-target types, not event models. |
-| 19 | One headless agent driver | open | `AgentRunner.runToCompletion` vs `App._runPrintMode`'s hand-rolled loop. |
+| 19 | One headless agent driver | in-progress | The loop is out of `App` and behind `PrintRunRequest`, but still separate from `AgentRunner.runToCompletion`. Merging them needs `AgentRunner` to expose tool-execution + logging hooks; blocked on deciding whether `--print`'s per-tool session logging belongs in the runner. |
 | 20 | One char-offset ↔ display-column implementation | open | `App._colToCharOffset`/`_charOffsetToCol` re-derive `ansi_utils` cell walking. |
 | 21 | One tool-schema encoder | open | `openai_responses_client.dart:77` inlines a fourth copy. |
 | 22 | One JSONL span sink | open | `FileSink` vs `HttpTraceSink` differ only by prefix + filter. |
@@ -45,7 +45,7 @@ mechanically expressible, and record the round in `progress.md`.
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 24 | Decompose `cli/lib/src/app.dart` (3 120 lines, 30+ responsibilities) into cohesive surface modules | in-progress | Terminal input, transcript selection, rendering, agent-event handling, tool approval, print mode, session resume, bash mode, MCP/subagent wiring. Existing seam: `cli/lib/src/app/` + `cli/lib/src/services/`. |
+| 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 877 lines) into cohesive surface modules | in-progress | Done: headless driver (`app/print_runner.dart`), session resume prep. Next seams: `_doRender` (319), `_handleTerminalEvent` (234), `_handleAgentEvent` (201), transcript selection, bash mode. Existing seam: `cli/lib/src/app/` + `cli/lib/src/services/`. |
 | 25 | Give `glue_harness` an explicit encapsulation policy | open | Barrel exports everything, incl. `service_locator`, `logging_http_client`, `models_generated`. |
 | 26 | Canonical CLI exit codes + JSON envelope types | open | Magic numbers (64/70/78/130/1) and an inline map built twice. |
 | 27 | Classify the 53 swallowing catches | open | Each needs a comment stating why the failure is ignorable, or must be handled. |

@@ -16,6 +16,56 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 9 — Extract the headless driver out of `App`
+
+**Scope.** `App._runPrintMode` was a 296-line method inside the TUI controller
+that ran the agent loop, wrote stdout/JSON, handled SIGINT, recorded spans and
+tore the session down. It was the second headless agent driver in the codebase
+(the other is `AgentRunner.runToCompletion`).
+
+**Evidence.** The method touched 14 `App` fields and nothing else; it never
+reads terminal state, layout, blocks, editor or any other UI concern. It was
+also the largest single method in the file.
+
+**Changed.**
+
+- New `cli/lib/src/app/print_runner.dart`: `PrintRunRequest` (agent, session,
+  model, prompt, json flag, two narrow callbacks, observability, runtime
+  close) + `PrintRunner.run() → exit code`. The surface keeps only session
+  *preparation* (`_preparePrintSession`) and store creation.
+- `App._runPrintMode` is 15 lines; `App.buildPrintPrompt` forwards to the
+  runner so the existing public API and tests are unchanged.
+- `Observability.endSpanOnce(span, extra:)` in the harness owns the
+  "end a span at most once, and clear it from `activeSpan`" invariant that
+  `App._endSpanOnce` was re-implementing.
+
+`app.dart`: 3 120 → 2 877 lines. Its remaining large methods are `_doRender`
+(319), `_handleTerminalEvent` (234) and `_handleAgentEvent` (201) — the next
+seams, all of which need the render/layout boundary settled first.
+
+**Verification.** `cli/test/app/print_mode_session_test.dart` (43 assertions
+covering resume, exit codes, JSON error envelopes, tool logging) and the full
+CLI suite (1 777 tests) green.
+
+**Anti-regression.** The console-writer ratchet classifies
+`print_runner.dart` as a designated output owner, so any *other* new module
+writing to stdout still trips the budget.
+
+---
+
+## Round 10 — One SSE→JSON stream adapter
+
+**Scope.** `decodeSse(bytes).map((e) => jsonDecode(e.data) as Map<String,
+dynamic>)` was copy-pasted in the Anthropic, OpenAI and Gemini clients.
+
+**Changed.** `decodeSseJson` in `llm/sse.dart`; the three clients call it.
+(The Gemini/OpenAI/Anthropic `parseStreamEvents` bodies genuinely differ — they
+map different wire shapes — so only the transport adapter was merged.)
+
+**Verification.** `glue_strategies` LLM tests green; analyze clean.
+
+---
+
 ## Round 7 — One adapter list, one core-tool list
 
 **Scope.** Two composition roots each wrote out a provider list, and three

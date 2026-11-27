@@ -155,6 +155,18 @@ class Observability {
     );
   }
 
+  /// Ends [span] at most once and clears it from [activeSpan] when it was
+  /// the current span.
+  ///
+  /// Safe to call from both a `catch` and the `finally` of the same
+  /// operation: the second call is a no-op. That invariant belongs with the
+  /// span registry rather than being re-implemented by every caller.
+  void endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) {
+    if (span == null) return;
+    if (span.endTime == null) endSpan(span, extra: extra);
+    if (activeSpan == span) activeSpan = null;
+  }
+
   /// Ends a [span] and forwards it to all registered sinks.
   void endSpan(ObservabilitySpan span, {Map<String, dynamic>? extra}) {
     span.end(extra: extra);

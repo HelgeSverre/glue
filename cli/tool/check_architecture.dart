@@ -234,9 +234,11 @@ void _checkRatchets(
 }
 
 /// Modules whose job *is* to write to the console (the CLI's own output
-/// path, and the ACP host's stderr diagnostics). Everything else going
-/// straight to stdout/stderr is the missing-logger problem.
+/// path, the headless `--print` contract, and the ACP host's stderr
+/// diagnostics). Everything else going straight to stdout/stderr is the
+/// missing-logger problem.
 const _consoleOwners = <String>{
+  'cli/lib/src/app/print_runner.dart',
   'cli/lib/src/terminal/terminal.dart',
   'cli/lib/src/terminal/where_report.dart',
   'packages/glue_server/lib/src/acp/http_host.dart',

@@ -40,7 +40,7 @@ Rule: a layer imports only from layers below it. Enforced by
 | Dir | Responsibility |
 |---|---|
 | `app.dart` | The `App` controller: merges terminal input + `AgentEvent`s into one stream, drives the 60 fps render loop, owns tool-approval UI state and print/JSON mode. **God object — task #24.** |
-| `app/` | Helpers extracted from `App` (`model_display`, `transcript_selection`). |
+| `app/` | Modules extracted from `App`: `print_runner` (the headless `--print`/`--json` driver), `model_display`, `transcript_selection`. |
 | `services/` | Thin controllers factored out of `App` (`conversation_view`, `conversation_settings_controller`, `approval_state`, `lifecycle`). |
 | `commands/` | Top-level CLI subcommands (`config`, `doctor`, `mcp`, `session`, `catalog`, `trace`, `usage`, `setup`, `completions`, `acp`), each `<noun>_command.dart` + `*_format.dart` for its stdout. |
 | `commands/slash/` | Interactive slash commands, one file per command. |

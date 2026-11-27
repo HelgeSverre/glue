@@ -24,6 +24,7 @@ import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
+import 'package:glue/src/app/print_runner.dart';
 import 'package:glue/src/app/transcript_selection.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/src/ui/model_panel_formatter.dart'
@@ -423,12 +424,8 @@ class App {
 
   /// Builds the prompt for print mode by combining stdin content and the
   /// user-supplied prompt string. Exposed as a static method for testing.
-  static String buildPrintPrompt({String? prompt, String? stdinContent}) {
-    return [
-      if (stdinContent != null) '<stdin>\n$stdinContent</stdin>',
-      if (prompt != null && prompt.isNotEmpty) prompt,
-    ].join('\n\n');
-  }
+  static String buildPrintPrompt({String? prompt, String? stdinContent}) =>
+      PrintRunner.buildPrompt(prompt: prompt, stdinContent: stdinContent);
 
   /// Request a clean exit. Can be called from signal handlers.
   void requestExit() {
@@ -1871,16 +1868,10 @@ class App {
     _turnSpan = null;
   }
 
-  /// Ends [span] exactly once — only if observability is active and the span
-  /// hasn't already been closed — and clears it from [Observability.activeSpan]
-  /// when it was the current span. No-op when [span] is null or already ended,
-  /// so it's safe to call from `catch`/`finally` after an earlier close.
-  void _endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) {
-    final obs = _obs;
-    if (span == null || obs == null) return;
-    if (span.endTime == null) obs.endSpan(span, extra: extra);
-    if (obs.activeSpan == span) obs.activeSpan = null;
-  }
+  /// Ends [span] at most once; the invariant lives in
+  /// [Observability.endSpanOnce].
+  void _endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) =>
+      _obs?.endSpanOnce(span, extra: extra);
 
   /// Materialises any buffered streaming reasoning into a [EntryKind.thinking]
   /// block and clears the buffer. Called at every transition where thinking
@@ -2291,301 +2282,67 @@ class App {
 
   // ── Session runtime (print mode, titling, resume) ──────────────────────
 
+  /// Headless run: hand the request to [PrintRunner] and set the process
+  /// exit code. All of the loop, envelope and teardown logic lives there.
   Future<void> _runPrintMode() async {
-    // Two-press SIGINT installed early so it covers stdin draining and any
-    // setup work below. First press cancels the in-flight agent stream so we
-    // can emit a clean JSON envelope (or a [cancelled] marker) and exit 130;
-    // a second press during teardown calls exit(130) directly — that bypasses
-    // the finally block intentionally (force-quit semantics, even at the cost
-    // of a half-flushed otel span). See docs/reference/sigint-handling.md.
-    var cancelled = false;
-    var sigintCount = 0;
-    StreamIterator<AgentEvent>? agentIter;
-    late final StreamSubscription<ProcessSignal> sigintSub;
+    final runner = PrintRunner(
+      PrintRunRequest(
+        agent: agent,
+        session: _sessionManager,
+        modelId: _modelId,
+        prompt: _startupPrompt,
+        jsonMode: _jsonMode,
+        prepare: _preparePrintSession,
+        ensureSession: _ensureSessionStore,
+        observability: _obs,
+        closeRuntime: _runtimeClose,
+      ),
+    );
+    exitCode = await runner.run();
+  }
 
-    sigintSub = ProcessSignal.sigint.watch().listen((_) {
-      sigintCount++;
-      if (sigintCount == 1) {
-        stderr.writeln('\nCancelling… press Ctrl+C again to force quit.');
-        cancelled = true;
-        agentIter?.cancel();
-      } else {
-        sigintSub.cancel();
-        exit(130);
+  /// Resumes (`--resume <id>`) or continues (`--continue`) the session for a
+  /// headless run. Returns a user-facing refusal message, or null on success.
+  Future<String?> _preparePrintSession() async {
+    if (_resumeSessionId != null) {
+      if (_resumeSessionId.isEmpty) {
+        return 'Error: --print does not support bare --resume; '
+            'pass a session ID.';
       }
-    });
-
-    final assistantText = StringBuffer();
-    final conversationLog = <Map<String, dynamic>>[];
-    ObservabilitySpan? turnSpan;
-    String expanded = '';
-
-    // Emit a valid JSON envelope carrying whatever conversation exists so far
-    // plus an `error` field. Used on the failure paths so json mode never
-    // writes zero bytes to stdout (which would break a downstream `| jq`)
-    // (M18).
-    void emitJsonErrorEnvelope(Object error) {
-      final output = {
-        'session_id': _sessionManager.currentSessionId,
-        'model': _modelId,
-        'conversation': [
-          {'type': 'user_message', 'text': expanded},
-          ...conversationLog,
-          if (assistantText.isNotEmpty)
-            {'type': 'assistant_message', 'text': assistantText.toString()},
-        ],
-        'error': error.toString(),
-        if (cancelled) 'cancelled': true,
-      };
-      stdout.writeln(const JsonEncoder.withIndent('  ').convert(output));
+      final match = _sessionManager
+          .listSessions()
+          .where((s) => s.id.value == _resumeSessionId)
+          .toList();
+      if (match.isEmpty) return 'Session $_resumeSessionId not found.';
+      final resumed = _resumeWithSettings(match.first);
+      for (final warning in resumed.warnings) {
+        stderr.writeln('Warning: $warning');
+      }
+      if (resumed.sessionResult.status == SessionResumeStatus.locked) {
+        return resumed.sessionResult.message;
+      }
+      return null;
     }
 
-    try {
-      if (_resumeSessionId != null) {
-        if (_resumeSessionId.isEmpty) {
-          stderr.writeln(
-            'Error: --print does not support bare --resume; pass a session ID.',
-          );
-          return;
-        }
-        final sessions = _sessionManager.listSessions();
-        final match = sessions
-            .where((s) => s.id.value == _resumeSessionId)
-            .toList();
-        if (match.isEmpty) {
-          stderr.writeln('Session $_resumeSessionId not found.');
-          return;
-        }
-        final resumed = _resumeWithSettings(match.first);
-        for (final warning in resumed.warnings) {
-          stderr.writeln('Warning: $warning');
-        }
-        if (resumed.sessionResult.status == SessionResumeStatus.locked) {
-          stderr.writeln(resumed.sessionResult.message);
-          return;
-        }
-      } else if (_startupContinue) {
-        final sessions = _sessionManager.listSessions();
-        if (sessions.isNotEmpty) {
-          final resumed = _resumeWithSettings(sessions.first);
-          for (final warning in resumed.warnings) {
-            stderr.writeln('Warning: $warning');
-          }
-          if (resumed.sessionResult.status == SessionResumeStatus.locked) {
-            stderr.writeln(resumed.sessionResult.message);
-            return;
-          }
-          stderr.writeln(
-            'Continuing session ${sessions.first.id} '
-            '(${sessions.first.modelRef}).',
-          );
-        } else {
-          stderr.writeln('No sessions to continue; starting fresh.');
-        }
+    if (_startupContinue) {
+      final sessions = _sessionManager.listSessions();
+      if (sessions.isEmpty) {
+        stderr.writeln('No sessions to continue; starting fresh.');
+        return null;
       }
-
-      String? stdinContent;
-      if (!stdin.hasTerminal) {
-        try {
-          final buf = StringBuffer();
-          String? line;
-          while ((line = stdin.readLineSync()) != null) {
-            buf.writeln(line);
-          }
-          final content = buf.toString().trimRight();
-          if (content.isNotEmpty) stdinContent = content;
-        } catch (_) {
-          // Ignore stdin read errors.
-        }
+      final resumed = _resumeWithSettings(sessions.first);
+      for (final warning in resumed.warnings) {
+        stderr.writeln('Warning: $warning');
       }
-
-      final prompt = _startupPrompt;
-      if ((prompt == null || prompt.isEmpty) && stdinContent == null) {
-        stderr.writeln('Error: --print requires a prompt.');
-        return;
+      if (resumed.sessionResult.status == SessionResumeStatus.locked) {
+        return resumed.sessionResult.message;
       }
-
-      final fullPrompt = App.buildPrintPrompt(
-        prompt: prompt,
-        stdinContent: stdinContent,
+      stderr.writeln(
+        'Continuing session ${sessions.first.id} '
+        '(${sessions.first.modelRef}).',
       );
-      expanded = expandFileRefs(fullPrompt);
-
-      // Ensure a session store exists before logging the user message.
-      // Idempotent: reuses the store set up by a resume/continue above,
-      // otherwise lazily creates a fresh one so the run is persisted.
-      _ensureSessionStore();
-      _sessionManager.logEvent('user_message', {'text': expanded});
-
-      turnSpan = _obs?.startSpan(
-        'agent.turn',
-        kind: 'agent',
-        attributes: {
-          'openinference.span.kind': 'AGENT',
-          'session.id': _sessionManager.currentSessionId ?? '',
-          'llm.model_name': _modelId,
-          'process.command': 'print',
-          'user.message_length': expanded.length,
-          'input.value': redactBody(expanded),
-        },
-      );
-      if (turnSpan != null) _obs!.activeSpan = turnSpan;
-
-      agentIter = StreamIterator(agent.run(expanded));
-      loop:
-      while (await agentIter.moveNext()) {
-        final event = agentIter.current;
-        switch (event) {
-          case AgentTextDelta(:final delta):
-            assistantText.write(delta);
-            if (!_jsonMode) stdout.write(delta);
-
-          case AgentUsage(:final usage):
-            _sessionManager.recordUsage(
-              UsageStats()..record(usage),
-              role: 'main',
-            );
-
-          case AgentToolCall(:final call):
-            conversationLog.add({
-              'type': 'tool_call',
-              'name': call.name,
-              'arguments': call.arguments,
-            });
-            // Persist tool activity to the session log too (mirrors the
-            // interactive path) so `--continue` sees a faithful history. This
-            // touches neither stdout nor stderr, so the print/json output
-            // contract is unchanged (L18).
-            _sessionManager.logEvent('tool_call', {
-              'id': call.id,
-              'name': call.name,
-              'arguments': call.arguments,
-            });
-            ToolResult result;
-            try {
-              result = await agent.executeTool(call);
-            } catch (e) {
-              result = ToolResult(
-                callId: call.id,
-                content: 'Tool error: $e',
-                success: false,
-              );
-            }
-            agent.completeToolCall(result);
-            _sessionManager.logEvent('tool_result', {
-              'call_id': result.callId,
-              'content': result.content,
-              'success': result.success,
-              'status': result.success ? 'completed' : 'failed',
-              if (result.summary != null) 'summary': result.summary,
-              if (result.metadata.isNotEmpty) 'metadata': result.metadata,
-            });
-
-          case AgentDone():
-            break loop;
-
-          case AgentError(:final error):
-            _endSpanOnce(
-              turnSpan,
-              extra: {
-                'error': true,
-                'error.type': error.runtimeType.toString(),
-                'error.message': error.toString(),
-              },
-            );
-            turnSpan = null;
-            // A failed run must be observable to the caller's shell (M17).
-            exitCode = 1;
-            // In json mode still emit a parseable envelope carrying the error
-            // rather than writing nothing to stdout (M18).
-            if (_jsonMode) {
-              emitJsonErrorEnvelope(error);
-            } else {
-              stderr.writeln(error);
-            }
-            return;
-
-          case AgentNotice(:final message, :final kind):
-            // Soft-degradation announcement in --print mode: stderr
-            // only, so stdout stays clean for piping the model output.
-            final glyph = kind == 'warning' ? '!' : '·';
-            stderr.writeln('$glyph $message');
-
-          default:
-            break;
-        }
-      }
-
-      final text = assistantText.toString();
-      if (!_jsonMode && !text.endsWith('\n')) stdout.writeln();
-
-      _sessionManager.logEvent('assistant_message', {'text': text});
-
-      if (_jsonMode) {
-        final sessionId = _sessionManager.currentSessionId;
-        conversationLog.insert(0, {'type': 'user_message', 'text': expanded});
-        conversationLog.add({'type': 'assistant_message', 'text': text});
-
-        final output = {
-          'session_id': sessionId,
-          'model': _modelId,
-          'conversation': conversationLog,
-          if (cancelled) 'cancelled': true,
-        };
-        stdout.writeln(const JsonEncoder.withIndent('  ').convert(output));
-      }
-    } catch (e) {
-      _endSpanOnce(
-        turnSpan,
-        extra: {
-          'error': true,
-          'error.type': e.runtimeType.toString(),
-          'error.message': e.toString(),
-        },
-      );
-      turnSpan = null;
-      // Same failure contract as the AgentError path: non-zero exit (M17) and,
-      // in json mode, a valid error envelope instead of empty stdout (M18).
-      exitCode = 1;
-      if (_jsonMode) {
-        emitJsonErrorEnvelope(e);
-      } else {
-        stderr.writeln('Error: $e');
-      }
-    } finally {
-      await agentIter?.cancel();
-      await sigintSub.cancel();
-      _endSpanOnce(
-        turnSpan,
-        extra: {
-          'output.value': redactBody(assistantText.toString()),
-          'output.length': assistantText.length,
-          if (cancelled) 'cancelled': true,
-        },
-      );
-      for (final tool in agent.tools.values) {
-        try {
-          await tool.dispose();
-        } catch (_) {}
-      }
-      await _sessionManager.closeCurrent(
-        status: cancelled
-            ? SessionTerminationStatus.cancelled
-            : exitCode != 0
-            ? SessionTerminationStatus.failed
-            : SessionTerminationStatus.completed,
-      );
-      await _obs?.flush();
-      await _obs?.close();
-      // Tear down the active runtime (cloud sandboxes need this so the
-      // user isn't billed for an orphaned sandbox after --print exits).
-      if (_runtimeClose != null) {
-        try {
-          await _runtimeClose();
-        } catch (_) {}
-      }
-      if (cancelled) exitCode = 130;
     }
+    return null;
   }
 
   void _generateTitle(String userMessage) {
