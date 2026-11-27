@@ -1,7 +1,7 @@
 import 'package:glue_harness/src/agent/agent_core.dart';
 import 'package:glue_harness/src/agent/agent_manager.dart';
 import 'package:glue_harness/src/agent/prompts.dart';
-import 'package:glue_harness/src/agent/tools.dart';
+import 'package:glue_harness/src/agent/tool_registry.dart';
 import 'package:glue_harness/src/config/glue_config.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
@@ -89,20 +89,11 @@ class ServiceLocator {
     // Rebuild the adapter registry with HTTP client factories routed through
     // observability. GlueConfig.load constructed plain adapters before obs
     // existed; we swap them here now that we can wrap.
-    config.adapters = AdapterRegistry([
-      AnthropicAdapter(
-        requestClientFactory: () => mkHttp('llm.anthropic'),
-        promptCacheEnabled: config.anthropicPromptCache,
-      ),
-      OpenAiCompatibleAdapter(requestClientFactory: () => mkHttp('llm.openai')),
-      OllamaAdapter(requestClientFactory: () => mkHttp('llm.ollama')),
-      CopilotAdapter(
-        credentialStore: config.credentials,
-        client: mkHttp('llm.copilot.auth'),
-        requestClientFactory: () => mkHttp('llm.copilot'),
-      ),
-      GeminiProvider(requestClientFactory: () => mkHttp('llm.gemini')),
-    ]);
+    config.adapters = buildProviderAdapters(
+      credentialStore: config.credentials,
+      httpClientFactory: mkHttp,
+      anthropicPromptCacheEnabled: config.anthropicPromptCache,
+    );
 
     final llmFactory = LlmClientFactory(config);
     final llm = llmFactory.createFromConfig(systemPrompt: systemPrompt);
@@ -173,12 +164,7 @@ class ServiceLocator {
     );
 
     final tools = <String, Tool>{
-      'read_file': ReadFileTool(workspace),
-      'write_file': WriteFileTool(workspace),
-      'edit_file': EditFileTool(workspace),
-      'bash': BashTool(executor),
-      'grep': GrepTool(executor),
-      'list_directory': ListDirectoryTool(workspace),
+      ...buildCoreTools(workspace: workspace, executor: executor),
       'web_fetch': WebFetchTool(
         config.webConfig.fetch,
         pdfConfig: config.webConfig.pdf,

@@ -18,12 +18,12 @@ void main() {
     test('neutralises shell metacharacters', () {
       expect(shQuote(r'$(rm -rf /)'), r"'$(rm -rf /)'");
       expect(shQuote('a; b'), "'a; b'");
-      expect(shQuote('a\nb'), "'a\nb'");
+      expect(shQuote('a\nb'), '\'a\nb\'');
     });
   });
 
   group('shQuotePath', () {
-    test("leaves a bare tilde unquoted so the shell expands it", () {
+    test('leaves a bare tilde unquoted so the shell expands it', () {
       expect(shQuotePath('~'), '~');
     });
 
@@ -39,7 +39,7 @@ void main() {
       expect(shQuotePath('/tmp/a b'), "'/tmp/a b'");
     });
 
-    test("does not treat a mid-path tilde as a prefix", () {
+    test('does not treat a mid-path tilde as a prefix', () {
       expect(shQuotePath('/a/~/b'), "'/a/~/b'");
     });
   });

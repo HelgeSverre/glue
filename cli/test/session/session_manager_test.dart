@@ -219,9 +219,15 @@ void main() {
     final result = manager.resumeSession(session: meta, agent: agent);
 
     final toolResultEntry = result.replay.entries.singleWhere(
-      (entry) => entry.kind == SessionReplayKind.toolResult,
+      (entry) => entry.kind == NormalizedSessionEventKind.toolResult,
     );
-    expect(toolResultEntry.text, 'clean worktree');
+    // Replay entries carry both: the summary is what surfaces display, the
+    // raw content is what the LLM gets on resume.
+    expect(toolResultEntry.visibleText, 'clean worktree');
+    expect(
+      toolResultEntry.text,
+      'On branch main\nnothing to commit, working tree clean',
+    );
     expect(agent.conversation.last.role, Role.toolResult);
     expect(
       agent.conversation.last.text,

@@ -311,16 +311,6 @@ class GlueConfig {
           env: Map<String, String>.from(env),
         );
 
-    final adapters =
-        adaptersOverride ??
-        AdapterRegistry([
-          AnthropicAdapter(),
-          OpenAiCompatibleAdapter(),
-          OllamaAdapter(),
-          CopilotAdapter(credentialStore: credentials),
-          GeminiProvider(),
-        ]);
-
     // Resolve active model: CLI flag → GLUE_MODEL → config file → catalog default.
     final rawActive =
         cliModel ??
@@ -407,6 +397,13 @@ class GlueConfig {
     final anthropicPromptCache = cacheEnabledEnv != null
         ? (envBool(cacheEnabledEnv) ?? false)
         : (cfg.anthropicPromptCache ?? true);
+
+    final adapters =
+        adaptersOverride ??
+        buildProviderAdapters(
+          credentialStore: credentials,
+          anthropicPromptCacheEnabled: anthropicPromptCache,
+        );
 
     // MCP servers (still hand-parsed — needs env-var expansion + validation).
     final mcp = parseMcpConfig(rawYaml.isNotEmpty ? rawYaml['mcp'] : null, env);

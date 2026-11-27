@@ -16,6 +16,59 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 7 — One adapter list, one core-tool list
+
+**Scope.** Two composition roots each wrote out a provider list, and three
+places each wrote out the core file/shell tools.
+
+**Evidence.**
+
+- `GlueConfig.load` built `AdapterRegistry([Anthropic, OpenAiCompatible,
+  Ollama, Copilot, Gemini])`; `ServiceLocator.create` then *replaced* it with a
+  second hand-written list so it could wrap HTTP for tracing. The two had
+  already diverged: the config-built `CopilotAdapter` had no auth HTTP client.
+- `ServiceLocator.create` (11 tools), `CliAcpDelegate.createSession`
+  (6 tools), and `cli/tool/e2e_parallel_subagents.dart` each listed the
+  core tools by hand, so ACP sessions silently lacked web and skill tools.
+
+**Changed.**
+
+- `glue_strategies/src/providers/provider_registry.dart` —
+  `buildProviderAdapters({credentialStore, httpClientFactory, promptCache})`
+  is the one list; both composition roots call it, the tracing path just
+  passes its client factory.
+- `glue_harness/src/agent/tool_registry.dart` — `buildCoreTools({workspace,
+  executor})` is the one core list; the TUI spreads it into its full registry
+  and the ACP delegate uses it directly. The *intentional* difference (no web,
+  skill, subagent or MCP tools over ACP) is now a documented choice rather than
+  a drifted copy.
+
+**Verification.** glue_strategies, glue_harness and CLI suites green.
+
+---
+
+## Round 8 — Delete the replayed-session event clone
+
+**Scope.** `SessionReplayEntry` + `SessionReplayKind` in `session_manager.dart`
+were a field-for-field clone of `NormalizedSessionEvent` +
+`NormalizedSessionEventKind`, produced by an 89-line mechanical switch.
+
+**Evidence.** Same seven kinds, same subagent fields; the clone was rebuilt
+from the normaliser on every resume (`_replayEventsIntoAgent`).
+
+**Changed.** `SessionReplay.entries` is `List<NormalizedSessionEvent>`;
+`_replayEventsIntoAgent` normalises once and uses that list for both the LLM
+conversation rebuild and the surface replay, so the two cannot drift. The
+clone and its switch are gone (~110 lines). `ConversationView` reads
+`visibleText` (the summary-preferred display string) where the clone used to
+have already collapsed text and summary into one field — so the replay now
+carries both the raw tool output and the display summary.
+
+**Verification.** `session_manager` and `conversation_view` tests green; CLI
+suite green.
+
+---
+
 ## Round 6 — One POSIX quoting implementation
 
 **Scope.** `shQuote` existed three times, byte-identical, in three layers.

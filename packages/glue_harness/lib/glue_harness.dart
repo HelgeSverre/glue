@@ -17,6 +17,7 @@ export 'package:glue_harness/src/agent/llm_factory.dart';
 export 'package:glue_harness/src/agent/prompts.dart';
 export 'package:glue_harness/src/agent/shell_job_manager.dart';
 export 'package:glue_harness/src/agent/summary_generator.dart';
+export 'package:glue_harness/src/agent/tool_registry.dart';
 export 'package:glue_harness/src/agent/tools.dart';
 export 'package:glue_harness/src/catalog/catalog_loader.dart';
 export 'package:glue_harness/src/catalog/catalog_parser.dart';

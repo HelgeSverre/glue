@@ -31,10 +31,10 @@ mechanically expressible, and record the round in `progress.md`.
 | 12 | Move POSIX `shQuote` to `glue_core` | done | One implementation plus the tilde-aware `shQuotePath`, available to every layer. |
 | 13 | One retry/backoff primitive | open | `llm/retry.dart` (full jitter stream) vs `mcp_client/connection_state.dart` (curve) vs 2 fixed-delay loops. |
 | 14 | One SSE→JSON stream pipeline | open | Same 4-line closure in anthropic/openai/gemini clients. |
-| 15 | One tool-registry builder | open | `ServiceLocator.create` (canonical) vs `cli/lib/src/acp/cli_acp_delegate.dart:69` (drifted: no web/skill/subagent tools) vs `cli/tool/e2e_parallel_subagents.dart:59`. |
-| 16 | One provider-adapter registry | open | `GlueConfig.load` builds one, `ServiceLocator.create` discards and rebuilds it. |
+| 15 | One tool-registry builder | done | `buildCoreTools` in `glue_harness/src/agent/tool_registry.dart`; the ACP/TUI difference is now explicit. |
+| 16 | One provider-adapter registry | done | `buildProviderAdapters` in `glue_strategies/src/providers/provider_registry.dart`. |
 | 17 | Collapse `/runtime` env re-derivation into the runtimes' `*Config.fromOptions`/diagnostics | open | `slash/runtime.dart:41` re-parses keys already owned by each runtime adapter; already drifted. |
-| 18 | One conversation-transcript model | open | `NormalizedSessionEvent` (canonical), `SessionReplayEntry` (clone), `ShareEntry`, `ConversationEntry`; plus 7 magic strings repeated across 4–7 files. |
+| 18 | One conversation-transcript model | done | `SessionReplayEntry`/`SessionReplayKind` deleted; `SessionReplay` carries `NormalizedSessionEvent`. `ShareEntry`/`ConversationEntry` remain because they are render-target types, not event models. |
 | 19 | One headless agent driver | open | `AgentRunner.runToCompletion` vs `App._runPrintMode`'s hand-rolled loop. |
 | 20 | One char-offset ↔ display-column implementation | open | `App._colToCharOffset`/`_charOffsetToCol` re-derive `ansi_utils` cell walking. |
 | 21 | One tool-schema encoder | open | `openai_responses_client.dart:77` inlines a fourth copy. |

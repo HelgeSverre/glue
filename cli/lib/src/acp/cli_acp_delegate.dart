@@ -55,9 +55,10 @@ class CliAcpDelegate extends AcpServerDelegate {
     _sessionCounter++;
     final id = 'glue-${DateTime.now().millisecondsSinceEpoch}-$_sessionCounter';
 
-    // Build a tool registry using the locator's executor + shared
-    // services. Subagent tools are intentionally omitted in v1 — they
-    // need their own permission flow per spawned child.
+    // Core file/shell tools only: web, skill and subagent tools are
+    // intentionally omitted in v1 — subagents in particular need their own
+    // permission flow per spawned child. The list itself is shared with the
+    // TUI so a new core tool can never land in only one surface.
     //
     // TODO(mcp): `params.mcpServers` is currently ignored. Honouring it
     // means parsing each map into an [McpServerSpec], spinning up a
@@ -65,14 +66,10 @@ class CliAcpDelegate extends AcpServerDelegate {
     // to `tools`. Plus event routing into ACP's `session/update` as
     // a `glue_mcp_status` extension payload. See
     // `docs/plans/2026-05-15-mcp-implementation.md` § B7 ACP.
-    final tools = <String, Tool>{
-      'read_file': ReadFileTool(services.workspace),
-      'write_file': WriteFileTool(services.workspace),
-      'edit_file': EditFileTool(services.workspace),
-      'bash': BashTool(services.executor),
-      'grep': GrepTool(services.executor),
-      'list_directory': ListDirectoryTool(services.workspace),
-    };
+    final tools = buildCoreTools(
+      workspace: services.workspace,
+      executor: services.executor,
+    );
 
     final llm = services.llmFactory.createFromConfig(
       systemPrompt: services.systemPrompt,
