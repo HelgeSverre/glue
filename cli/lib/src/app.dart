@@ -25,6 +25,9 @@ import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
 import 'package:glue/src/app/print_runner.dart';
+import 'package:glue/src/app/transcript_model.dart';
+import 'package:glue/src/app/transcript_projection.dart';
+import 'package:glue/src/ui/status_bar.dart';
 import 'package:glue/src/app/transcript_selection.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/src/ui/model_panel_formatter.dart'
@@ -163,7 +166,6 @@ class App {
   AppMode _mode = AppMode.idle;
   final List<ConversationEntry> _blocks = [];
   final Map<ToolCallId, _ToolCallUiState> _toolUi = {};
-  int _scrollOffset = 0;
 
   int _spinnerFrame = 0;
   Timer? _spinnerTimer;
@@ -216,22 +218,12 @@ class App {
   DateTime? _lastCtrlC;
 
   final Map<String, SubagentGroup> _subagentGroups = {};
-  final List<SubagentGroup?> _outputLineGroups = [];
 
-  // Transcript selection. Updated whenever the user drags in the output
-  // zone; rebuilt against block-anchored coordinates on every render so
-  // streaming and resize don't desync the highlight.
-  TranscriptSelection? _selection;
-  DragState? _dragState;
-  final ClickChain _clickChain = ClickChain();
-
-  // Per-render shadow of the output transcript used for hit-testing and
-  // plain-text extraction. Indices align with `outputLines`; entries are
-  // null for non-selectable rows (blank separators, modal/panel lines).
-  final List<String> _plainOutputLines = [];
-  final List<(String blockId, int lineStartOffset)?> _outputLineAnchors = [];
-  final Map<String, String> _blockPlainText = {};
-  final List<String> _blockOrder = [];
+  // The laid-out transcript: paint lines, plain-text shadows, per-line
+  // anchors, per-row click tags, selection and gesture state. Rebuilt every
+  // frame; the selection survives because it is anchored to blocks, not
+  // line numbers.
+  final TranscriptModel _transcript = TranscriptModel();
 
   final bool _startupContinue;
   final String? _startupPrompt;
@@ -670,12 +662,11 @@ class App {
         _streamingThinking = '';
       },
       clearScreen: terminal.clearScreen,
-      resetScrollOffset: () => _scrollOffset = 0,
-      clearToolUi: _toolUi.clear,
-      clearSubagentGroups: () {
-        _subagentGroups.clear();
-        _outputLineGroups.clear();
+      resetScrollOffset: () {
+        _transcript.scrollBy(-_transcript.scrollOffset);
       },
+      clearToolUi: _toolUi.clear,
+      clearSubagentGroups: _subagentGroups.clear,
     );
     _approvalState = ApprovalState(
       get: () => _approvalMode,
@@ -930,111 +921,34 @@ class App {
     final renderer = BlockRenderer(layout.outputWidth);
 
     // 1. Build all output lines from blocks.
-    final outputLines = <String>[];
-    _outputLineGroups.clear();
-    _plainOutputLines.clear();
-    _outputLineAnchors.clear();
-    _blockPlainText.clear();
-    _blockOrder.clear();
+    _transcript.beginFrame();
 
-    void pushBlock({
-      required String blockId,
-      required String renderedText,
-      SubagentGroup? group,
-    }) {
-      final plain = stripAnsi(renderedText);
-      _blockPlainText[blockId] = plain;
-      _blockOrder.add(blockId);
-
-      final ansiLines = renderedText.split('\n');
-      final plainLines = plain.split('\n');
-      // Defensive: ANSI and plain splits should agree on line count; if a
-      // renderer ever leaks an ANSI escape across a newline this guards
-      // against an index mismatch.
-      final lineCount = ansiLines.length < plainLines.length
-          ? ansiLines.length
-          : plainLines.length;
-      var offset = 0;
-      for (var i = 0; i < lineCount; i++) {
-        outputLines.add(ansiLines[i]);
-        _plainOutputLines.add(plainLines[i]);
-        _outputLineAnchors.add((blockId, offset));
-        _outputLineGroups.add(group);
-        offset += plainLines[i].length + 1; // +1 for the joining newline
-      }
-      // Trailing separator between blocks: not selectable.
-      outputLines.add('');
-      _plainOutputLines.add('');
-      _outputLineAnchors.add(null);
-      _outputLineGroups.add(null);
-    }
-
-    for (final block in _blocks) {
-      final text = switch (block.kind) {
-        EntryKind.user => renderer.renderUser(block.text),
-        EntryKind.assistant => renderer.renderAssistant(block.text),
-        EntryKind.thinking => renderer.renderThinking(block.text),
-        EntryKind.toolCall => renderer.renderToolCall(block.text, block.args),
-        EntryKind.toolCallRef => renderer.renderToolCallRef(
-          _toolUi[ToolCallId(block.text)]?.toRenderState(),
-        ),
-        EntryKind.toolResult => renderer.renderToolResult(block.text),
-        EntryKind.error => renderer.renderError(block.text),
-        EntryKind.subagent => renderer.renderSubagent(block.text),
-        EntryKind.subagentGroup => renderer.renderSubagent(
-          block.group!.expanded
-              ? '${block.group!.summary}\n${block.group!.entries.map((e) => e.render(expanded: true)).join('\n')}'
-              : block.group!.summary,
-        ),
-        EntryKind.system => renderer.renderSystem(block.text),
-        EntryKind.bash => renderer.renderBash(
-          block.expandedText ?? 'shell',
-          block.text,
-          maxLines: _config?.bashMaxLines ?? 50,
-        ),
-      };
-      pushBlock(
-        blockId: block.id,
-        renderedText: text,
-        group: block.kind == EntryKind.subagentGroup ? block.group : null,
-      );
-    }
-
-    // If streaming reasoning, render it above the (still-empty) assistant
-    // text — when both buffers are non-empty (Anthropic interleaves them in
-    // edge cases) the user sees thinking "above" the conclusion.
-    if (_streamingThinking.isNotEmpty) {
-      pushBlock(
-        blockId: kStreamingThinkingId,
-        renderedText: renderer.renderThinking(_streamingThinking),
-      );
-    }
-
-    if (_streamingText.isNotEmpty) {
-      pushBlock(
-        blockId: kStreamingAssistantId,
-        renderedText: renderer.renderAssistant(_streamingText),
-      );
-    }
+    projectTranscript(
+      transcript: _transcript,
+      blocks: _blocks,
+      renderer: renderer,
+      resolveToolCallState: (callId) => _toolUi[callId]?.toRenderState(),
+      streamingText: _streamingText,
+      streamingThinking: _streamingThinking,
+      bashMaxLines: _config?.bashMaxLines ?? 50,
+    );
 
     if (_activeModal != null && !_activeModal!.isComplete) {
       // Modal rows are not part of the selectable transcript.
-      outputLines.add('');
-      _plainOutputLines.add('');
-      _outputLineAnchors.add(null);
-      _outputLineGroups.add(null);
-      for (final line in _activeModal!.render(layout.outputWidth)) {
-        outputLines.add(line);
-        _plainOutputLines.add(stripAnsi(line));
-        _outputLineAnchors.add(null);
-        _outputLineGroups.add(null);
-      }
+      _transcript.addSpacer();
+      _transcript.addUnselectableRows(_activeModal!.render(layout.outputWidth));
     }
 
-    outputLines.add('');
-    _plainOutputLines.add('');
-    _outputLineAnchors.add(null);
-    _outputLineGroups.add(null);
+    _transcript.addSpacer();
+
+    _transcript.endFrame(
+      TranscriptViewport(
+        top: layout.outputTop,
+        bottom: layout.outputBottom,
+        left: layout.outputLeft,
+      ),
+    );
+    final outputLines = _transcript.ansiLines;
 
     if (panelActive) {
       _renderedPanelLastFrame = true;
@@ -1064,19 +978,13 @@ class App {
     // 3. Compute visible window.
     final viewportHeight = layout.outputBottom - layout.outputTop + 1;
     final totalLines = outputLines.length;
-    final maxScroll = (totalLines - viewportHeight).clamp(0, totalLines);
-    _scrollOffset = _scrollOffset.clamp(0, maxScroll);
-
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
+    final firstLine = _transcript.firstVisibleLine();
     final endLine = (firstLine + viewportHeight).clamp(0, totalLines);
     final visibleLines = firstLine < endLine
         ? outputLines.sublist(firstLine, endLine)
         : <String>[];
 
-    _applySelectionToVisibleSlice(visibleLines, firstLine);
+    _transcript.applyHighlight(visibleLines, firstLine);
 
     layout.paintOutputViewport(visibleLines);
 
@@ -1138,19 +1046,6 @@ class App {
       AppMode.confirming => '? Approve',
       AppMode.bashRunning => '! Running',
     };
-    final shortCwd = _environment.shortenPath(_cwd);
-    final modeLabel = '[${_approvalMode.label}]';
-    final statusLeft = ' \x1b[1m$modeIndicator\x1b[22m ';
-
-    const sep = ' · ';
-    final scrollSeg = _scrollOffset > 0 ? '↑$_scrollOffset' : null;
-    final mcpUnhealthy = _mcpPool.unhealthyCount;
-    final mcpAwaitingAuth = _mcpPool.awaitingAuthCount;
-    final mcpSeg = mcpUnhealthy == 0
-        ? null
-        : (mcpUnhealthy == mcpAwaitingAuth
-              ? 'MCP:$mcpAwaitingAuth🔑'
-              : 'MCP:$mcpUnhealthy⚠');
     // Context-occupancy gauge: last-turn billed input over the resolved
     // window. Denominator = catalog window, falling back to a window-aware
     // client (Ollama daemon-resolved). Hidden when unknown or pre-first-turn.
@@ -1163,27 +1058,32 @@ class App {
         (llm is ContextWindowAware
             ? (llm as ContextWindowAware).contextWindow
             : null);
-    final gaugeSeg = formatContextGauge(
-      agent.lastTurnInputTokens,
-      contextWindow,
-    );
-    final rightSegs = [
-      formatStatusModelLabel(
+    final status = StatusLine.compose(
+      modeLabel: modeIndicator,
+      approvalLabel: _approvalMode.label,
+      modelLabel: formatStatusModelLabel(
         _config?.activeModel,
         _config?.catalogData,
         _modelId,
       ),
-      if (_config case final config?)
-        'R:${config.reasoning.effort.name}${config.reasoning.showThoughts ? '+thoughts' : ''}',
-      modeLabel,
-      ansiTruncate(shortCwd, 30),
-      ?scrollSeg,
-      ?mcpSeg,
-      ?gaugeSeg,
-      '${formatCompactTokens(agent.stats.totalTokens)} tokens',
-    ];
-    final statusRight = ' ${rightSegs.join(sep)} ';
-    layout.paintStatus(statusLeft, statusRight);
+      cwd: _environment.shortenPath(_cwd),
+      tokenLabel: '${formatCompactTokens(agent.stats.totalTokens)} tokens',
+      reasoningLabel: switch (_config) {
+        final config? => formatReasoningLabel(
+          config.reasoning.effort.name,
+          showThoughts: config.reasoning.showThoughts,
+        ),
+        null => null,
+      },
+      contextGauge: formatContextGauge(
+        agent.lastTurnInputTokens,
+        contextWindow,
+      ),
+      scrollOffset: _transcript.scrollOffset,
+      mcpUnhealthy: _mcpPool.unhealthyCount,
+      mcpAwaitingAuth: _mcpPool.awaitingAuthCount,
+    );
+    layout.paintStatus(status.left, status.right);
 
     // 6. Input area — MUST be last so cursor lands here.
     final prompt = switch ((_mode, _bashMode)) {
@@ -1208,184 +1108,18 @@ class App {
   }
 
   // ── Transcript selection ───────────────────────────────────────────────
-
-  /// Translate a screen `(x, y)` (1-indexed cells) into a position in the
-  /// transcript, or `null` if the point is outside the selectable output
-  /// zone or lands on a non-selectable row (blank separator, modal).
-  TranscriptPosition? _resolvePositionAt(int x, int y) {
-    if (y < layout.outputTop || y > layout.outputBottom) return null;
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = _outputLineAnchors.length;
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
-    final visibleIdx = firstLine + (y - layout.outputTop);
-    if (visibleIdx < 0 || visibleIdx >= totalLines) return null;
-    final anchor = _outputLineAnchors[visibleIdx];
-    if (anchor == null) return null;
-    final (blockId, lineStartOffset) = anchor;
-    final plain = _plainOutputLines[visibleIdx];
-    final col = (x - layout.outputLeft).clamp(0, 1 << 30);
-    final charOffsetInLine = _colToCharOffset(plain, col);
-    return TranscriptPosition(
-      blockId: blockId,
-      plainTextOffset: lineStartOffset + charOffsetInLine,
-    );
-  }
-
-  /// Walk [plainLine] in display cells and return the char offset at the
-  /// start of the cell that contains [col]. Out-of-range `col` clamps to
-  /// the end of the line.
-  int _colToCharOffset(String plainLine, int col) {
-    var visible = 0;
-    var i = 0;
-    while (i < plainLine.length) {
-      final cu = plainLine.codeUnitAt(i);
-      int cp;
-      int adv;
-      if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < plainLine.length) {
-        final lo = plainLine.codeUnitAt(i + 1);
-        cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
-        adv = 2;
-      } else {
-        cp = cu;
-        adv = 1;
-      }
-      final w = charWidth(cp);
-      if (visible >= col) return i;
-      if (visible + w > col) return i;
-      visible += w;
-      i += adv;
-    }
-    return plainLine.length;
-  }
-
-  /// Inverse of [_colToCharOffset]: char offset → display column.
-  int _charOffsetToCol(String plainLine, int charOffset) {
-    var visible = 0;
-    var i = 0;
-    final limit = charOffset > plainLine.length ? plainLine.length : charOffset;
-    while (i < limit) {
-      final cu = plainLine.codeUnitAt(i);
-      int cp;
-      int adv;
-      if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < plainLine.length) {
-        final lo = plainLine.codeUnitAt(i + 1);
-        cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
-        adv = 2;
-      } else {
-        cp = cu;
-        adv = 1;
-      }
-      visible += charWidth(cp);
-      i += adv;
-    }
-    return visible;
-  }
-
-  /// Rewrite [visibleLines] in place to wrap any selected cells with the
-  /// reverse-video escape. Called from [_render] immediately before
-  /// [Layout.paintOutputViewport] so the layout API stays string-only.
-  void _applySelectionToVisibleSlice(List<String> visibleLines, int firstLine) {
-    final sel = _selection;
-    if (sel == null || sel.isEmpty) return;
-    final ordered = sel.ordered(_blockOrder);
-    if (ordered == null) {
-      // Selection points at a block that no longer exists in this render —
-      // drop the selection rather than guessing where it should go.
-      _selection = null;
-      return;
-    }
-    final (start, end) = ordered;
-    final indexOf = <String, int>{};
-    for (var i = 0; i < _blockOrder.length; i++) {
-      indexOf[_blockOrder[i]] = i;
-    }
-    final startBlockIdx = indexOf[start.blockId]!;
-    final endBlockIdx = indexOf[end.blockId]!;
-
-    for (var i = 0; i < visibleLines.length; i++) {
-      final absIdx = firstLine + i;
-      if (absIdx < 0 || absIdx >= _outputLineAnchors.length) continue;
-      final anchor = _outputLineAnchors[absIdx];
-      if (anchor == null) continue;
-      final (blockId, lineStartOffset) = anchor;
-      final blockIdx = indexOf[blockId];
-      if (blockIdx == null) continue;
-      if (blockIdx < startBlockIdx || blockIdx > endBlockIdx) continue;
-
-      final plain = _plainOutputLines[absIdx];
-      final lineLen = plain.length;
-      var lineStartCharOffset = 0;
-      var lineEndCharOffset = lineLen;
-
-      if (blockIdx == startBlockIdx) {
-        final relStart = start.plainTextOffset - lineStartOffset;
-        if (relStart >= lineLen + 1) continue; // start is past this line
-        if (relStart > 0) lineStartCharOffset = relStart;
-      }
-      if (blockIdx == endBlockIdx) {
-        final relEnd = end.plainTextOffset - lineStartOffset;
-        if (relEnd <= 0) continue; // end is before this line
-        if (relEnd < lineLen) lineEndCharOffset = relEnd;
-      }
-
-      final startCol = _charOffsetToCol(plain, lineStartCharOffset);
-      final endCol = _charOffsetToCol(plain, lineEndCharOffset);
-      if (endCol <= startCol) continue;
-      visibleLines[i] = applySelectionHighlight(
-        visibleLines[i],
-        startCol,
-        endCol,
-      );
-    }
-  }
-
-  /// Extract the plain-text representation of the current selection,
-  /// honoring line breaks. Returns an empty string if the selection is
-  /// empty, the blocks have disappeared, or no text falls inside the
-  /// selected range.
-  String _extractSelectedText() {
-    final sel = _selection;
-    if (sel == null || sel.isEmpty) return '';
-    final ordered = sel.ordered(_blockOrder);
-    if (ordered == null) return '';
-    final (start, end) = ordered;
-    final indexOf = <String, int>{};
-    for (var i = 0; i < _blockOrder.length; i++) {
-      indexOf[_blockOrder[i]] = i;
-    }
-    final startBlockIdx = indexOf[start.blockId]!;
-    final endBlockIdx = indexOf[end.blockId]!;
-
-    final buf = StringBuffer();
-    for (var bi = startBlockIdx; bi <= endBlockIdx; bi++) {
-      final id = _blockOrder[bi];
-      final plain = _blockPlainText[id];
-      if (plain == null) continue;
-      var lo = 0;
-      var hi = plain.length;
-      if (bi == startBlockIdx) {
-        lo = start.plainTextOffset.clamp(0, plain.length);
-      }
-      if (bi == endBlockIdx) hi = end.plainTextOffset.clamp(0, plain.length);
-      if (hi <= lo) continue;
-      if (buf.isNotEmpty) buf.write('\n');
-      buf.write(plain.substring(lo, hi));
-    }
-    return buf.toString().trimRight();
-  }
+  //
+  // Geometry, gesture state and the selection itself live in
+  // [TranscriptModel]. The surface owns only input routing, clipboard I/O
+  // and the confirmation toast.
 
   /// Clear any active selection and request a re-render.
   void _clearSelection() {
-    if (_selection == null) return;
-    _selection = null;
-    _render();
+    if (_transcript.clearSelection()) _render();
   }
 
   /// Whether a non-empty selection is currently held.
-  bool get hasSelection => _selection != null && !_selection!.isEmpty;
+  bool get hasSelection => _transcript.hasSelection;
 
   /// Copy the current selection to the clipboard. Used by both the
   /// mouse-release path and the Ctrl+Shift+C keyboard shortcut. The
@@ -1395,7 +1129,7 @@ class App {
   /// painted directly into the output viewport — so the permanent
   /// transcript stays free of "Copied …" noise.
   Future<void> copySelectionToClipboard() async {
-    final text = _extractSelectedText();
+    final text = _transcript.selectedText();
     if (text.isEmpty) return;
     final ok = await copyToClipboard(text);
     if (!ok) {
@@ -1411,18 +1145,13 @@ class App {
   }
 
   /// Migrate any selection that points at a streaming sentinel onto a
-  /// freshly-flushed block. The plain-text rendering of the new block is
-  /// the streaming buffer's content unchanged, so existing offsets still
-  /// point at the same characters.
-  void _rebindStreamingSelection(String fromSentinel, String toBlockId) {
-    final sel = _selection;
-    if (sel == null) return;
-    _selection = sel.rebindBlockId(fromSentinel, toBlockId);
-  }
+  /// freshly-flushed block.
+  void _rebindStreamingSelection(String fromSentinel, String toBlockId) =>
+      _transcript.rebindBlockId(fromSentinel, toBlockId);
 
   /// Mouse routing: wheel → scroll; press/motion/release → drag selection
-  /// in the output zone; click-to-expand (subagent groups) is the
-  /// fallback when a press-release pair didn't cross the drag threshold.
+  /// in the output zone; click-to-expand (subagent groups) is the fallback
+  /// when a press-release pair didn't cross the drag threshold.
   ///
   /// Shift-modified events are ignored on purpose — most terminals honour
   /// Shift-drag as a native-selection bypass even while application mouse
@@ -1434,148 +1163,32 @@ class App {
     }
     if (event.shift) {
       // Cancel any in-progress drag and let the terminal handle it.
-      _dragState = null;
+      _transcript.cancelDrag();
       return;
     }
     // Only react to the primary (left) button.
     if (event.buttonNumber != 0) return;
 
     if (event.isMotion && event.isDown) {
-      _handleMouseMotion(event);
+      if (_transcript.handleMotion(event.x, event.y)) _render();
       return;
     }
     if (event.isDown) {
-      _handleMousePress(event);
+      if (_transcript.handlePress(event.x, event.y)) _render();
       return;
     }
-    _handleMouseRelease(event);
-  }
 
-  void _handleMousePress(MouseEvent event) {
-    final inOutput =
-        event.y >= layout.outputTop && event.y <= layout.outputBottom;
-    if (!inOutput) {
-      _dragState = null;
-      return;
+    switch (_transcript.handleRelease(event.x, event.y)) {
+      case TranscriptReleaseNone():
+        break;
+      case TranscriptReleaseCopy():
+        copySelectionToClipboard();
+      case TranscriptReleaseToggle(:final tag):
+        if (tag case final SubagentGroup group) {
+          group.expanded = !group.expanded;
+          _render();
+        }
     }
-    // Starting a new gesture clears any previous selection so the
-    // highlight doesn't linger while the user picks a new range.
-    if (_selection != null) {
-      _selection = null;
-    }
-    final origin = _resolvePositionAt(event.x, event.y);
-    if (origin == null) {
-      _dragState = null;
-      _render();
-      return;
-    }
-    _dragState = DragState(originX: event.x, originY: event.y, origin: origin);
-    _render();
-  }
-
-  void _handleMouseMotion(MouseEvent event) {
-    final drag = _dragState;
-    if (drag == null) return;
-    final justCrossed = drag.observeMotion(event.x, event.y);
-    if (!drag.exceededThreshold) return;
-    final focus = _resolvePositionAt(event.x, event.y);
-    if (focus == null) return;
-    if (justCrossed || _selection == null) {
-      _selection = TranscriptSelection(anchor: drag.origin, focus: focus);
-    } else {
-      _selection = _selection!.withFocus(focus);
-    }
-    _render();
-  }
-
-  void _handleMouseRelease(MouseEvent event) {
-    final drag = _dragState;
-    _dragState = null;
-    if (drag == null) return;
-    if (drag.exceededThreshold) {
-      // A real drag invalidates any accumulated single-click chain;
-      // otherwise a slow drag followed by a quick click would
-      // accidentally promote to a double-click.
-      _clickChain.reset();
-      final endPos = _resolvePositionAt(event.x, event.y);
-      if (endPos != null && _selection != null) {
-        _selection = _selection!.withFocus(endPos);
-      }
-      copySelectionToClipboard();
-      return;
-    }
-    // It's a click — feed the chain and dispatch on count.
-    final count = _clickChain.register(event.x, event.y, DateTime.now());
-    switch (count) {
-      case 1:
-        _handleOutputClick(event.y);
-      case 2:
-        _selectWordAt(event.x, event.y);
-      case 3:
-        _selectLineAt(event.y);
-    }
-  }
-
-  /// Double-click: select the contiguous same-class run (word / punct
-  /// run) containing the click position, then auto-copy.
-  void _selectWordAt(int x, int y) {
-    final pos = _resolvePositionAt(x, y);
-    if (pos == null) return;
-    final blockPlain = _blockPlainText[pos.blockId];
-    if (blockPlain == null || blockPlain.isEmpty) return;
-    final (start, end) = findClassRange(blockPlain, pos.plainTextOffset);
-    if (end <= start) return;
-    _selection = TranscriptSelection(
-      anchor: TranscriptPosition(blockId: pos.blockId, plainTextOffset: start),
-      focus: TranscriptPosition(blockId: pos.blockId, plainTextOffset: end),
-    );
-    copySelectionToClipboard();
-  }
-
-  /// Triple-click: select the whole rendered line under the cursor,
-  /// then auto-copy.
-  void _selectLineAt(int y) {
-    if (y < layout.outputTop || y > layout.outputBottom) return;
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = _outputLineAnchors.length;
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
-    final idx = firstLine + (y - layout.outputTop);
-    if (idx < 0 || idx >= _outputLineAnchors.length) return;
-    final anchor = _outputLineAnchors[idx];
-    if (anchor == null) return;
-    final (blockId, lineStartOffset) = anchor;
-    final plain = _plainOutputLines[idx];
-    if (plain.isEmpty) return;
-    _selection = TranscriptSelection(
-      anchor: TranscriptPosition(
-        blockId: blockId,
-        plainTextOffset: lineStartOffset,
-      ),
-      focus: TranscriptPosition(
-        blockId: blockId,
-        plainTextOffset: lineStartOffset + plain.length,
-      ),
-    );
-    copySelectionToClipboard();
-  }
-
-  void _handleOutputClick(int y) {
-    if (y < layout.outputTop || y > layout.outputBottom) return;
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = _outputLineGroups.length;
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
-    final idx = firstLine + (y - layout.outputTop);
-    if (idx < 0 || idx >= _outputLineGroups.length) return;
-    final group = _outputLineGroups[idx];
-    if (group == null) return;
-    group.expanded = !group.expanded;
-    _render();
   }
 
   // ── Event routing ──────────────────────────────────────────────────────
@@ -1614,7 +1227,7 @@ class App {
         _cancelAgent();
 
       case UserScroll(:final delta):
-        _scrollOffset = (_scrollOffset + delta).clamp(0, 999999);
+        _transcript.scrollBy(delta);
         _render();
 
       case UserResize():
@@ -1690,7 +1303,7 @@ class App {
         // Ctrl+End jumps to the bottom and resumes follow-tail. Plain End is
         // reserved for the line editor (jump cursor to end of line).
         if (event case KeyEvent(key: Key.end, ctrl: true)) {
-          _scrollOffset = 0;
+          _transcript.scrollBy(-_transcript.scrollOffset);
           _render();
           return;
         }

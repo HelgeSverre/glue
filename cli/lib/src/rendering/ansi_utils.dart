@@ -395,6 +395,49 @@ int ansiColumnToIndex(String s, int visiblePos) {
   return i;
 }
 
+/// Map a display column in ANSI-free text to the code-unit offset of the
+/// cell that contains it. Columns past the end clamp to `text.length`.
+///
+/// This is the *plain-text* companion to [ansiColumnToIndex] — it counts
+/// display cells (wide glyphs are 2, combining marks are 0) instead of code
+/// units, so a click in the terminal maps to the right character in
+/// CJK/emoji text. Shared by transcript hit-testing and selection rendering.
+int plainColumnToOffset(String text, int column) {
+  var visible = 0;
+  var consumed = 0;
+  int? found;
+  _walkCells(
+    text,
+    onCell: (cell) {
+      if (found != null) return;
+      if (visible >= column || visible + cell.width > column) {
+        found = consumed;
+        return;
+      }
+      visible += cell.width;
+      consumed += cell.text.length;
+    },
+  );
+  return found ?? text.length;
+}
+
+/// Map a code-unit offset in ANSI-free text to its display column — the
+/// inverse of [plainColumnToOffset]. Offsets past the end clamp to the
+/// text's visible width; an offset inside a surrogate pair counts the pair.
+int plainOffsetToColumn(String text, int offset) {
+  var visible = 0;
+  var consumed = 0;
+  _walkCells(
+    text,
+    onCell: (cell) {
+      if (consumed >= offset) return;
+      visible += cell.width;
+      consumed += cell.text.length;
+    },
+  );
+  return visible;
+}
+
 /// Splice [overlay] onto [bgLine] at visible column [leftCol], occupying
 /// [panelW] columns, against a terminal [termWidth] wide. The background slices
 /// to the left and right of the panel are passed through [styleBarrier] (which

@@ -40,7 +40,7 @@ Rule: a layer imports only from layers below it. Enforced by
 | Dir | Responsibility |
 |---|---|
 | `app.dart` | The `App` controller: merges terminal input + `AgentEvent`s into one stream, drives the 60 fps render loop, owns tool-approval UI state and print/JSON mode. **God object — task #24.** |
-| `app/` | Modules extracted from `App`: `print_runner` (the headless `--print`/`--json` driver), `model_display`, `transcript_selection`. |
+| `app/` | Modules extracted from `App`: `print_runner` (headless driver), `transcript_model` (laid-out transcript + selection + scroll), `transcript_projection` (block → rows), `transcript_selection` (coordinate/gesture types), `model_display`. |
 | `services/` | Thin controllers factored out of `App` (`conversation_view`, `conversation_settings_controller`, `approval_state`, `lifecycle`). |
 | `commands/` | Top-level CLI subcommands (`config`, `doctor`, `mcp`, `session`, `catalog`, `trace`, `usage`, `setup`, `completions`, `acp`), each `<noun>_command.dart` + `*_format.dart` for its stdout. |
 | `commands/slash/` | Interactive slash commands, one file per command. |
@@ -49,7 +49,7 @@ Rule: a layer imports only from layers below it. Enforced by
 | `input/` | `LineEditor`, `TextAreaEditor`, `@file` expansion, streaming input. |
 | `rendering/` | ANSI utilities, block renderer, markdown renderer. |
 | `terminal/` | Raw terminal I/O, layout zones, TTY style. |
-| `ui/` | Higher-level components: modals, panels, tables, autocomplete, theme tokens. |
+| `ui/` | Higher-level components: modals, panels, tables, autocomplete, theme tokens, the status line (`status_bar.dart`). |
 | `acp/` | `CliAcpDelegate` — wires the ACP server to agent sessions. |
 | `extensions/`, `generated/` | Small extensions; generated session JSON schemas. |
 

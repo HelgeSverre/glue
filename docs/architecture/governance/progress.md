@@ -16,6 +16,59 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 11 — Extract the render pipeline out of `App`
+
+**Scope.** The last tangled state in the surface was the *transcript shadow*:
+four parallel lists (`_plainOutputLines`, `_outputLineAnchors`,
+`_blockPlainText`, `_blockOrder`) plus `_outputLineGroups`, `_selection`,
+`_dragState`, `_clickChain` and `_scrollOffset`, all rebuilt inside `_doRender`
+and read from 14 selection methods. Because they were rebuilt at paint time,
+a mouse coordinate only meant something against the previous frame, and that
+invariant was implicit.
+
+**Changed, part 1 — `TranscriptModel` (`cli/lib/src/app/transcript_model.dart`).**
+
+Owns the laid-out transcript: ANSI rows, plain shadows, a
+`(blockId, plainTextOffset)` anchor per row, an opaque per-row tag, the
+viewport it was painted into, the scroll offset, the drag/click gesture state
+and the selection. Intent-level API: `beginFrame`/`addBlock`/`addUnselectableRows`
+/`endFrame`, `firstVisibleLine`, `positionAt`, `tagAt`, `handlePress`/
+`handleMotion`/`handleRelease` (returning `TranscriptReleaseCopy` /
+`Toggle(tag)` / `None`), `applyHighlight`, `selectedText`,
+`rebindBlockId`, `clearSelection`.
+
+`_outputLineGroups` is deleted — group rows carry the group as a tag, and
+`tagAt` reads it back. `_scrollOffset` moved in, so clamping happens where the
+transcript length is known. `App` keeps only input routing, clipboard I/O and
+the toast.
+
+**Changed, part 2 — `projectTranscript` (`app/transcript_projection.dart`).**
+
+The `EntryKind` → renderer switch and the streaming sentinels moved out of
+`_doRender`. Adding an entry kind is now a one-function change with a test
+target, not an edit in the middle of a paint method.
+
+**Changed, part 3 — `StatusLine.compose` (`ui/status_bar.dart`).**
+
+Which status segments appear, in what order, and when MCP collapses to a
+single glyph. 50 lines of composition that had no test surface.
+
+**Changed, part 4 — shared column↔offset primitives.** `App`'s
+`_colToCharOffset` / `_charOffsetToCol` re-implemented the surrogate decode and
+`charWidth` walk that `ansi_utils` already owns. They are now
+`plainColumnToOffset` / `plainOffsetToColumn`, built on the same `_walkCells`
+tokenizer as `visibleLength` and `applySelectionHighlight` (task #20).
+
+`app.dart`: 2 877 → 2 490 lines.
+
+**Verification.** New `transcript_model_test.dart` (29 cases: layout, hit
+testing incl. wide glyphs and viewport offsets, scroll clamping, drag vs click,
+double/triple click, tag dispatch, cross-block selection, eviction, streaming
+rebind), `transcript_projection_test.dart` (12), `status_bar_test.dart` (13),
+and 6 new `ansi_utils` cases. Full CLI suite green.
+
+---
+
 ## Round 9 — Extract the headless driver out of `App`
 
 **Scope.** `App._runPrintMode` was a 296-line method inside the TUI controller
