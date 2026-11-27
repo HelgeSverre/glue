@@ -71,6 +71,11 @@ integration *args: build-info
 check-layers *args:
     dart run tool/check_layers.dart --strict {{ args }}
 
+# Architecture-rules checker — see docs/architecture/governance/
+[group('check')]
+check-architecture *args:
+    cd .. && dart run cli/tool/check_architecture.dart --strict {{ args }}
+
 # build_info_generated.dart is gitignored but imported transitively, so it must
 # exist before anything analyzes or runs against the harness.
 [private]

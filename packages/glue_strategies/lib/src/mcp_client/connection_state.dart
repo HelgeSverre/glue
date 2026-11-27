@@ -1,17 +1,50 @@
 /// Connection state machine for an [McpClient] against a single MCP
-/// server, plus the backoff-with-jitter helper.
+/// server, plus the backoff-with-jitter helper and the MCP lifecycle
+/// vocabulary ([McpDisconnectReason], [McpServerErrorKind]).
 ///
 /// Pure data + a pure function. The state-transition logic itself lives
 /// in `client.dart` and `pool.dart`.
-///
-/// [McpDisconnectReason] re-exports from `glue_core` so the wire enum
-/// stays single-sourced — the same value flows through events and the
-/// state machine.
 library;
 
 import 'dart:math';
 
-export 'package:glue_core/glue_core.dart' show McpDisconnectReason;
+/// Why an MCP server disconnected. Drives the surface message and the
+/// reconnection state machine.
+enum McpDisconnectReason {
+  /// Wire-level drop (stdout EOF, SSE close, WebSocket non-1000, etc.).
+  dropped,
+
+  /// We initiated the shutdown (process exit, `/mcp disable`, etc.).
+  shutdown,
+
+  /// Spawned/reconnected ≥5 times in 60s — marked `dead` for the session.
+  crashLoop,
+
+  /// Reconnect attempts exhausted and the server is parked.
+  dead,
+}
+
+/// What flavour of error fired for [McpPoolServerErrorEvent].
+enum McpServerErrorKind {
+  /// Server's `protocolVersion` is older than our minimum-supported.
+  protocolTooOld,
+
+  /// Server's `serverCapabilities` advertise a capability we don't
+  /// support and a tool descriptor requires it (e.g. `sampling`).
+  unsupportedCapability,
+
+  /// Bearer token or OAuth refresh failed in a non-recoverable way.
+  authFailed,
+
+  /// We couldn't even start the subprocess (stdio transport).
+  spawnFailed,
+
+  /// Generic transport-level error reaching the server.
+  transportError,
+
+  /// Server returned malformed responses we couldn't parse.
+  protocolViolation,
+}
 
 sealed class McpConnectionState {
   const McpConnectionState();

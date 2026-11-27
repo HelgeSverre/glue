@@ -32,6 +32,7 @@ const _subsystemLayers = <String, _Layer>{
   'conversation': _Layer.surface,
   'doctor': _Layer.surface,
   'extensions': _Layer.surface,
+  'generated': _Layer.surface,
   'input': _Layer.surface,
   'rendering': _Layer.surface,
   'services': _Layer.surface,

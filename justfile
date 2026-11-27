@@ -26,7 +26,7 @@ clean: website::clean
 
 # Full quality gate
 [group('check')]
-check: deps format-check gen-check analyze test cli::check-layers website::check
+check: deps format-check gen-check analyze test cli::check-layers cli::check-architecture website::check
 
 # Format every Dart package + generated site reference
 [group('check')]

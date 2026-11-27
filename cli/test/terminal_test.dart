@@ -1,40 +1,7 @@
 import 'package:glue/glue.dart';
-import 'package:glue/src/terminal/screen_buffer.dart';
 import 'package:test/test.dart';
 
 void main() {
-  // ── Cell ──────────────────────────────────────────────────────────────
-
-  group('Cell', () {
-    test('same char and style are equal', () {
-      expect(
-        Cell('a', style: AnsiStyle.bold),
-        equals(Cell('a', style: AnsiStyle.bold)),
-      );
-    });
-
-    test('different char are not equal', () {
-      expect(Cell('a'), isNot(equals(Cell('b'))));
-    });
-
-    test('different style are not equal', () {
-      expect(
-        Cell('a', style: AnsiStyle.bold),
-        isNot(equals(Cell('a', style: AnsiStyle.dim))),
-      );
-    });
-
-    test('null style vs non-null style are not equal', () {
-      expect(Cell('a'), isNot(equals(Cell('a', style: AnsiStyle.red))));
-    });
-
-    test('hashCode is consistent with equality', () {
-      final a = Cell('x', style: AnsiStyle.green);
-      final b = Cell('x', style: AnsiStyle.green);
-      expect(a.hashCode, equals(b.hashCode));
-    });
-  });
-
   // ── ConfirmModal ──────────────────────────────────────────────────────
 
   group('ConfirmModal', () {

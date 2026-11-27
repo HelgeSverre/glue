@@ -1,10 +1,7 @@
-/// Maps Glue's *current* [AgentEvent] vocabulary into ACP `session/update`
-/// payloads.
+/// Maps Glue's [AgentEvent] vocabulary into ACP `session/update` payloads.
 ///
-/// This is the translation the ACP server uses today, while the proposed
-/// [SessionEvent] hierarchy in glue_core is wired through the harness.
-/// Once the harness emits [SessionEvent] directly, this mapper can be
-/// retired in favour of `event_mapping.dart`'s SessionEvent variant.
+/// This is the single event→ACP translation: `AgentEvent` is the only
+/// event model in glue_core, so there is no second mapper to keep in sync.
 ///
 /// Tool-call events here only carry the *visible* side of the loop — the
 /// server is responsible for synthesising tool-call status updates

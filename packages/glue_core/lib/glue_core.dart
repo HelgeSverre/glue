@@ -12,9 +12,8 @@
 /// - Identity types ([SessionId], [ProjectId], …)
 /// - Conversation messages and tool-call vocabulary ([Message],
 ///   [ToolCall], [LlmChunk], [Tool], [ToolResult])
-/// - The current agent event vocabulary ([AgentEvent] and variants)
-/// - The proposed surface↔harness contract ([SessionEvent],
-///   [SessionCommand] and variants)
+/// - The agent event vocabulary ([AgentEvent] and variants) — the single
+///   event model shared by the harness and every surface
 /// - Catalog data types ([ModelRef], [ModelCatalog], [ProviderDef])
 /// - [AppConstants] (timeouts, defaults, package version)
 library;
@@ -29,8 +28,6 @@ export 'package:glue_core/src/model_catalog.dart';
 export 'package:glue_core/src/model_ref.dart';
 export 'package:glue_core/src/running_command_handle.dart';
 export 'package:glue_core/src/runtime_event.dart';
-export 'package:glue_core/src/session_command.dart';
-export 'package:glue_core/src/session_event.dart';
 export 'package:glue_core/src/tool.dart';
 export 'package:glue_core/src/usage_report.dart';
 export 'package:glue_core/src/usage_stats.dart';

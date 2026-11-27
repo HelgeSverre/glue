@@ -1,11 +1,10 @@
 /// Events emitted by the agent loop that the surface (UI, ACP, web)
 /// subscribes to.
 ///
-/// **Status:** part of the proposed core data model — see
-/// `docs/plans/2026-04-29-harness-layers.md`. Originally lived in
-/// `agent/agent_core.dart`. This is the *current* agent-event vocabulary;
-/// the richer [SessionEvent] hierarchy in `session_event.dart` is the
-/// proposed future contract.
+/// This is the single event model shared by the harness and every
+/// surface: `AgentCore` emits it, the TUI consumes it directly, and
+/// `glue_server` maps it to ACP updates. Persisted transcripts are
+/// normalised by `session_event_normalizer.dart`.
 library;
 
 import 'package:glue_core/src/ids.dart';
