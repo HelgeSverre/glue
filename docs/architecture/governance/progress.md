@@ -312,3 +312,64 @@ untouched.
 **Anti-regression.** `cli/tool/check_architecture.dart` fails the build if a
 new `session_event.dart`/`session_command.dart` reappears anywhere in
 `packages/` or `cli/`, so the second vocabulary cannot silently return.
+
+---
+
+## State after this pass
+
+**Verified gate** (from the repo root, Dart 3.12.0):
+
+| Check | Result |
+|---|---|
+| `dart analyze --fatal-infos` | clean |
+| `check_layers --strict` | clean (all packages + `cli/lib/src`) |
+| `check_architecture --strict` | clean |
+| `just gen-check` | no drift |
+| `just test` (all 7 packages) | 2 293 tests pass |
+| `just website::check` | passes (`SITE:0`, 7.4 s build) |
+| `dart format --set-exit-if-changed` | **14 pre-existing test files** drift — see task #29 |
+
+The format drift is *not* from this work: it reproduces on a clean checkout of
+`main`. The local SDK is 3.12.0 while those files are formatted with a newer
+formatter (CI installs `latest`). Reformatting them locally would move the repo
+*away* from what CI expects, so the fix is to pin the SDK in CI (task #29), not
+to churn 14 files. New files added in this pass are formatted with the local
+SDK and are stable under it.
+
+**What the codebase looks like now**
+
+- One event model (`AgentEvent`), one session-event normaliser, one ACP mapper.
+- One JSON-RPC library (`glue_jsonrpc`) below both protocol clients; the
+  strategies layer no longer depends on a surface adapter.
+- One Glue-home resolver, one atomic-write helper, one `config.yaml` write
+  engine, one session lookup, one config-file error type.
+- One provider list, one core-tool list, one POSIX quoting implementation, one
+  SSE→JSON adapter, one tilde-expansion implementation.
+- `App` is ~8% smaller and its headless path is a separate module with an
+  explicit request type.
+- Layer rules are enforced across every package, and the architecture checker
+  fails the build on a reintroduced legacy file, a home-path literal, a
+  hand-rolled tmp+rename, or growth in three entropy budgets.
+
+**Net deletion** across the 8 commits: ~4 500 lines removed, ~900 added.
+
+## What is deliberately left
+
+Ranked by value; each is a complete, independent round.
+
+1. **`App` seams** (task #24). `_doRender` (319), `_handleTerminalEvent` (234),
+   `_handleAgentEvent` (201), transcript selection (~350 across 14 methods),
+   bash mode (~180). All need the render/layout boundary settled first, because
+   the transcript is rebuilt as a per-frame shadow inside the render loop.
+2. **One headless driver** (task #19). `PrintRunner` and
+   `AgentRunner.runToCompletion` still run the same loop. Merging needs
+   `AgentRunner` to accept tool-execution + persistence hooks; blocked on
+   whether `--print`'s per-tool session logging belongs in the runner.
+3. **Output formatting** (tasks #10, #11). Six hand-rolled column padders and
+   three box-table renderers vs `TableFormatter`; two box/frame renderers where
+   `Box.heavy`/`Box.rounded` are dead.
+4. **Toolchain** (task #28, #29). Harness tests cannot run without the CLI's
+   `gen_build_info.dart`; the Dart SDK is unpinned so `format-check` is
+   version-dependent.
+5. **Blocked on a product decision** (B1–B3): ACP sessions bypass
+   `SessionManager`; no structured console logger; `glue_transport` split.

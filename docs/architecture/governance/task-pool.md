@@ -43,6 +43,11 @@ mechanically expressible, and record the round in `progress.md`.
 
 ## P3 — Structural (god objects, boundaries)
 
+Ordering note: the remaining `app.dart` seams (task #24) all depend on the
+transcript being rebuilt as a per-frame shadow inside `_doRender`, so the
+render/layout boundary has to be settled before selection and input handling
+move out.
+
 | # | Task | Status | Notes |
 |---|------|--------|-------|
 | 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 877 lines) into cohesive surface modules | in-progress | Done: headless driver (`app/print_runner.dart`), session resume prep. Next seams: `_doRender` (319), `_handleTerminalEvent` (234), `_handleAgentEvent` (201), transcript selection, bash mode. Existing seam: `cli/lib/src/app/` + `cli/lib/src/services/`. |
