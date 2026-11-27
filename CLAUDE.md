@@ -65,7 +65,8 @@ just daytona / just sprites / just modal
 
 Glue is a terminal-native coding agent. The codebase is a Dart monorepo:
 
-- `packages/glue_core/` — pure data types and contracts shared everywhere (`SessionEvent`, `ContentPart`, `WorkspaceMapping`, `RunningCommandHandle`).
+- `packages/glue_core/` — pure data types and contracts shared everywhere (`AgentEvent`, `ContentPart`, `WorkspaceMapping`, `RunningCommandHandle`).
+- `packages/glue_jsonrpc/` — JSON-RPC 2.0 message types, codec, stdio/WebSocket transports. Shared by the ACP server and the MCP client; depends on nothing else.
 - `packages/glue_strategies/` — strategy interfaces and built-in implementations (`CommandExecutor` + `HostExecutor` + `DockerExecutor`, `Workspace` + `LocalWorkspace`, `RuntimeFactory` + `RuntimeSession`, web search/browser providers).
 - `packages/glue_runtimes/` — cloud runtime adapters (`daytona/`, `sprites/`, `modal/`) registered with `RuntimeFactory` from the cli surface. Shared bootstrap + FS transport live under `src/common/`.
 - `packages/glue_harness/` — agent loop and supporting machinery: `AgentCore`/`AgentRunner`/`AgentManager`, `LlmClient` impls (`anthropic/`, `openai/`, `ollama/`) + `LlmFactory`, provider adapters (`AnthropicAdapter`, `OpenAiCompatibleAdapter`, `CopilotAdapter`), model catalog, tool implementations, `ServiceLocator`, MCP client, observability.

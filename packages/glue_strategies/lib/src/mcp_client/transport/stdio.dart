@@ -16,7 +16,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 import 'package:glue_strategies/src/fs/path_utils.dart';
 
 /// Subset of the parent env that's always forwarded to stdio servers.

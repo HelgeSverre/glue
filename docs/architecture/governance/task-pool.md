@@ -57,7 +57,9 @@ mechanically expressible, and record the round in `progress.md`.
 | # | Task | Status | Notes |
 |---|------|--------|-------|
 | 30 | Register the `generated` subsystem in `check_layers.dart` | done | Was reported as unknown. |
-| 31 | Add an architecture-rules checker for the invariants the type system cannot express | done | `cli/tool/check_architecture.dart`: banned-path allowlists (single GLUE_HOME, single atomic write, no `$HOME/.glue` literals), dead-barrel check, layer check. |
+| 32 | Break the `glue_strategies` → `glue_server` dependency inversion | done | Extracted `packages/glue_jsonrpc`; `glue_server` re-ranked `adapter`. |
+| 31 | Add an architecture-rules checker for the invariants the type system cannot express | done | `cli/tool/check_architecture.dart`: banned files, single-owner rules for GLUE_HOME and atomic writes, plus empty-catch / env-read / console-write budgets. |
+| 33 | Make `check_layers` cover packages, not only `cli/lib/src` | done | Ranks: core 0 → strategies 10 → harness 20 → adapter 25 → surface 30. |
 
 ## Blocked / needs a decision
 

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 import 'package:glue_strategies/src/credentials/credential_store.dart';
 import 'package:glue_strategies/src/mcp_client/client.dart';
 import 'package:glue_strategies/src/mcp_client/config.dart';

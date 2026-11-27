@@ -249,7 +249,7 @@ const _consoleOwners = <String>{
   'cli/lib/src/terminal/terminal.dart',
   'cli/lib/src/terminal/where_report.dart',
   'packages/glue_server/lib/src/acp/http_host.dart',
-  'packages/glue_server/lib/src/jsonrpc/websocket_transport.dart',
+  'packages/glue_jsonrpc/lib/src/websocket_transport.dart',
 };
 
 class _Ratchet {

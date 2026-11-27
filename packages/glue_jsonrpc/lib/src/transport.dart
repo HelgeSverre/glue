@@ -9,8 +9,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:glue_server/src/jsonrpc/codec.dart';
-import 'package:glue_server/src/jsonrpc/messages.dart';
+import 'package:glue_jsonrpc/src/codec.dart';
+import 'package:glue_jsonrpc/src/messages.dart';
 
 /// A bidirectional JSON-RPC transport. Each `incoming` element is one
 /// decoded message; `send` enqueues one message for the peer.

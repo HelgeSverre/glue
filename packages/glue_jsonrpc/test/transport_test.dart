@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 import 'package:test/test.dart';
 
 class _MemorySink implements Sink<List<int>> {

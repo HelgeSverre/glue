@@ -1,6 +1,6 @@
 /// MCP JSON-RPC client.
 ///
-/// Speaks MCP over an injectable [JsonRpcTransport] from glue_server so
+/// Speaks MCP over an injectable [JsonRpcTransport] from glue_jsonrpc so
 /// the same client works against stdio, HTTP+SSE, WebSocket, or an
 /// in-memory transport in tests.
 ///
@@ -14,7 +14,7 @@ library;
 
 import 'dart:async';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 
 import 'package:glue_strategies/src/mcp_client/protocol.dart';
 import 'package:glue_strategies/src/mcp_client/transport/http_sse.dart'

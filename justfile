@@ -4,10 +4,10 @@ mod cli
 mod website
 
 # Every Dart package in the pub workspace, in dependency order.
-PKGS := "packages/glue_core packages/glue_strategies packages/glue_harness packages/glue_server packages/glue_runtimes cli"
+PKGS := "packages/glue_core packages/glue_jsonrpc packages/glue_strategies packages/glue_harness packages/glue_server packages/glue_runtimes cli"
 
 # Packages with committed dart_mappable (.mapper.dart) output.
-MAPPER_PKGS := "packages/glue_core packages/glue_strategies packages/glue_harness"
+MAPPER_PKGS := "packages/glue_core packages/glue_jsonrpc packages/glue_strategies packages/glue_harness"
 
 default:
     @just --list

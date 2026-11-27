@@ -16,6 +16,43 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 2 — Break the `glue_strategies` → `glue_server` inversion
+
+**Scope.** `glue_strategies` (rank: strategies) depended on `glue_server`
+(rank: adapter) purely to reuse `jsonrpc/` — the JSON-RPC 2.0 messages,
+codec, and stdio/WebSocket transports — for the MCP client. Two protocol
+clients sharing one framing implementation was correct; putting it inside
+the ACP server's package was not.
+
+**Evidence.** `rg 'glue_server' packages/glue_strategies/lib` → exactly five
+hits, all `package:glue_server/glue_server.dart` imports used for
+`JsonRpcTransport` / `JsonRpcMessage` / `WebSocketTransport` /
+`JsonRpcErrorCode`. `packages/glue_server/lib/src/jsonrpc/*` imports only
+`dart:*` — zero ACP or agent knowledge.
+
+**Changed.**
+
+- New package `packages/glue_jsonrpc` holds `messages.dart`, `codec.dart`,
+  `transport.dart`, `websocket_transport.dart` and their three tests.
+- `glue_server` depends on it and re-exports it, so
+  `package:glue_server/glue_server.dart` still imports everything an ACP
+  consumer needs.
+- `glue_strategies` depends on `glue_jsonrpc` instead of `glue_server`.
+- Layer checker rewritten to cover **all packages**, not just
+  `cli/lib/src`, with ranks `core 0 → strategies 10 → harness 20 →
+  adapter 25 → surface 30`. `glue_server` is now ranked `adapter`, so
+  the old dependency direction is a build failure.
+
+**Verification.** `check_layers --strict` clean. Negative test: injecting
+`import 'package:glue_server/glue_server.dart'` into
+`glue_strategies` fails the check with the expected pair. All package
+test suites green.
+
+**Anti-regression.** The layer checker itself — the inversion is now
+structurally impossible rather than merely fixed.
+
+---
+
 ## Round 1 — Delete the unwired event/contract vocabulary
 
 **Scope.** The repo carried a second, complete event + command vocabulary

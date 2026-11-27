@@ -11,9 +11,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:glue_server/src/jsonrpc/codec.dart';
-import 'package:glue_server/src/jsonrpc/messages.dart';
-import 'package:glue_server/src/jsonrpc/transport.dart';
+import 'package:glue_jsonrpc/src/codec.dart';
+import 'package:glue_jsonrpc/src/messages.dart';
+import 'package:glue_jsonrpc/src/transport.dart';
 
 class WebSocketTransport implements JsonRpcTransport {
   WebSocketTransport(this._socket);

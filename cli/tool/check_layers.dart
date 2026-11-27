@@ -1,13 +1,20 @@
 // ignore_for_file: avoid_print, unused_field
-/// Layer-import linter for `cli/lib/src/`.
+/// Layer-import linter for the Glue monorepo.
 ///
 /// Enforces the layered architecture defined in
-/// `docs/plans/2026-04-29-harness-layers.md`:
+/// `docs/plans/2026-04-29-harness-layers.md` and mapped in
+/// `docs/architecture/README.md`:
 ///
-///   surface  →  harness  →  strategies  →  core
+///   surface  →  adapter  →  harness  →  strategies  →  core
 ///
-/// Same-layer imports are allowed. Cross-layer-up imports are violations
-/// (e.g. `agent/` reaching into `app/`, or `llm/` reaching into `session/`).
+/// Two kinds of unit are checked:
+///
+/// - every package under `packages/` (a package is one unit), and
+/// - every subsystem directory under `cli/lib/src/`.
+///
+/// Same-or-lower-rank imports are allowed. Cross-layer-up imports are
+/// violations (e.g. `glue_strategies` reaching into `glue_server`, or
+/// `agent/` reaching into `app/`).
 ///
 /// Usage:
 ///   dart run tool/check_layers.dart            # report; exit 0
@@ -20,10 +27,9 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-/// Each subsystem under `lib/src/` is assigned a layer. Subsystems not listed
-/// here are treated as unknown and skipped (they do not produce violations
-/// but are reported in the summary).
-const _subsystemLayers = <String, _Layer>{
+/// Ranks are spaced by ten so an intermediate layer can be inserted
+/// without renumbering. Higher rank = further up the stack.
+const _cliSubsystemLayers = <String, _Layer>{
   // Surface — all that's left in cli/lib/src/ after the harness +
   // strategies + core extractions.
   'acp': _Layer.surface,
@@ -38,28 +44,29 @@ const _subsystemLayers = <String, _Layer>{
   'services': _Layer.surface,
   'terminal': _Layer.surface,
   'ui': _Layer.surface,
+};
 
-  // External packages — each maps to a single synthetic subsystem at
-  // the appropriate rank. See `_subsystemOfImport`.
-  '<glue_harness>': _Layer.harness,
-  '<glue_strategies>': _Layer.strategies,
-  '<glue_core>': _Layer.core,
-  // glue_server is a protocol-adapter library — depends only on
-  // glue_core and is consumed by surfaces. Same rank as core so any
-  // layer can import it.
-  '<glue_server>': _Layer.core,
+/// One entry per package. A package that is not listed is reported as
+/// unknown so a new package cannot silently escape the rules.
+const _packageLayers = <String, _Layer>{
+  'glue_core': _Layer.core,
+  // Pure JSON-RPC wire protocol, below both of its consumers.
+  'glue_jsonrpc': _Layer.core,
+  'glue_strategies': _Layer.strategies,
+  'glue_runtimes': _Layer.strategies,
+  'glue_harness': _Layer.harness,
+  // A protocol adapter: above the harness (it is fed agent events) but
+  // below the surfaces that host it. Nothing at or below the harness may
+  // import it.
+  'glue_server': _Layer.adapter,
 };
 
 enum _Layer {
-  surface(3, 'surface'),
-  harness(2, 'harness'),
-  strategies(1, 'strategies'),
-  // Pure data types — no behavior, no I/O. Strictly below strategies so
-  // any subsystem can import them. This is the future `glue_core` package.
   core(0, 'core'),
-  // Reserved — no subsystem maps to it today, but keeping the rank stable
-  // means future transport-layer subsystems just need a _subsystemLayers entry.
-  transport(0, 'transport');
+  strategies(10, 'strategies'),
+  harness(20, 'harness'),
+  adapter(25, 'adapter'),
+  surface(30, 'surface');
 
   const _Layer(this.rank, this.name);
   final int rank;
@@ -69,55 +76,48 @@ enum _Layer {
 void main(List<String> args) {
   final strict = args.contains('--strict');
   final asJson = args.contains('--json');
-  final root = Directory('lib/src');
-  if (!root.existsSync()) {
-    stderr.writeln('check_layers: lib/src not found (run from cli/)');
+  final root = _repoRoot();
+  if (root == null) {
+    stderr.writeln('check_layers: not inside the Glue monorepo');
     exit(2);
   }
 
   final violations = <_Violation>[];
-  final unknownSubsystems = <String>{};
+  final unknownUnits = <String>{};
 
-  for (final entity in root.listSync(recursive: true)) {
-    if (entity is! File) continue;
-    if (!entity.path.endsWith('.dart')) continue;
-
-    final relPath = entity.path.replaceFirst(RegExp(r'^\./?'), '');
-    final fromSubsystem = _subsystemOf(relPath);
-    if (fromSubsystem == null) continue;
-
-    final fromLayer = _subsystemLayers[fromSubsystem];
+  for (final file in _sourceFiles(root)) {
+    final rel = _rel(root, file);
+    final from = _unitOf(rel);
+    if (from == null) continue;
+    final fromLayer = _layerOf(from);
     if (fromLayer == null) {
-      unknownSubsystems.add(fromSubsystem);
+      unknownUnits.add(from);
       continue;
     }
 
-    final lines = entity.readAsLinesSync();
+    final lines = file.readAsLinesSync();
     for (var i = 0; i < lines.length; i++) {
       final match = _importPattern.firstMatch(lines[i]);
       if (match == null) continue;
 
-      final imported = match.group(1)!;
-      final toSubsystem = _subsystemOfImport(imported);
-      if (toSubsystem == null) continue;
-      if (toSubsystem == fromSubsystem) continue;
-
-      final toLayer = _subsystemLayers[toSubsystem];
+      final to = _unitOfImport(match.group(1)!);
+      if (to == null || to == from) continue;
+      final toLayer = _layerOf(to);
       if (toLayer == null) {
-        unknownSubsystems.add(toSubsystem);
+        unknownUnits.add(to);
         continue;
       }
 
       if (toLayer.rank > fromLayer.rank) {
         violations.add(
           _Violation(
-            file: relPath,
+            file: rel,
             line: i + 1,
-            fromSubsystem: fromSubsystem,
+            fromUnit: from,
             fromLayer: fromLayer,
-            toSubsystem: toSubsystem,
+            toUnit: to,
             toLayer: toLayer,
-            importPath: imported,
+            importPath: match.group(1)!,
           ),
         );
       }
@@ -127,13 +127,13 @@ void main(List<String> args) {
   if (asJson) {
     final payload = {
       'violations': violations.map((v) => v.toJson()).toList(),
-      'unknownSubsystems': unknownSubsystems.toList()..sort(),
+      'unknownUnits': unknownUnits.toList()..sort(),
       'count': violations.length,
       'strict': strict,
     };
     print(const JsonEncoder.withIndent('  ').convert(payload));
   } else {
-    _printHumanReport(violations, unknownSubsystems, strict: strict);
+    _printHumanReport(violations, unknownUnits, strict: strict);
   }
 
   if (strict && violations.isNotEmpty) {
@@ -141,47 +141,96 @@ void main(List<String> args) {
   }
 }
 
+/// Matches the import URI of any cross-package or in-package barrel.
 final _importPattern = RegExp(
-  r'''^\s*import\s+['"](package:(?:glue|glue_core|glue_strategies|glue_harness|glue_server)/[^'"]+)['"]''',
+  r'''^\s*import\s+['"](package:[^'"]+)['"]''',
 );
 
-String? _subsystemOf(String filePath) {
-  // Expect lib/src/<subsystem>/...
-  final parts = filePath.split(Platform.pathSeparator);
-  final libIdx = parts.indexOf('lib');
-  if (libIdx < 0 || parts.length <= libIdx + 3) return null;
-  if (parts[libIdx + 1] != 'src') return null;
-  final candidate = parts[libIdx + 2];
-  // Files directly under lib/src/ (e.g. app.dart) are not subsystem files.
-  if (candidate.endsWith('.dart')) return null;
-  return candidate;
+Iterable<File> _sourceFiles(Directory root) sync* {
+  final roots = <Directory>[
+    Directory('${root.path}/cli/lib'),
+    for (final e in Directory('${root.path}/packages').listSync())
+      if (e is Directory) Directory('${e.path}/lib'),
+  ];
+  for (final dir in roots) {
+    if (!dir.existsSync()) continue;
+    for (final e in dir.listSync(recursive: true)) {
+      if (e is File && e.path.endsWith('.dart')) yield e;
+    }
+  }
 }
 
-String? _subsystemOfImport(String importUri) {
-  // External packages — each maps to a single synthetic subsystem.
-  if (importUri.startsWith('package:glue_core/')) return '<glue_core>';
-  if (importUri.startsWith('package:glue_strategies/')) {
-    return '<glue_strategies>';
-  }
-  if (importUri.startsWith('package:glue_harness/')) {
-    return '<glue_harness>';
-  }
-  if (importUri.startsWith('package:glue_server/')) {
-    return '<glue_server>';
-  }
+/// Unit name for a file, or `null` when the file is not part of a ranked
+/// unit (e.g. `cli/lib/glue.dart`, the surface barrel).
+String? _unitOf(String relPath) {
+  final parts = relPath.split('/');
+  if (parts.length < 3) return null;
 
-  // `package:glue/src/<subsystem>/...`
-  const prefix = 'package:glue/src/';
-  if (!importUri.startsWith(prefix)) return null;
-  final rest = importUri.substring(prefix.length);
+  if (parts[0] == 'cli' && parts[1] == 'lib' && parts[2] == 'src') {
+    if (parts.length < 4) return null; // files directly under lib/src
+    if (parts[3].endsWith('.dart')) return null; // lib/src/app.dart
+    return parts[3];
+  }
+  if (parts[0] == 'packages' && parts[2] == 'lib') {
+    return '<${parts[1]}>';
+  }
+  return null;
+}
+
+String? _unitOfImport(String uri) {
+  if (!uri.startsWith('package:')) return null;
+  final rest = uri.substring('package:'.length);
   final slash = rest.indexOf('/');
   if (slash < 0) return null;
-  return rest.substring(0, slash);
+  final packageName = rest.substring(0, slash);
+  final afterPackage = rest.substring(slash + 1);
+
+  if (packageName == 'glue') {
+    // `package:glue/src/<subsystem>/...` → that subsystem.
+    if (afterPackage.startsWith('src/')) {
+      final parts = afterPackage.substring(4).split('/');
+      if (parts.length < 2) return null; // lib/src/<file>.dart
+      return parts.first;
+    }
+    // `package:glue/glue.dart` — the curated surface barrel.
+    return '<glue>';
+  }
+
+  // Only first-party packages participate in the layer rules.
+  if (!packageName.startsWith('glue')) return null;
+  return '<$packageName>';
 }
+
+_Layer? _layerOf(String unit) {
+  if (unit == '<glue>') return _Layer.surface;
+  if (unit.startsWith('<')) {
+    return _packageLayers[unit.substring(1, unit.length - 1)];
+  }
+  return _cliSubsystemLayers[unit];
+}
+
+/// Walks up from the current directory to the monorepo root, so the tool
+/// works from `cli/` (the justfile) and from the repo root (CI) alike.
+Directory? _repoRoot() {
+  var dir = Directory.current.absolute;
+  for (var i = 0; i < 6; i++) {
+    if (Directory('${dir.path}/packages/glue_core').existsSync() &&
+        Directory('${dir.path}/cli/lib/src').existsSync()) {
+      return dir;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
+}
+
+String _rel(Directory root, File file) =>
+    file.path.replaceFirst('${root.path}/', '');
 
 void _printHumanReport(
   List<_Violation> violations,
-  Set<String> unknownSubsystems, {
+  Set<String> unknownUnits, {
   required bool strict,
 }) {
   if (violations.isEmpty) {
@@ -191,8 +240,8 @@ void _printHumanReport(
     final byPair = <String, List<_Violation>>{};
     for (final v in violations) {
       final key =
-          '${v.fromSubsystem} (${v.fromLayer.name}) → '
-          '${v.toSubsystem} (${v.toLayer.name})';
+          '${v.fromUnit} (${v.fromLayer.name}) → '
+          '${v.toUnit} (${v.toLayer.name})';
       (byPair[key] ??= <_Violation>[]).add(v);
     }
     for (final entry in byPair.entries) {
@@ -204,10 +253,10 @@ void _printHumanReport(
     }
   }
 
-  if (unknownSubsystems.isNotEmpty) {
+  if (unknownUnits.isNotEmpty) {
     print(
-      'check_layers: unknown subsystems (add to _subsystemLayers): '
-      '${unknownSubsystems.toList()..sort()}',
+      'check_layers: unknown units (add to _packageLayers/_cliSubsystemLayers): '
+      '${unknownUnits.toList()..sort()}',
     );
   }
 
@@ -220,26 +269,26 @@ class _Violation {
   _Violation({
     required this.file,
     required this.line,
-    required this.fromSubsystem,
+    required this.fromUnit,
     required this.fromLayer,
-    required this.toSubsystem,
+    required this.toUnit,
     required this.toLayer,
     required this.importPath,
   });
 
   final String file;
   final int line;
-  final String fromSubsystem;
+  final String fromUnit;
   final _Layer fromLayer;
-  final String toSubsystem;
+  final String toUnit;
   final _Layer toLayer;
   final String importPath;
 
   Map<String, dynamic> toJson() => {
     'file': file,
     'line': line,
-    'from': {'subsystem': fromSubsystem, 'layer': fromLayer.name},
-    'to': {'subsystem': toSubsystem, 'layer': toLayer.name},
+    'from': {'unit': fromUnit, 'layer': fromLayer.name},
+    'to': {'unit': toUnit, 'layer': toLayer.name},
     'import': importPath,
   };
 }

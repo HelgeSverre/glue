@@ -1,6 +1,6 @@
 /// MCP wire-protocol message types (Model Context Protocol).
 ///
-/// MCP is layered on JSON-RPC 2.0. We reuse `glue_server`'s
+/// MCP is layered on JSON-RPC 2.0. We reuse `glue_jsonrpc`'s
 /// [JsonRpcMessage]/[JsonRpcTransport] for framing and add MCP-specific
 /// param/result shapes here.
 ///
@@ -215,7 +215,7 @@ class McpToolCallResult {
 // ─── error codes (Glue-reserved range) ─────────────────────────────────────
 
 /// MCP-specific JSON-RPC error codes. The standard JSON-RPC codes
-/// (-32700..-32603) come from [JsonRpcErrorCode] in glue_server.
+/// (-32700..-32603) come from [JsonRpcErrorCode] in glue_jsonrpc.
 abstract final class McpErrorCode {
   /// Glue-reserved: the server is rate-limited. Honour `Retry-After` /
   /// `data.retry_after_seconds` and retry once.

@@ -4,7 +4,7 @@
 /// message — no extra framing needed since WebSocket preserves message
 /// boundaries.
 ///
-/// The existing [WebSocketTransport] in glue_server already implements
+/// The existing [WebSocketTransport] in glue_jsonrpc already implements
 /// the wire layer for a server-side handle. This file is the client-
 /// side connection establishment (with optional bearer auth header)
 /// plus a thin wrapper that just exposes the transport via the same
@@ -13,7 +13,7 @@ library;
 
 import 'dart:io';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 
 class McpWebSocketConnectError implements Exception {
   const McpWebSocketConnectError(this.url, this.cause);

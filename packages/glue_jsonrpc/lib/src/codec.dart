@@ -6,7 +6,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:glue_server/src/jsonrpc/messages.dart';
+import 'package:glue_jsonrpc/src/messages.dart';
 
 /// Serializes a [JsonRpcMessage] to its on-the-wire JSON object form.
 Map<String, Object?> encodeJsonRpc(JsonRpcMessage message) {

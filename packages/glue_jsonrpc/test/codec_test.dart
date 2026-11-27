@@ -1,4 +1,4 @@
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 import 'package:test/test.dart';
 
 void main() {

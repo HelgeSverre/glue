@@ -1,0 +1,13 @@
+name: glue_jsonrpc
+description: JSON-RPC 2.0 message types, codec, and transports shared by the ACP and MCP clients.
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+
+resolution: workspace
+
+dev_dependencies:
+  test: ^1.30.0
+  lints: ^6.1.0

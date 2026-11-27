@@ -13,10 +13,12 @@ Companion documents:
 ## Layers
 
 ```
-surface (cli)  →  harness  →  strategies  →  core
-      ↘              ↘            ↘           ↙
-        glue_server (ACP adapter)  glue_runtimes (cloud adapters)
+surface (cli)  →  adapter (glue_server/ACP)  →  harness  →  strategies  →  core
+                                                ↘          ↗
+                                          glue_runtimes (cloud adapters)
 ```
+
+`glue_jsonrpc` sits beside `glue_core` and is importable from anywhere.
 
 Rule: a layer imports only from layers below it. Enforced by
 `cli/tool/check_layers.dart` (`--strict` in `just check`).
@@ -26,15 +28,12 @@ Rule: a layer imports only from layers below it. Enforced by
 | Package | Depends on | Owns |
 |---|---|---|
 | `glue_core` | `dart_mappable` | Identity types, `Message`/`ToolCall`/`ContentPart`, `AgentEvent`, `RuntimeEvent`, `LlmClient`, `ModelCatalog`/`ModelRef`, `UsageStats`, `AppConstants`. Pure data, no I/O. |
-| `glue_strategies` | `glue_core`, **`glue_server`** ⚠ | LLM clients + wire mappers, provider adapters + auth flows, `CommandExecutor`/`Workspace`, MCP client (protocol, pool, OAuth, transports), web search/browser/fetch, credential store, runtime registry. |
+| `glue_jsonrpc` | — | JSON-RPC 2.0 messages, codec, stdio/WebSocket transports. Shared by ACP and MCP; no agent/protocol semantics. |
+| `glue_strategies` | `glue_core`, `glue_jsonrpc` | LLM clients + wire mappers, provider adapters + auth flows, `CommandExecutor`/`Workspace`, MCP client (protocol, pool, OAuth, transports), web search/browser/fetch, credential store, runtime registry. |
 | `glue_runtimes` | `glue_core`, `glue_strategies` | Daytona / Sprites / Modal adapters over the shared bootstrap + FS transport in `src/common/`. |
 | `glue_harness` | `glue_core`, `glue_strategies` | Agent loop (`AgentCore`/`AgentRunner`/`AgentManager`), sessions + persistence, config resolution, catalog loading, tool registry, skills, permissions, observability, share/export. |
 | `glue_server` | `glue_core` | ACP server (JSON-RPC framing, stdio/WS transport, `AgentEvent`→ACP mapping). |
 | `cli` | all of the above | The user-facing binary: TUI, input, rendering, commands, doctor, ACP client delegate. |
-
-⚠ **Known inversion:** `glue_strategies` depends on `glue_server` only to
-reuse `jsonrpc/` (messages, codec, transports) for MCP. That sublibrary
-has no ACP dependency. Tracked as task #32.
 
 ## `cli/lib/src` subsystems
 

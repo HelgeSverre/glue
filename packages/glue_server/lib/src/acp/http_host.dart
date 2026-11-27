@@ -16,7 +16,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:glue_server/src/acp/server.dart';
-import 'package:glue_server/src/jsonrpc/websocket_transport.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 
 /// Binds an [HttpServer], handles WebSocket upgrades on [path], and
 /// runs an [AcpServer] for each connection.
