@@ -16,6 +16,33 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 12 — Extract bash mode
+
+**Scope.** `! command` handling lived in the app controller: mode
+transitions, `startStreaming`, two concurrent stream drains, a 256 KB output
+cap, an observability span, a run handle for cancellation, and three result
+entries.
+
+**Changed.** `BashRunner` (`app/bash_runner.dart`) owns the execution:
+`run(command) → BashOutcome` (`BashCompleted` / `BashCancelled` /
+`BashFailed` — it never throws), concurrent draining so a child can never
+block on a full pipe, the retention cap, the span (ended at most once through
+`Observability.endSpanOnce`) and `cancel()`. The surface keeps the mode
+transition and the three transcript entries, and reports cancellation
+immediately so a stubborn child still produces feedback.
+
+`_blockingBashOutputCapChars` and `_collectCappedOutput` are gone from `App`;
+`BashRunner` is testable against a fake `CommandExecutor`, which is how the
+8 new cases (output ordering, ANSI strip, cap-and-keep-draining, start
+failure, cancel mid-run, cancel-before-start, double cancel) are written.
+
+`app.dart`: 2 490 → 2 410 lines.
+
+**Verification.** Full CLI suite green (1 840 tests); layers + architecture
+checks clean.
+
+---
+
 ## Round 11 — Extract the render pipeline out of `App`
 
 **Scope.** The last tangled state in the surface was the *transcript shadow*:

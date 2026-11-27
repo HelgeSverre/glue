@@ -25,6 +25,7 @@ import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
 import 'package:glue/src/app/print_runner.dart';
+import 'package:glue/src/app/bash_runner.dart';
 import 'package:glue/src/app/transcript_model.dart';
 import 'package:glue/src/app/transcript_projection.dart';
 import 'package:glue/src/ui/status_bar.dart';
@@ -33,7 +34,6 @@ import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/src/ui/model_panel_formatter.dart'
     show CatalogRow, ModelAvailability;
 import 'package:glue/src/rendering/block_renderer.dart';
-import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/ui/modal.dart';
 import 'package:glue/src/ui/dock_manager.dart';
 import 'package:glue/src/ui/toast.dart';
@@ -213,8 +213,7 @@ class App {
   late final Lifecycle _lifecycle;
   late final SlashCommandContext _slashContext;
   bool _bashMode = false;
-  RunningCommandHandle? _bashRunHandle;
-  ObservabilitySpan? _bashSpan;
+  late final BashRunner _bashRunner;
   DateTime? _lastCtrlC;
 
   final Map<String, SubagentGroup> _subagentGroups = {};
@@ -327,6 +326,7 @@ class App {
         subagentId: subagentId,
       );
     };
+    _bashRunner = BashRunner(executor: _executor, observability: obs);
     _panels = ModalSurface(panelStack: _panelStack, render: _render);
     _toast = Toast(onRender: _render);
     _skillRuntime =
@@ -2158,101 +2158,26 @@ class App {
   }
 
   Future<void> _runBlockingBash(String command) async {
-    final span = _obs?.startSpan(
-      'shell.command',
-      kind: 'shell.command',
-      attributes: {
-        'process.command': redactBody(command, maxBytes: 8192),
-        'process.background': false,
-      },
-    );
-    _bashSpan = span;
-    try {
-      final running = await _executor.startStreaming(command);
-      _bashRunHandle = running;
-
-      final stdoutFuture = _collectCappedOutput(running.stdout);
-      final stderrFuture = _collectCappedOutput(running.stderr);
-
-      final exitCode = await running.exitCode;
-      _bashRunHandle = null;
-
-      final stdout = await stdoutFuture;
-      final stderr = await stderrFuture;
-
-      final output = StringBuffer();
-      if (stdout.isNotEmpty) output.write(stdout);
-      if (stderr.isNotEmpty) {
-        if (output.isNotEmpty) output.write('\n');
-        output.write(stderr);
-      }
-
-      final stripped = stripAnsi(output.toString().trimRight());
-      _blocks.add(ConversationEntry.bash(command, stripped));
-      if (exitCode != 0) {
-        _blocks.add(ConversationEntry.system('Exit code: $exitCode'));
-      }
-      _endSpanOnce(
-        span,
-        extra: {
-          'process.exit_code': exitCode,
-          'process.output_length': stripped.length,
-        },
-      );
-    } catch (e) {
-      _bashRunHandle = null;
-      _blocks.add(ConversationEntry.error('Bash error: $e'));
-      _endSpanOnce(
-        span,
-        extra: {
-          'error': true,
-          'error.type': e.runtimeType.toString(),
-          'error.message': e.toString(),
-        },
-      );
+    final outcome = await _bashRunner.run(command);
+    switch (outcome) {
+      case BashCompleted(:final command, :final output, :final exitCode):
+        _blocks.add(ConversationEntry.bash(command, output));
+        if (exitCode != 0) {
+          _blocks.add(ConversationEntry.system('Exit code: $exitCode'));
+        }
+      case BashCancelled():
+        // Reported immediately by [_cancelBash] so the user sees feedback
+        // while a stubborn child is still dying.
+        break;
+      case BashFailed(:final error):
+        _blocks.add(ConversationEntry.error('Bash error: $error'));
     }
-    _bashSpan = null;
     _mode = AppMode.idle;
     _render();
   }
 
-  /// Upper bound on how much text a blocking `! command` may retain in memory.
-  /// An unbounded `.join()` here let a runaway command (e.g. `yes`) OOM the
-  /// app, and once the OS pipe filled it would also wedge the process (M19).
-  static const int _blockingBashOutputCapChars = 256 * 1024;
-
-  /// Drains [stream] to completion — so the child never blocks on a full pipe
-  /// — while accumulating at most [_blockingBashOutputCapChars] characters.
-  /// Appends a one-line notice when the cap is hit (M19).
-  Future<String> _collectCappedOutput(Stream<List<int>> stream) async {
-    final buffer = StringBuffer();
-    var truncated = false;
-    await for (final chunk in stream.transform(
-      const SystemEncoding().decoder,
-    )) {
-      if (truncated) continue; // keep draining, stop accumulating
-      final remaining = _blockingBashOutputCapChars - buffer.length;
-      if (chunk.length <= remaining) {
-        buffer.write(chunk);
-      } else {
-        if (remaining > 0) buffer.write(chunk.substring(0, remaining));
-        truncated = true;
-      }
-    }
-    if (truncated) {
-      buffer.write(
-        '\n<<< output truncated at $_blockingBashOutputCapChars characters >>>',
-      );
-    }
-    return buffer.toString();
-  }
-
   void _cancelBash() {
-    _endSpanOnce(_bashSpan, extra: {'cancelled': true});
-    _bashSpan = null;
-    final handle = _bashRunHandle;
-    _bashRunHandle = null;
-    if (handle != null) handle.kill();
+    _bashRunner.cancel();
     // Mirror the agent-cancel contract: every transition back to idle also
     // stops the spinner, even if this particular path didn't start it.
     _stopSpinner();

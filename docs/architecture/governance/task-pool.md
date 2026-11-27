@@ -50,7 +50,7 @@ move out.
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 490 lines) into cohesive surface modules | in-progress | Done: headless driver (`app/print_runner.dart`), transcript layout + selection (`app/transcript_model.dart`), block projection (`app/transcript_projection.dart`), status line (`ui/status_bar.dart`). Remaining: `_handleTerminalEvent` (234), `_handleAgentEvent` (201), bash mode (~130), tool-approval UI (~140). |
+| 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 410 lines) into cohesive surface modules | in-progress | Done: headless driver (`app/print_runner.dart`), transcript layout + selection (`app/transcript_model.dart`), block projection (`app/transcript_projection.dart`), status line (`ui/status_bar.dart`), bash mode (`app/bash_runner.dart`). Remaining: `_handleTerminalEvent` (234), `_handleAgentEvent` (201), tool-approval UI (~140), session/title management. |
 | 25 | Give `glue_harness` an explicit encapsulation policy | open | Barrel exports everything, incl. `service_locator`, `logging_http_client`, `models_generated`. |
 | 26 | Canonical CLI exit codes + JSON envelope types | open | Magic numbers (64/70/78/130/1) and an inline map built twice. |
 | 27 | Classify the 53 swallowing catches | open | Each needs a comment stating why the failure is ignorable, or must be handled. |
