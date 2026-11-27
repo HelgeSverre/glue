@@ -43,6 +43,10 @@ just format                                # dart format . + prettier on website
 just test                                  # unit tests for every package
 just cli::test test/llm/                   # path filters are per-package, not repo-wide
 
+# Architecture guardrails (`just check` runs both)
+just cli::check-layers        # package/subsystem import direction, all packages
+just cli::check-architecture  # banned legacy files, single-owner paths, entropy budgets
+
 # Codegen (build_runner, model catalog, version, site reference)
 just gen                                   # regenerate everything committed
 just gen-check                             # fail if any generated file is stale
@@ -102,6 +106,23 @@ Cross-cutting layers:
 **Doctor** (`cli/lib/src/doctor/`): Installation and config health checks surfaced by `glue doctor`, including a per-runtime block (host / docker / daytona / sprites / modal).
 
 **Other key modules**: `glue_harness/skills/` (skill discovery and execution), `glue_harness/tools/` (web/subagent tools), `glue_harness/observability/` (tracing + OTLP/HTTP export via `otlp_http_trace_sink.dart` — emits a stable `session.id` resource attribute per Glue CLI process so observability backends following the OpenInference convention can group multiple traces from one invocation).
+
+## Architecture guardrails
+
+Two checkers run inside `just check` and are meant to be treated as build
+errors, not suggestions:
+
+- `cli/tool/check_layers.dart` — a package may import only from lower-rank
+  packages (`core 0 → strategies 10 → harness 20 → adapter 25 → surface 30`).
+- `cli/tool/check_architecture.dart` — deletes-stay-deleted (`session_event.dart`
+  and friends), single-owner rules (the Glue home directory, atomic writes),
+  and **ratchets**: empty-catch count, files reading `Platform.environment`,
+  non-command console writers, and per-file line budgets for the known god
+  objects.
+
+When a ratchet fires, the fix is a module or a deletion, not a bigger budget.
+Lowering a budget after an extraction is part of the same PR. The rationale and
+per-round history live in `docs/architecture/governance/`.
 
 ## Code Conventions
 

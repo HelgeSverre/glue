@@ -43,6 +43,10 @@ mechanically expressible, and record the round in `progress.md`.
 
 ## P3 — Structural (god objects, boundaries)
 
+The five files in `_fileLineBudgets` (`cli/tool/check_architecture.dart`) may
+only shrink; adding a line to one fails `just check` until it is decomposed or
+the budget note is justified in review.
+
 Ordering note: the remaining `app.dart` seams (task #24) all depend on the
 transcript being rebuilt as a per-frame shadow inside `_doRender`, so the
 render/layout boundary has to be settled before selection and input handling
@@ -63,7 +67,7 @@ move out.
 |---|------|--------|-------|
 | 30 | Register the `generated` subsystem in `check_layers.dart` | done | Was reported as unknown. |
 | 32 | Break the `glue_strategies` → `glue_server` dependency inversion | done | Extracted `packages/glue_jsonrpc`; `glue_server` re-ranked `adapter`. |
-| 31 | Add an architecture-rules checker for the invariants the type system cannot express | done | `cli/tool/check_architecture.dart`: banned files, single-owner rules for GLUE_HOME and atomic writes, plus empty-catch / env-read / console-write budgets. |
+| 31 | Add an architecture-rules checker for the invariants the type system cannot express | done | `cli/tool/check_architecture.dart`: banned files, single-owner rules for GLUE_HOME and atomic writes, entropy budgets, and per-file line budgets for the five known god objects. |
 | 33 | Make `check_layers` cover packages, not only `cli/lib/src` | done | Ranks: core 0 → strategies 10 → harness 20 → adapter 25 → surface 30. |
 
 ## Blocked / needs a decision

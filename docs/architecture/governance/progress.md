@@ -16,6 +16,32 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 13 — Ratchet the god objects
+
+**Scope.** Nothing stopped `app.dart` (or any file) from growing back. The
+decomposition work was advisory: a new feature could add 300 lines to the
+controller and no check would object.
+
+**Changed.** `check_architecture` now enforces per-file line budgets:
+
+| File | Budget | Why it is still one file |
+|---|---|---|
+| `cli/lib/src/app.dart` | 2 415 | TUI controller; actively decomposed (task #24) |
+| `glue_harness/src/session/session_manager.dart` | 872 | session lifecycle + replay + titles + stats |
+| `glue_strategies/src/mcp_client/oauth.dart` | 867 | discovery/registration/PKCE state machine |
+| `cli/lib/src/commands/mcp_command.dart` | 778 | add/remove/tools/auth/list in one command file |
+| `cli/lib/src/doctor/doctor.dart` | 711 | checks for every subsystem |
+
+Growth fails the build with "decompose it instead of raising the budget", and
+any *unbudgeted* file over 800 lines fails too — so a new god object cannot
+land quietly. Files that shrink report the new number so the budget gets
+lowered in the same PR.
+
+**Verification.** `check_architecture --strict` clean; the budgets match the
+current tree exactly, so the next line added to any of these five files fails.
+
+---
+
 ## Round 12 — Extract bash mode
 
 **Scope.** `! command` handling lived in the app controller: mode

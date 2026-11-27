@@ -35,6 +35,7 @@ void main(List<String> args) {
 
   _checkBannedFiles(root, failures);
   _checkSingleSourceRules(root, failures);
+  _checkFileSizes(root, failures, notes);
   _checkRatchets(root, failures, notes);
 
   for (final note in notes) {
@@ -162,6 +163,63 @@ void _forbidPattern(
       failures.add(
         '$rel:${hits.join(',')}: $why ($owner is the only owner).',
       );
+    }
+  }
+}
+
+/// Per-file line budgets for the files that are still doing too much.
+///
+/// This is a ratchet on *decomposition*, not a style limit: a file here is
+/// known to mix several responsibilities, and the only way its budget may
+/// change is down. Adding to this map is a conscious act — if a file grows,
+/// the fix is a module, not a bigger number.
+const _fileLineBudgets = <String, int>{
+  // The TUI controller. Actively being decomposed — see
+  // docs/architecture/governance/task-pool.md #24.
+  'cli/lib/src/app.dart': 2415,
+  // Session lifecycle + replay + titles + stats in one class (task #24-adjacent).
+  'packages/glue_harness/lib/src/session/session_manager.dart': 872,
+  // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
+  'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
+  // One command file holding add/remove/tools/auth/list formatting.
+  'cli/lib/src/commands/mcp_command.dart': 778,
+  // Installation/config checks for every subsystem.
+  'cli/lib/src/doctor/doctor.dart': 711,
+};
+
+/// Any file outside [_fileLineBudgets] that grows past this is a new god
+/// object; split it before it lands.
+const int _unbudgetedFileLimit = 800;
+
+void _checkFileSizes(
+  Directory root,
+  List<String> failures,
+  List<String> notes,
+) {
+  for (final dir in _libDirs(root)) {
+    for (final file in _dartFiles(dir)) {
+      final rel = _rel(root, file);
+      final lines = file.readAsLinesSync().length;
+      final budget = _fileLineBudgets[rel];
+      if (budget == null) {
+        if (lines > _unbudgetedFileLimit) {
+          failures.add(
+            '$rel is $lines lines (> $_unbudgetedFileLimit) and has no '
+            'budget entry. Split it, or add it to _fileLineBudgets in '
+            'tool/check_architecture.dart with the reason it is still one '
+            'file.',
+          );
+        }
+        continue;
+      }
+      if (lines > budget) {
+        failures.add(
+          '$rel grew to $lines lines (budget $budget). Decompose it instead '
+          'of raising the budget — see docs/architecture/governance/.',
+        );
+      } else if (lines < budget) {
+        notes.add('$rel is at $lines, below its $budget budget — lower it.');
+      }
     }
   }
 }
