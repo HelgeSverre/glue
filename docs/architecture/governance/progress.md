@@ -351,7 +351,9 @@ SDK and are stable under it.
   fails the build on a reintroduced legacy file, a home-path literal, a
   hand-rolled tmp+rename, or growth in three entropy budgets.
 
-**Net deletion** across the 8 commits: ~4 500 lines removed, ~900 added.
+**Net deletion** across the 9 commits: 4 782 lines removed, 2 361 added
+(104 files) — a net −2 421, of which the documentation and the two new
+checkers are ~900 of the additions.
 
 ## What is deliberately left
 
