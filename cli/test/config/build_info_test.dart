@@ -1,12 +1,11 @@
-import 'package:glue_harness/glue_harness.dart';
+import 'package:glue/src/build_info.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('BuildInfo', () {
-    // build_info_generated.dart is a generated build artifact (see
-    // cli/tool/gen_build_info.dart). When present, values are real; when
-    // absent, the file is created by `just build`. These tests verify shape
-    // regardless of whether values are populated.
+    // build_info_generated.dart is a gitignored artifact written by
+    // `just build-info`. These tests assert shape regardless of whether this
+    // tree has been generated yet.
 
     test('isReleaseBuild is true when any metadata exists', () {
       // If the generated file has values, isReleaseBuild is true.

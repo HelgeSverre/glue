@@ -76,8 +76,8 @@ check-layers *args:
 check-architecture *args:
     cd .. && dart run cli/tool/check_architecture.dart --strict {{ args }}
 
-# build_info_generated.dart is gitignored but imported transitively, so it must
-# exist before anything analyzes or runs against the harness.
+# lib/src/generated/build_info_generated.dart is gitignored but imported by the
+# `--version` path, so it must exist before the CLI analyzes or runs.
 [private]
 build-info:
     dart run tool/gen_build_info.dart

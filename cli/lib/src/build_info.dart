@@ -1,10 +1,15 @@
-import 'package:glue_harness/src/config/build_info_generated.dart';
+import 'package:glue/src/generated/build_info_generated.dart';
 
-/// Build metadata injected via `dart compile --define` flags.
+/// Build metadata for `glue --version` and the debug banner.
 ///
-/// Populated by `just build` / `just release` with the build timestamp and
-/// git commit information. When absent (e.g. `dart run`), values are empty
-/// and the formatted output falls back to `(dev)`.
+/// `just build` / `just release` regenerate
+/// `lib/src/generated/build_info_generated.dart` before compiling, so the
+/// values are baked into the binary. Running from source (or before codegen
+/// has run) yields empty values, and the formatted output falls back to `dev`.
+///
+/// This lives in the CLI rather than the harness because the binary's
+/// provenance is a surface concern — it is printed by `bin/glue.dart` and
+/// nothing in the harness reads it.
 class BuildInfo {
   /// ISO-8601 UTC timestamp of when the binary was compiled.
   static const String buildTime = packageBuildTime;

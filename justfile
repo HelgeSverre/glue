@@ -86,8 +86,9 @@ gen-check: gen
     fi
     echo '✓ Generated files match their sources.'
 
-# build_info_generated.dart is gitignored but imported transitively, so it must
-# exist before anything analyzes or runs.
+# cli/lib/src/generated/build_info_generated.dart is gitignored but imported by
+# the CLI's `--version` path, so it must exist before the CLI analyzes or runs.
+# Only the cli package needs it; every other package builds without codegen.
 [private]
 build-info:
     cd cli && dart run tool/gen_build_info.dart

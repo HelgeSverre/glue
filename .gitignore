@@ -13,7 +13,7 @@ build/
 cli/doc/api/
 
 # Local generated source files.
-packages/glue_harness/lib/src/config/build_info_generated.dart
+cli/lib/src/generated/build_info_generated.dart
 
 # ── IDE / editors ──────────────────────────────────────────────────────────
 .idea/

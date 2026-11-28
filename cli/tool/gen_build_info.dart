@@ -1,6 +1,6 @@
 // ignore_for_file: avoid_print
-/// Generates `packages/glue_harness/lib/src/config/build_info_generated.dart`
-/// with build metadata (timestamp, git SHA, etc.).
+/// Generates `cli/lib/src/generated/build_info_generated.dart` with build
+/// metadata (timestamp, git SHA, etc.).
 ///
 /// Unlike version_generated.dart, this file is intended to change on every
 /// build and should generally be .ignored (or handled as a build artifact).
@@ -8,8 +8,7 @@ library;
 
 import 'dart:io';
 
-const _outPath =
-    '../packages/glue_harness/lib/src/config/build_info_generated.dart';
+const _outPath = 'lib/src/generated/build_info_generated.dart';
 
 void main(List<String> args) {
   final now = DateTime.now().toUtc().toIso8601String();
@@ -23,7 +22,7 @@ void main(List<String> args) {
   final rendered =
       '''
 // GENERATED — DO NOT EDIT.
-// Regenerate with: dart run tool/gen_build_info.dart
+// Regenerate with: just build-info
 
 const String packageBuildTime = '$now';
 const String packageGitSha = '$gitSha';

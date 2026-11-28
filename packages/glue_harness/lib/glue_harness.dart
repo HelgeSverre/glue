@@ -27,7 +27,6 @@ export 'package:glue_harness/src/catalog/models_generated.dart';
 export 'package:glue_harness/src/catalog/remote_catalog_fetcher.dart';
 export 'package:glue_harness/src/catalog/remote_catalog_sanitizer.dart';
 export 'package:glue_harness/src/config/approval_mode.dart';
-export 'package:glue_harness/src/config/build_info.dart';
 export 'package:glue_harness/src/config/config_file.dart';
 export 'package:glue_harness/src/config/conversation_config_writer.dart';
 export 'package:glue_harness/src/config/config_resolvers.dart';
