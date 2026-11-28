@@ -468,7 +468,7 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 | `check_layers --strict` | clean (all packages + `cli/lib/src`) |
 | `check_architecture --strict` | clean |
 | `just gen-check` | no drift |
-| `just test` (all 7 packages) | 2 293 tests pass |
+| `just test` (all 7 packages) | 2 356 tests pass |
 | `just website::check` | passes (`SITE:0`, 7.4 s build) |
 | `dart format --set-exit-if-changed` | **14 pre-existing test files** drift — see task #29 |
 
@@ -488,24 +488,29 @@ SDK and are stable under it.
   engine, one session lookup, one config-file error type.
 - One provider list, one core-tool list, one POSIX quoting implementation, one
   SSE→JSON adapter, one tilde-expansion implementation.
-- `App` is ~8% smaller and its headless path is a separate module with an
-  explicit request type.
+- `App` is 3 120 → 2 415 lines. Its headless driver, transcript layout +
+  selection, block projection, status line and bash mode are separate modules
+  with explicit request/outcome types.
 - Layer rules are enforced across every package, and the architecture checker
   fails the build on a reintroduced legacy file, a home-path literal, a
-  hand-rolled tmp+rename, or growth in three entropy budgets.
+  hand-rolled tmp+rename, growth in three entropy budgets, or growth in any of
+  the five known god-object files.
+- `packages/glue_harness` analyses and tests without any codegen step; only the
+  CLI needs `just build-info`.
 
-**Net deletion** across the 9 commits: 4 782 lines removed, 2 361 added
-(104 files) — a net −2 421, of which the documentation and the two new
-checkers are ~900 of the additions.
+**Net deletion** across the 14 commits: 5 369 lines removed, 4 368 added
+(117 files) — a net −1 001. Of the additions, ~1 100 are new tests and ~700
+are the architecture map, progress log, task pool and ADR; the production-code
+change is a net deletion of roughly 2 800 lines.
 
 ## What is deliberately left
 
 Ranked by value; each is a complete, independent round.
 
-1. **`App` seams** (task #24). `_doRender` (319), `_handleTerminalEvent` (234),
-   `_handleAgentEvent` (201), transcript selection (~350 across 14 methods),
-   bash mode (~180). All need the render/layout boundary settled first, because
-   the transcript is rebuilt as a per-frame shadow inside the render loop.
+1. **`App` seams** (task #24). `_handleTerminalEvent` (234) is now the largest
+   method, then `_handleAgentEvent` (201); tool approval (~140) and session
+   title management are the other clusters. These are stateful routers — the
+   next step is an explicit event-sink interface, not more moving.
 2. **One headless driver** (task #19). `PrintRunner` and
    `AgentRunner.runToCompletion` still run the same loop. Merging needs
    `AgentRunner` to accept tool-execution + persistence hooks; blocked on
