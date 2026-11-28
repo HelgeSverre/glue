@@ -495,7 +495,7 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 | `check_layers --strict` | clean (all packages + `cli/lib/src`) |
 | `check_architecture --strict` | clean |
 | `just gen-check` | no drift |
-| `just test` (all 7 packages) | 2 356 tests pass |
+| `just test` (all 7 packages) | 2 363 tests pass |
 | `just website::check` | passes (`SITE:0`, 7.4 s build) |
 | `dart format --set-exit-if-changed` | **14 pre-existing test files** drift — see task #29 |
 
@@ -525,10 +525,10 @@ SDK and are stable under it.
 - `packages/glue_harness` analyses and tests without any codegen step; only the
   CLI needs `just build-info`.
 
-**Net deletion** across the 14 commits: 5 369 lines removed, 4 368 added
-(117 files) — a net −1 001. Of the additions, ~1 100 are new tests and ~700
+**Net deletion** across the 16 commits: 5 455 lines removed, 4 608 added
+(121 files) — a net −847. Of the additions, ~1 200 are new tests and ~750
 are the architecture map, progress log, task pool and ADR; the production-code
-change is a net deletion of roughly 2 800 lines.
+change is a net deletion of roughly 2 900 lines.
 
 ## What is deliberately left
 
@@ -542,9 +542,10 @@ Ranked by value; each is a complete, independent round.
    `AgentRunner.runToCompletion` still run the same loop. Merging needs
    `AgentRunner` to accept tool-execution + persistence hooks; blocked on
    whether `--print`'s per-tool session logging belongs in the runner.
-3. **Output formatting** (tasks #10, #11). Six hand-rolled column padders and
-   three box-table renderers vs `TableFormatter`; two box/frame renderers where
-   `Box.heavy`/`Box.rounded` are dead.
+3. **Output formatting** (tasks #10, #11). Flat lists now use
+   `formatColumns`; what remains is the bordered box tables
+   (`usage_report._renderTable`, `markdown_renderer` pipe tables) and the two
+   box/frame renderers, where `Box.heavy`/`Box.rounded` are dead.
 4. **Toolchain** (task #28, #29). Harness tests cannot run without the CLI's
    `gen_build_info.dart`; the Dart SDK is unpinned so `format-check` is
    version-dependent.
