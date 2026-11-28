@@ -16,6 +16,33 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 15 — One column-alignment implementation for command output
+
+**Scope.** Four non-interactive list commands each recomputed column widths
+with `fold(max)` and padded with `padRight`: `glue mcp list`, `glue mcp auth
+status`, `glue catalog list` (with a per-provider width table and an ad-hoc
+"don't pad the last column unless there are flags" branch), and `glue session
+list`. `ui/TableFormatter` only models the bordered/headed style the
+interactive pickers use, so it could not be reused.
+
+**Changed.** `rendering/columns.dart` adds `formatColumns(rows, styles:)`:
+
+- widths measured on the **plain** cells, styling applied after padding, so
+  ANSI never shifts a column;
+- display-cell widths (`visibleLength`), so CJK/emoji ids align;
+- the final column is never padded and trailing whitespace is trimmed — the
+  rule that two of the four sites had implemented by hand for one case each.
+
+The four sites are now a `formatColumns(...)` call with per-column styles; the
+width `fold`s and the `padRight` choreography are gone, and
+`catalog_command`'s special case disappeared with them.
+
+**Verification.** 7 new unit tests for the helper; the four commands' existing
+formatter tests pass **unmodified** (output byte-identical), plus the full CLI
+suite.
+
+---
+
 ## Round 14 — Move build metadata to the package that owns it
 
 **Scope.** Task #28: `packages/glue_harness` could not be analysed or tested

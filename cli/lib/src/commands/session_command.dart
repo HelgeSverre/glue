@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue/src/generated/session_schemas_generated.dart';
@@ -350,25 +351,24 @@ class SessionListCommand extends Command<int> {
       return 0;
     }
     stdout.writeln('$brandDot ${styledOrPlain('Sessions', (s) => s.bold)}');
-    final idWidth = sessions
-        .map((s) => s.meta.id.value.length)
-        .fold<int>(0, (a, b) => a > b ? a : b);
-    final runtimeWidth = sessions
-        .map((s) => (s.meta.runtimeId ?? 'host').length)
-        .fold<int>(0, (a, b) => a > b ? a : b);
-    for (final s in sessions) {
-      final patch = s.patchPath == null
-          ? '-'
-          : '${s.patchSizeBytes ?? 0} bytes';
-      final runtime = s.meta.runtimeId ?? 'host';
-      final title = s.meta.title ?? '(untitled)';
-      stdout.writeln(
-        '  ${styledOrPlain(s.meta.id.value.padRight(idWidth), (x) => x.bold)}  '
-        '${styledOrPlain(runtime.padRight(runtimeWidth), (x) => x.gray)}  '
-        '${styledOrPlain('patch=$patch', (x) => x.gray)}  '
-        '$title',
-      );
-    }
+    stdout.writeln(
+      formatColumns(
+        [
+          for (final s in sessions)
+            [
+              s.meta.id.value,
+              s.meta.runtimeId ?? 'host',
+              'patch=${s.patchPath == null ? '-' : '${s.patchSizeBytes ?? 0} bytes'}',
+              s.meta.title ?? '(untitled)',
+            ],
+        ],
+        styles: [
+          (value) => styledOrPlain(value, (x) => x.bold),
+          (value) => styledOrPlain(value, (x) => x.gray),
+          (value) => styledOrPlain(value, (x) => x.gray),
+        ],
+      ),
+    );
     return 0;
   }
 }

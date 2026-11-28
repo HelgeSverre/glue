@@ -26,7 +26,7 @@ mechanically expressible, and record the round in `progress.md`.
 | 7 | Single `GLUE_HOME` resolver | done | `glue_core`'s `resolveGlueDir`; `Environment`, `GlueConfig`, `setup`, `completions` and the runtime bootstrap all use it. |
 | 8 | One atomic-write + one dir-permission helper | done | `atomicWrite` is now exported and used by every writer; `chmod` guarding remains in `file_utils` + credential store by design. |
 | 9 | One YAML-surgical config writer | done | `ConfigYamlWriter`; both writers keep only their semantic operations, one `ConfigWriteError`. |
-| 10 | One table formatter for non-interactive output | open | `TableFormatter` exists; 6 hand-rolled column padders + 3 box-table renderers. ~150 LOC. |
+| 10 | One table formatter for non-interactive output | in-progress | Flat lists use `rendering/columns.dart` (`formatColumns`), migrated for mcp list/auth-status, catalog list and session list. Remaining: the bordered box tables (`usage_report._renderTable`, `markdown_renderer` pipe tables). |
 | 11 | One box/frame renderer | open | `ui/box.dart` vs `ui/panel_modal.dart` (heavy/tape borders); `Box.heavy`/`Box.rounded` are dead. |
 | 12 | Move POSIX `shQuote` to `glue_core` | done | One implementation plus the tilde-aware `shQuotePath`, available to every layer. |
 | 13 | One retry/backoff primitive | open | `llm/retry.dart` (full jitter stream) vs `mcp_client/connection_state.dart` (curve) vs 2 fixed-delay loops. |
