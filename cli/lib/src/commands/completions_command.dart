@@ -5,6 +5,7 @@ import 'package:cli_completion/cli_completion.dart';
 import 'package:cli_completion/installer.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:path/path.dart' as p;
+import 'package:glue/src/commands/exit_codes.dart';
 
 class CompletionsCommand extends Command<int> {
   CompletionsCommand() {
@@ -72,7 +73,7 @@ class CompletionsInstallCommand extends _CompletionsLeafCommand {
         'The "sh" shell has no standard programmable completion system. '
         'Use --shell bash, zsh, fish, or powershell.',
       );
-      return 2;
+      return ExitCodes.usage;
     }
     try {
       _installCompletions(glueRunner, shell);
@@ -101,7 +102,7 @@ class CompletionsUninstallCommand extends _CompletionsLeafCommand {
       stderr.writeln(
         'The "sh" shell has no standard programmable completion system.',
       );
-      return 2;
+      return ExitCodes.usage;
     }
     try {
       _uninstallCompletions(glueRunner, shell);

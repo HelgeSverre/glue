@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 import 'package:glue/src/acp/cli_acp_delegate.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_server/glue_server.dart';
@@ -139,12 +140,12 @@ class AcpCommand extends Command<int> {
     final port = int.tryParse(portRaw);
     if (port == null || port < 0 || port > 65535) {
       stderr.writeln('Error: --port must be an integer in 0..65535');
-      return 64;
+      return ExitCodes.usage;
     }
     final address = await _resolveBindAddress(host);
     if (address == null) {
       stderr.writeln('Error: could not resolve --host "$host"');
-      return 64;
+      return ExitCodes.usage;
     }
     // Refuse to bind a non-loopback address without a token: this is
     // the safety guarantee the docs promise.
@@ -154,7 +155,7 @@ class AcpCommand extends Command<int> {
         'Error: --host ${address.host} requires --token. Refusing to '
         'bind a non-loopback address without an auth token.',
       );
-      return 64;
+      return ExitCodes.usage;
     }
     final httpHost = AcpHttpHost(
       delegateFactory: () => CliAcpDelegate(services: services),

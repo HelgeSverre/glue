@@ -6,6 +6,7 @@ import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue/src/generated/session_schemas_generated.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:json_schema/json_schema.dart';
 import 'package:path/path.dart' as p;
@@ -402,7 +403,7 @@ class SessionShowCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln('Usage: glue session show <id>');
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);
@@ -458,7 +459,7 @@ class SessionDiffCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln('Usage: glue session diff <id>');
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);
@@ -510,7 +511,7 @@ class SessionApplyCommand extends Command<int> {
         'Usage: glue session apply <id> [--target <dir>] '
         '[--branch <name>] [--in-place]',
       );
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);
@@ -559,7 +560,7 @@ class SessionExportCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln('Usage: glue session export <id> --to <path>');
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);

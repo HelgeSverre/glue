@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:glue/src/commands/trace_export_format.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_strategies/glue_strategies.dart';
@@ -221,7 +222,7 @@ class TraceExportCommand extends Command<int> {
         'Usage: glue trace export <sessionId> [--output <path>] [--open]\n'
         '       glue trace export --latest [--output <path>] [--open]',
       );
-      return 64;
+      return ExitCodes.usage;
     } else {
       sessionId = rest.first;
     }

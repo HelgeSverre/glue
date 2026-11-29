@@ -16,6 +16,7 @@ import 'package:glue/src/commands/session_command.dart';
 import 'package:glue/src/commands/setup_command.dart';
 import 'package:glue/src/commands/trace_command.dart';
 import 'package:glue/src/terminal/where_report.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_runtimes/daytona.dart';
 import 'package:glue_runtimes/modal.dart';
 import 'package:glue_runtimes/sprites.dart';
@@ -301,7 +302,7 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
         restoreTty();
         stderr.writeln('glue: fatal error: $error');
         stderr.writeln(stack);
-        exit(70); // EX_SOFTWARE
+        exit(ExitCodes.software); // EX_SOFTWARE
       },
     );
 

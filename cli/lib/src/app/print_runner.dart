@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue/src/input/file_expander.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 
@@ -51,6 +52,42 @@ class PrintRunRequest {
   final Future<void> Function()? closeRuntime;
 }
 
+/// The `--json` output contract.
+///
+/// One shape for both the success and failure paths: a downstream `| jq` must
+/// never receive zero bytes (M18), and the two paths used to build the map
+/// separately.
+class PrintEnvelope {
+  const PrintEnvelope({
+    required this.sessionId,
+    required this.model,
+    required this.conversation,
+    this.error,
+    this.cancelled = false,
+  });
+
+  final String? sessionId;
+  final String model;
+
+  /// `[user_message, ...tool/assistant entries]` in display order.
+  final List<Map<String, dynamic>> conversation;
+
+  /// Present only on the failure paths.
+  final String? error;
+
+  final bool cancelled;
+
+  Map<String, dynamic> toJson() => {
+    'session_id': sessionId,
+    'model': model,
+    'conversation': conversation,
+    if (error != null) 'error': error,
+    if (cancelled) 'cancelled': true,
+  };
+
+  String encode() => const JsonEncoder.withIndent('  ').convert(toJson());
+}
+
 /// Runs one prompt to completion and returns the process exit code.
 class PrintRunner {
   PrintRunner(this.request);
@@ -85,40 +122,41 @@ class PrintRunner {
         agentIter?.cancel();
       } else {
         sigintSub.cancel();
-        exit(130);
+        exit(ExitCodes.interrupted);
       }
     });
 
     final assistantText = StringBuffer();
     final conversationLog = <Map<String, dynamic>>[];
     ObservabilitySpan? turnSpan;
-    var code = 0;
+    var code = ExitCodes.ok;
     String expanded = '';
 
     // Emits a valid JSON envelope carrying whatever conversation exists so far
     // plus an `error` field, so json mode never writes zero bytes to stdout
     // (which would break a downstream `| jq`) (M18).
     void emitJsonErrorEnvelope(Object error) {
-      final output = {
-        'session_id': request.session.currentSessionId,
-        'model': request.modelId,
-        'conversation': [
-          {'type': 'user_message', 'text': expanded},
-          ...conversationLog,
-          if (assistantText.isNotEmpty)
-            {'type': 'assistant_message', 'text': assistantText.toString()},
-        ],
-        'error': error.toString(),
-        if (cancelled) 'cancelled': true,
-      };
-      stdout.writeln(const JsonEncoder.withIndent('  ').convert(output));
+      stdout.writeln(
+        PrintEnvelope(
+          sessionId: request.session.currentSessionId?.value,
+          model: request.modelId,
+          conversation: [
+            {'type': 'user_message', 'text': expanded},
+            ...conversationLog,
+            if (assistantText.isNotEmpty)
+              {'type': 'assistant_message', 'text': assistantText.toString()},
+          ],
+          error: error.toString(),
+          cancelled: cancelled,
+        ).encode(),
+      );
     }
 
     try {
       final refusal = await request.prepare();
       if (refusal != null) {
         stderr.writeln(refusal);
-        return 1;
+        return ExitCodes.failure;
       }
 
       String? stdinContent;
@@ -139,7 +177,7 @@ class PrintRunner {
       final prompt = request.prompt;
       if ((prompt == null || prompt.isEmpty) && stdinContent == null) {
         stderr.writeln('Error: --print requires a prompt.');
-        return 1;
+        return ExitCodes.usage;
       }
 
       final fullPrompt = buildPrompt(
@@ -233,7 +271,7 @@ class PrintRunner {
             );
             turnSpan = null;
             // A failed run must be observable to the caller's shell (M17).
-            code = 1;
+            code = ExitCodes.failure;
             // In json mode still emit a parseable envelope carrying the error
             // rather than writing nothing to stdout (M18).
             if (request.jsonMode) {
@@ -263,13 +301,14 @@ class PrintRunner {
         conversationLog.insert(0, {'type': 'user_message', 'text': expanded});
         conversationLog.add({'type': 'assistant_message', 'text': text});
 
-        final output = {
-          'session_id': request.session.currentSessionId,
-          'model': request.modelId,
-          'conversation': conversationLog,
-          if (cancelled) 'cancelled': true,
-        };
-        stdout.writeln(const JsonEncoder.withIndent('  ').convert(output));
+        stdout.writeln(
+          PrintEnvelope(
+            sessionId: request.session.currentSessionId?.value,
+            model: request.modelId,
+            conversation: conversationLog,
+            cancelled: cancelled,
+          ).encode(),
+        );
       }
     } catch (e) {
       final obs = request.observability;
@@ -284,7 +323,7 @@ class PrintRunner {
       turnSpan = null;
       // Same failure contract as the AgentError path: non-zero exit (M17) and,
       // in json mode, a valid error envelope instead of empty stdout (M18).
-      code = 1;
+      code = ExitCodes.failure;
       if (request.jsonMode) {
         emitJsonErrorEnvelope(e);
       } else {
@@ -324,7 +363,7 @@ class PrintRunner {
           await closeRuntime();
         } catch (_) {}
       }
-      if (cancelled) code = 130;
+      if (cancelled) code = ExitCodes.interrupted;
     }
     return code;
   }
