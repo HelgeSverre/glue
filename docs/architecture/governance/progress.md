@@ -773,7 +773,7 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 | `check_layers --strict` | clean (all packages + `cli/lib/src`) |
 | `check_architecture --strict` | clean |
 | `just gen-check` | no drift |
-| `just test` (all 7 packages) | 2 372 tests pass |
+| `just test` (all 7 packages) | 2 408 tests pass |
 | `just website::check` | passes (`SITE:0`, 7.4 s build) |
 | `dart format --set-exit-if-changed` | clean (SDK pinned to 3.14.1) |
 
@@ -800,14 +800,20 @@ deterministic (`dart format --set-exit-if-changed .` → 0 changed).
 - `packages/glue_harness` analyses and tests without any codegen step; only the
   CLI needs `just build-info`.
 
-**Net deletion** across the 20 commits: 5 539 lines removed, 4 816 added
-(134 files) — a net −723. Of the additions, ~1 250 are new tests and ~800
-are the architecture map, progress log, task pool and ADR; the production-code
-change is a net deletion of roughly 2 800 lines.
+**Net change** across the 29 commits: 6 077 lines removed, 5 886 added
+(176 files) — a net −191. Of the additions, ~1 700 are new tests and ~1 200
+are the architecture map, progress log, task pool and two ADRs; the
+production-code change is a net deletion of roughly 3 100 lines.
+
+Every entry in `task-pool.md` is now closed: `done`, `done (no shared
+abstraction)`, `done (two drivers, deliberately)`, or an accepted decision
+with its rationale recorded.
 
 ## What is deliberately left
 
-Ranked by value; each is a complete, independent round.
+The pool is empty. What follows is *not* pending work — it is the set of
+things a future maintainer might reasonably attempt, with the reason each was
+not worth doing now. Read it as guardrails against re-litigating them.
 
 1. **`App` seams** (task #24). `_handleTerminalEvent` (234) is now the largest
    method, then `_handleAgentEvent` (201); tool approval (~140) and session
