@@ -158,10 +158,14 @@ void main() {
           tools: {'grep': GrepTool(HostExecutor(const ShellConfig()))},
         );
         final runner = makeRunner(agent);
+        // Search this package's own sources. (This used to ask for
+        // "class AgentCore" in lib/, but the harness moved to
+        // packages/glue_harness in 2026-05, so the correct answer became
+        // "no matches" and the test was failing against a stale layout.)
         final result = await runner.runToCompletion(
-          'Use the grep tool to search for "class AgentCore" in the "lib/" directory.',
+          'Use the grep tool to search for "class App" in the "lib/" directory.',
         );
-        expect(result.toLowerCase(), contains('agent_core'));
+        expect(result.toLowerCase(), contains('app.dart'));
       });
     }, timeout: const Timeout(Duration(seconds: 120)));
   });
