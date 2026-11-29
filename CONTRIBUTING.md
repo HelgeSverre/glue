@@ -16,7 +16,7 @@ This repository is a Dart monorepo. Most code changes happen under `cli/` or `pa
 ```text
 cli/                       User-facing binary (bin/glue.dart) + TUI, commands, doctor
 packages/
-  glue_core/               Pure data types and contracts (SessionEvent, ContentPart, ...)
+  glue_core/               Pure data types and contracts (AgentEvent, ContentPart, ...)
   glue_strategies/         Strategy interfaces + built-in host/docker executors, workspaces
   glue_runtimes/           Cloud runtime adapters (daytona, sprites, modal)
   glue_harness/            Agent loop, LLM clients, provider adapters, tools, MCP, observability
