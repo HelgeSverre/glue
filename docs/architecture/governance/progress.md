@@ -774,12 +774,22 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 | `check_architecture --strict` | clean |
 | `just gen-check` | no drift |
 | `just test` (all 7 packages) | 2 408 tests pass |
-| `just website::check` | passes (`SITE:0`, 7.4 s build) |
+| `just website::check` | passes |
+| `just cli::e2e` (real `qwen3:1.7b`) | 4/4 — real-model tool loop, incl. `grep` |
+| `just cli::integration` | 1 failure, **environmental**: DuckDuckGo answers HTTP 202 (bot challenge); identical failure on an unmodified `main` |
+| cloud suites (`daytona`/`sprites`/`modal`) | not run — no API credentials in this environment |
 | `dart format --set-exit-if-changed` | clean (SDK pinned to 3.14.1) |
 
 The format drift described in the baseline is resolved: round 16 pinned CI to
 Dart 3.14.1 and formatted the tree with that exact SDK, so the gate is now
 deterministic (`dart format --set-exit-if-changed .` → 0 changed).
+
+**Verification beyond unit tests.** The e2e suite was run against a real model
+after installing `qwen3:1.7b`: `read_file`, `list_directory`, `grep` and the
+print path all work through the refactored surface. That run exposed one
+*pre-existing* stale test (the grep case searched `cli/lib` for `class
+AgentCore`, which moved to `packages/glue_harness` in 2026-05) — it was failing
+identically on `main`, and now searches for a symbol that exists.
 
 **What the codebase looks like now**
 
