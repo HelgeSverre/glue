@@ -100,26 +100,26 @@ class ConversationView {
   /// `subagent_id`; subsequent events append to that group; completion just
   /// marks it done. Activity without a matching open group is skipped to
   /// avoid silent shape drift.
-  void appendReplayEntries(List<SessionReplayEntry> entries) {
+  void appendReplayEntries(List<NormalizedSessionEvent> entries) {
     final openGroups = <String, SubagentGroup>{};
 
     for (final entry in entries) {
       switch (entry.kind) {
-        case SessionReplayKind.user:
-          _blocks.add(ConversationEntry.user(entry.text));
-        case SessionReplayKind.assistant:
-          _blocks.add(ConversationEntry.assistant(entry.text));
-        case SessionReplayKind.toolCall:
+        case NormalizedSessionEventKind.user:
+          _blocks.add(ConversationEntry.user(entry.visibleText));
+        case NormalizedSessionEventKind.assistant:
+          _blocks.add(ConversationEntry.assistant(entry.visibleText));
+        case NormalizedSessionEventKind.toolCall:
           _blocks.add(
             ConversationEntry.toolCall(
               entry.toolName ?? entry.text,
               entry.toolArguments ?? const <String, dynamic>{},
             ),
           );
-        case SessionReplayKind.toolResult:
-          _blocks.add(ConversationEntry.toolResult(entry.text));
+        case NormalizedSessionEventKind.toolResult:
+          _blocks.add(ConversationEntry.toolResult(entry.visibleText));
 
-        case SessionReplayKind.subagentSpawned:
+        case NormalizedSessionEventKind.subagentSpawned:
           final id = entry.subagentId!;
           final group = SubagentGroup(
             task: entry.text,
@@ -130,7 +130,7 @@ class ConversationView {
           _subagentGroups['${entry.text}:${entry.subagentIndex ?? 0}'] = group;
           _blocks.add(ConversationEntry.subagentGroup(group));
 
-        case SessionReplayKind.subagentEvent:
+        case NormalizedSessionEventKind.subagentEvent:
           final id = entry.subagentId;
           final group = id == null ? null : openGroups[id];
           if (group == null) continue;
@@ -140,7 +140,7 @@ class ConversationView {
               ? '↳ [${group.index! + 1}/${group.total}]'
               : '↳';
           switch (inner.kind) {
-            case SessionReplayKind.toolCall:
+            case NormalizedSessionEventKind.toolCall:
               final argsPreview =
                   (inner.toolArguments ?? const <String, dynamic>{}).entries
                       .take(2)
@@ -151,10 +151,10 @@ class ConversationView {
                   '$prefix ▶ ${inner.toolName ?? inner.text}  $argsPreview',
                 ),
               );
-            case SessionReplayKind.toolResult:
-              final display = inner.text.length > 80
-                  ? '${inner.text.substring(0, 80)}…'
-                  : inner.text;
+            case NormalizedSessionEventKind.toolResult:
+              final display = inner.visibleText.length > 80
+                  ? '${inner.visibleText.substring(0, 80)}…'
+                  : inner.visibleText;
               group.entries.add(
                 SubagentEntry(
                   '$prefix ✓ ${display.replaceAll('\n', ' ')}',
@@ -162,15 +162,15 @@ class ConversationView {
                 ),
               );
             default:
-              final display = inner.text.length > 80
-                  ? '${inner.text.substring(0, 80)}…'
-                  : inner.text;
+              final display = inner.visibleText.length > 80
+                  ? '${inner.visibleText.substring(0, 80)}…'
+                  : inner.visibleText;
               group.entries.add(
                 SubagentEntry('$prefix · ${display.replaceAll('\n', ' ')}'),
               );
           }
 
-        case SessionReplayKind.subagentCompleted:
+        case NormalizedSessionEventKind.subagentCompleted:
           final id = entry.subagentId;
           final group = id == null ? null : openGroups.remove(id);
           if (group == null) continue;

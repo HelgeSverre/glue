@@ -3,6 +3,7 @@
 /// output is unit-testable without a real config.
 library;
 
+import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 
@@ -31,20 +32,23 @@ String formatMcpServerList(
     ].join('\n');
   }
 
-  final idWidth = rows
-      .map((r) => r.id.length)
-      .fold<int>(0, (a, b) => a > b ? a : b);
-  final kindWidth = rows
-      .map((r) => r.kind.length)
-      .fold<int>(0, (a, b) => a > b ? a : b);
-
   final dot = ansi ? '$brandDot ' : '';
   final header =
       '$dot${styledOrPlain('MCP servers', (s) => s.bold, ansiEnabled: ansi)}';
 
+  final table = formatColumns(
+    [
+      for (final r in rows) [r.id, r.kind, _stateCell(r, ansi: ansi)],
+    ],
+    styles: [
+      (value) => styledOrPlain(value, (s) => s.bold, ansiEnabled: ansi),
+      (value) => styledOrPlain(value, (s) => s.gray, ansiEnabled: ansi),
+    ],
+  );
+
   return [
     header,
-    ...rows.map((r) => _formatRow(r, idWidth, kindWidth, ansi: ansi)),
+    table,
     '',
     styledOrPlain(
       'Use `/mcp` inside a Glue session for live connection state.',
@@ -54,28 +58,12 @@ String formatMcpServerList(
   ].join('\n');
 }
 
-String _formatRow(
-  McpServerListRow r,
-  int idWidth,
-  int kindWidth, {
-  required bool ansi,
-}) {
-  final id = styledOrPlain(
-    r.id.padRight(idWidth),
-    (s) => s.bold,
+String _stateCell(McpServerListRow row, {required bool ansi}) {
+  final marker = ansi ? '${row.enabled ? markerOk : markerInfo} ' : '';
+  final label = styledOrPlain(
+    row.enabled ? 'enabled' : 'disabled',
+    row.enabled ? (s) => s.green : (s) => s.gray,
     ansiEnabled: ansi,
   );
-  final kind = styledOrPlain(
-    r.kind.padRight(kindWidth),
-    (s) => s.gray,
-    ansiEnabled: ansi,
-  );
-  final stateWord = r.enabled ? 'enabled' : 'disabled';
-  final styledState = styledOrPlain(
-    stateWord,
-    r.enabled ? (s) => s.green : (s) => s.gray,
-    ansiEnabled: ansi,
-  );
-  final marker = ansi ? '${r.enabled ? markerOk : markerInfo} ' : '';
-  return '  $id  $kind  $marker$styledState';
+  return '$marker$label';
 }

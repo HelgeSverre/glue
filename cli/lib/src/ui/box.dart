@@ -60,12 +60,15 @@ class Box {
   /// and bottom line. Returns [height] lines, each [width] visible columns.
   ///
   /// [color] is the ANSI escape for the border characters (e.g. `'\x1b[2m'`
-  /// for dim, `'\x1b[33m'` for yellow). Title is always yellow.
+  /// for dim, `'\x1b[36m'` for cyan); [titleColor] styles the title. The
+  /// `PanelStyle` borders in `panel_modal.dart` delegate here so there is one
+  /// rectangular-frame renderer.
   List<String> renderFrame(
     int width,
     int height,
     String title, {
     String color = '\x1b[2m',
+    String titleColor = '\x1b[33m',
   }) {
     const rst = '\x1b[0m';
     final innerWidth = width - 2;
@@ -77,7 +80,7 @@ class Box {
     // Top border with title
     lines.add(
       '$color$topLeft$top$rst'
-      '\x1b[33m$titleStr$rst'
+      '$titleColor$titleStr$rst'
       '$color${top * fillCount}$topRight$rst',
     );
 

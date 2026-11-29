@@ -8,7 +8,7 @@ library;
 
 import 'dart:async';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 
 class InMemoryMcpTransport implements JsonRpcTransport {
   InMemoryMcpTransport({this.respond});

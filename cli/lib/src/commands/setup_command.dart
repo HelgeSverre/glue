@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:glue/src/commands/setup_command_format.dart';
+import 'package:glue_core/glue_core.dart';
 
 class SetupCheckResult {
   const SetupCheckResult({required this.exitCode, required this.stdout});
@@ -13,8 +14,7 @@ class SetupCheckResult {
 Future<SetupCheckResult> runGlueSetupCheckForTest({
   Map<String, String>? environment,
 }) async {
-  final env = environment ?? Platform.environment;
-  final home = env['GLUE_HOME'] ?? '${env['HOME'] ?? '~'}/.glue';
+  final home = resolveGlueDir(vars: environment ?? Platform.environment);
   return SetupCheckResult(
     exitCode: 0,
     stdout: formatSetupCheck(home: home, ansiEnabled: false),

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'package:glue_harness/src/catalog/catalog_loader.dart';
@@ -271,11 +270,13 @@ class GlueConfig {
     CredentialStore? credentialsOverride,
     AdapterRegistry? adaptersOverride,
   }) {
-    final env = environment?.vars ?? Platform.environment;
-    final home = env['HOME'] ?? '.';
+    // One resolved environment drives every path and env read below, so a
+    // `GLUE_HOME` override can never apply to the config file but be
+    // ignored for credentials or the catalog cache.
+    final resolvedEnv = environment ?? Environment.detect();
+    final env = resolvedEnv.vars;
 
-    final configYamlPath =
-        configPath ?? environment?.configYamlPath ?? '$home/.glue/config.yaml';
+    final configYamlPath = configPath ?? resolvedEnv.configYamlPath;
     final configFile = File(configYamlPath);
     final rawYaml = configFile.existsSync()
         ? () {
@@ -299,33 +300,16 @@ class GlueConfig {
         catalogOverride ??
         loadCatalog(
           bundled: bundledCatalog,
-          cachedRemote: _loadOptionalYaml(
-            environment?.catalogCachePath ??
-                env['GLUE_CATALOG_CACHE'] ??
-                p.join(home, '.glue/cache/models.yaml'),
-          ),
-          localOverrides: _loadOptionalYaml(
-            environment?.modelsYamlPath ?? p.join(home, '.glue/models.yaml'),
-          ),
+          cachedRemote: _loadOptionalYaml(resolvedEnv.catalogCachePath),
+          localOverrides: _loadOptionalYaml(resolvedEnv.modelsYamlPath),
         );
 
     final credentials =
         credentialsOverride ??
         CredentialStore(
-          path:
-              '${environment?.glueDir ?? p.join(home, '.glue')}/credentials.json',
+          path: resolvedEnv.credentialsPath,
           env: Map<String, String>.from(env),
         );
-
-    final adapters =
-        adaptersOverride ??
-        AdapterRegistry([
-          AnthropicAdapter(),
-          OpenAiCompatibleAdapter(),
-          OllamaAdapter(),
-          CopilotAdapter(credentialStore: credentials),
-          GeminiProvider(),
-        ]);
 
     // Resolve active model: CLI flag → GLUE_MODEL → config file → catalog default.
     final rawActive =
@@ -413,6 +397,13 @@ class GlueConfig {
     final anthropicPromptCache = cacheEnabledEnv != null
         ? (envBool(cacheEnabledEnv) ?? false)
         : (cfg.anthropicPromptCache ?? true);
+
+    final adapters =
+        adaptersOverride ??
+        buildProviderAdapters(
+          credentialStore: credentials,
+          anthropicPromptCacheEnabled: anthropicPromptCache,
+        );
 
     // MCP servers (still hand-parsed — needs env-var expansion + validation).
     final mcp = parseMcpConfig(rawYaml.isNotEmpty ? rawYaml['mcp'] : null, env);

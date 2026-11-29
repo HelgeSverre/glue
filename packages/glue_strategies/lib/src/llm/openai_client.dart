@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'package:glue_core/glue_core.dart';
@@ -92,9 +91,7 @@ class OpenAiClient implements LlmClient {
         body: body,
         providerName: 'OpenAI',
         parse: (bytes) => parseStreamEvents(
-          decodeSse(
-            bytes,
-          ).map((e) => jsonDecode(e.data) as Map<String, dynamic>),
+          decodeSseJson(bytes),
           showThoughts: reasoning.showThoughts,
         ),
       ),

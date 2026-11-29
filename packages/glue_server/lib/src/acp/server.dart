@@ -19,8 +19,7 @@ import 'package:glue_core/glue_core.dart';
 import 'package:glue_server/src/acp/agent_event_mapping.dart';
 import 'package:glue_server/src/acp/content.dart';
 import 'package:glue_server/src/acp/messages.dart';
-import 'package:glue_server/src/jsonrpc/messages.dart';
-import 'package:glue_server/src/jsonrpc/transport.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 
 /// Adapter the server calls into for everything that needs harness
 /// state. Implementations live above this package (e.g. in the cli).

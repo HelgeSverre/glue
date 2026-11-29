@@ -24,6 +24,7 @@ library;
 
 // Surface — owned by this (cli) package.
 export 'src/app.dart' show App, AppMode;
+export 'src/build_info.dart' show BuildInfo;
 export 'src/terminal/terminal.dart'
     show
         Terminal,
@@ -172,14 +173,13 @@ export 'package:glue_harness/glue_harness.dart'
         AgentManager,
         AgentRunner,
         AppServices,
-        BuildInfo,
         CatalogSourceConfig,
         ConfigError,
         ConfigStore,
         DebugController,
         EditFileTool,
         Environment,
-        FileSink,
+        JsonlFileSink,
         ForwardingTool,
         GlueConfig,
         JobError,
@@ -201,8 +201,8 @@ export 'package:glue_harness/glue_harness.dart'
         SessionManager,
         SessionMeta,
         SessionReplay,
-        SessionReplayEntry,
-        SessionReplayKind,
+        NormalizedSessionEvent,
+        NormalizedSessionEventKind,
         SessionResumeResult,
         SessionState,
         SessionStore,

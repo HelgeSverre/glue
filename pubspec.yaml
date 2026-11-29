@@ -7,6 +7,7 @@ environment:
 workspace:
   - cli
   - packages/glue_core
+  - packages/glue_jsonrpc
   - packages/glue_strategies
   - packages/glue_runtimes
   - packages/glue_harness

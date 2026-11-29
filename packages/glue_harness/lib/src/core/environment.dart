@@ -75,12 +75,10 @@ class Environment {
     return Environment.detect(cwd: cwd);
   }
 
-  // `GLUE_HOME` may be given as `~/foo`; expand it so every derived path
-  // (config, credentials, sessions, …) resolves against a real directory
-  // instead of a literal `~` segment when handed to `dart:io`.
-  String get glueDir => glueHomeOverride != null
-      ? expandUserPath(glueHomeOverride!, home: home)
-      : p.join(home, '.glue');
+  /// The Glue data directory. Resolution — including the `GLUE_HOME`
+  /// override and its `~` expansion — lives in [resolveGlueDir] so every
+  /// layer agrees on it.
+  String get glueDir => resolveGlueDir(vars: vars, home: home);
   String get configPath => p.join(glueDir, 'preferences.json');
   String get configYamlPath => p.join(glueDir, 'config.yaml');
   String get credentialsPath => p.join(glueDir, 'credentials.json');
@@ -151,9 +149,7 @@ class Environment {
   void _ensureDir(String dir) {
     Directory(dir).createSync(recursive: true);
     if (!isWindows) {
-      try {
-        Process.runSync('chmod', ['700', dir]);
-      } catch (_) {}
+      bestEffortSync(() => Process.runSync('chmod', ['700', dir]));
     }
   }
 }

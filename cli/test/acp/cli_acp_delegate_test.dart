@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:glue/src/acp/cli_acp_delegate.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
+import 'package:glue_server/glue_server.dart';
 import 'package:test/test.dart';
 
 /// Minimal LLM stub: pops one queued list of chunks per [stream] call.
@@ -38,6 +40,38 @@ class _MutatingTool extends Tool {
 }
 
 void main() {
+  group('session ownership (ADR-0002)', () {
+    test('createSession persists nothing to the session store', () async {
+      // ACP sessions are ephemeral by decision: the editor client owns the
+      // transcript, and persisting here would litter the human session store
+      // and fight over its advisory lock. Fails if createSession starts
+      // writing through SessionManager.
+      final tempDir = Directory.systemTemp.createTempSync('acp_ephemeral_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final env = Environment.test(
+        home: tempDir.path,
+        cwd: tempDir.path,
+        vars: {'ANTHROPIC_API_KEY': 'sk-test-fake-for-validation'},
+      );
+      env.ensureDirectories();
+
+      final services = await ServiceLocator.create(environment: env);
+      addTearDown(() async => services.obs.close());
+      final delegate = CliAcpDelegate(services: services);
+
+      final id = await delegate.createSession(
+        const SessionNewParams(cwd: '/tmp'),
+      );
+
+      expect(id, isNotEmpty);
+      expect(
+        SessionStore.listSessions(env.sessionsDir),
+        isEmpty,
+        reason: 'ACP sessions must not appear in `glue session list`',
+      );
+    });
+  });
+
   test(
     'permission-request error maps to a denial and unblocks the agent (H8)',
     () async {

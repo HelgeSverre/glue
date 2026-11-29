@@ -5,17 +5,14 @@
 /// emits an [McpPoolEvent] stream that App consumes for status messages
 /// and the status bar.
 ///
-/// Why [McpPoolEvent] and not [McpServerConnectedEvent] etc. directly:
-/// `SessionEvent` requires a `turnId` + monotonic `sequence`, which is
-/// the session bus's job. The pool is below the session bus. When the
-/// bus is wired (per `docs/plans/2026-04-29-harness-layers.md`), a thin
-/// adapter will translate pool events into the typed SessionEvent
-/// variants. Until then, App reads pool events directly.
+/// The pool is below the session/agent layer. Its own event vocabulary
+/// carries the lifecycle signals the surface needs to render status; the
+/// harness consumes `McpPoolEvent`s directly and there is no second
+/// event hierarchy to keep in sync.
 library;
 
 import 'dart:async';
 
-import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/src/credentials/credential_store.dart';
 import 'package:glue_strategies/src/mcp_client/client.dart';
 import 'package:glue_strategies/src/mcp_client/config.dart';

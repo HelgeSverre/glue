@@ -114,4 +114,4 @@ thread named after its root span (e.g. `agent.turn`, `session.create`).
 
 - [ObservabilityConfig](/api/observability/observability-config)
 - [DebugController](/api/observability/debug-controller)
-- [FileSink](/api/observability/file-sink)
+- [JsonlFileSink](/api/observability/jsonl-file-sink)

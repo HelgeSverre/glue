@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:glue/src/commands/command_helpers.dart';
+import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue_core/glue_core.dart';
@@ -90,10 +91,7 @@ Future<RefreshOutcome> refreshCatalog({
           failures.add((uri: uri, reason: 'invalid catalog: $invalid'));
         } else {
           final file = File(cachePath);
-          file.parent.createSync(recursive: true);
-          final tmp = File('$cachePath.tmp');
-          tmp.writeAsStringSync(yaml);
-          tmp.renameSync(file.path);
+          atomicWrite(file, yaml);
           return RefreshWrote(uri: uri, bytes: file.lengthSync());
         }
       case FetchNotModified():
@@ -303,30 +301,25 @@ class CatalogShowCommand extends Command<int> {
         '${styledOrPlain(provider.name, (s) => s.gray)}$disabledTag',
       );
       final models = _sortedById(provider.models, (m) => m.id);
-      // Per-provider column widths. Pad raw text before applying styling
-      // so ANSI escape sequences don't skew the visible width.
-      final idWidth = models
-          .map((m) => m.id.length)
-          .fold<int>(0, (a, b) => a > b ? a : b);
-      final nameWidth = models
-          .map((m) => m.name.length)
-          .fold<int>(0, (a, b) => a > b ? a : b);
-      for (final model in models) {
-        final flags = <String>[
-          if (model.isDefault)
-            '$markerOk ${styledOrPlain('default', (s) => s.green)}',
-          if (model.recommended) '$markerInfo recommended',
-          if (!model.enabled)
-            '$markerWarn ${styledOrPlain('disabled', (s) => s.yellow)}',
-        ];
-        // Only pad name when followed by flags — avoids trailing whitespace
-        // on the last column for flag-less rows.
-        final paddedName = flags.isEmpty
-            ? model.name
-            : model.name.padRight(nameWidth);
-        final suffix = flags.isEmpty ? '' : '  ${flags.join('  ')}';
+      if (models.isNotEmpty) {
         stdout.writeln(
-          '  ${model.id.padRight(idWidth)}  ${styledOrPlain(paddedName, (s) => s.gray)}$suffix',
+          formatColumns(
+            [
+              for (final model in models)
+                [
+                  model.id,
+                  model.name,
+                  [
+                    if (model.isDefault)
+                      '$markerOk ${styledOrPlain('default', (s) => s.green)}',
+                    if (model.recommended) '$markerInfo recommended',
+                    if (!model.enabled)
+                      '$markerWarn ${styledOrPlain('disabled', (s) => s.yellow)}',
+                  ].join('  '),
+                ],
+            ],
+            styles: [null, (value) => styledOrPlain(value, (s) => s.gray)],
+          ),
         );
       }
     }

@@ -55,56 +55,26 @@ List<String> renderBorder(
   int height,
   String title,
 ) {
+  const dim = '\x1b[2m';
+  const cyan = '\x1b[36m';
   return switch (style) {
-    PanelStyle.simple => _renderSimple(width, height, title),
-    PanelStyle.heavy => _renderHeavy(width, height, title),
+    // Rectangular frames all come from [Box]; only the colours differ.
+    PanelStyle.simple => Box.light.renderFrame(
+      width,
+      height,
+      title,
+      color: dim,
+      titleColor: cyan,
+    ),
+    PanelStyle.heavy => Box.heavy.renderFrame(
+      width,
+      height,
+      title,
+      color: cyan,
+      titleColor: cyan,
+    ),
     PanelStyle.tape => _renderTape(width, height, title),
   };
-}
-
-List<String> _renderSimple(int width, int height, String title) {
-  final lines = <String>[];
-  final innerWidth = width - 2;
-  final titleStr = ' $title ';
-  final fillCount = max(innerWidth - titleStr.length - 1, 0);
-  final top =
-      '\x1b[2m┌─\x1b[0m'
-      '\x1b[36m$titleStr\x1b[0m'
-      '\x1b[2m${'─' * fillCount}┐\x1b[0m';
-  lines.add(top);
-
-  final interior =
-      '\x1b[2m│\x1b[0m'
-      '${' ' * innerWidth}'
-      '\x1b[2m│\x1b[0m';
-  for (var i = 1; i < height - 1; i++) {
-    lines.add(interior);
-  }
-
-  final bottom = '\x1b[2m└${'─' * innerWidth}┘\x1b[0m';
-  lines.add(bottom);
-  return lines;
-}
-
-List<String> _renderHeavy(int width, int height, String title) {
-  final lines = <String>[];
-  final innerWidth = width - 2;
-  final titleStr = ' $title ';
-  final fillCount = max(innerWidth - titleStr.length - 1, 0);
-  final top = '\x1b[36m╔═$titleStr${'═' * fillCount}╗\x1b[0m';
-  lines.add(top);
-
-  final interior =
-      '\x1b[36m║\x1b[0m'
-      '${' ' * innerWidth}'
-      '\x1b[36m║\x1b[0m';
-  for (var i = 1; i < height - 1; i++) {
-    lines.add(interior);
-  }
-
-  final bottom = '\x1b[36m╚${'═' * innerWidth}╝\x1b[0m';
-  lines.add(bottom);
-  return lines;
 }
 
 List<String> _renderTape(int width, int height, String title) {

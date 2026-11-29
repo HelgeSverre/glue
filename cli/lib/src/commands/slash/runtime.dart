@@ -1,3 +1,6 @@
+import 'package:glue_runtimes/daytona.dart';
+import 'package:glue_runtimes/modal.dart';
+import 'package:glue_runtimes/sprites.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 
 import 'package:glue/src/commands/slash_command_context.dart';
@@ -39,44 +42,50 @@ class RuntimeCommand extends SlashCommand {
           );
         }
       case 'daytona':
-        final baseUrl =
-            (config.runtimeOptions['api_base_url'] as String?) ??
-            ctx.environment.vars['DAYTONA_API_BASE_URL'] ??
-            'https://app.daytona.io/api';
-        final snapshot =
-            (config.runtimeOptions['snapshot'] as String?) ??
-            ctx.environment.vars['DAYTONA_SNAPSHOT'];
-        buf.writeln('  Daytona base URL: $baseUrl');
+        // Resolved through the adapter's own parser, so every option it
+        // honours (and every env var it reads) is reflected here.
+        final daytona = daytonaConfigFromOptions(
+          config.runtimeOptions,
+          env: ctx.environment.vars,
+        );
+        buf.writeln('  Daytona base URL: ${daytona.apiBaseUrl}');
         buf.writeln(
-          snapshot == null
+          daytona.snapshot == null
               ? '  Daytona shape: default (2 vCPU / 4 GiB / 8 GiB disk)'
-              : '  Daytona snapshot: $snapshot',
+              : '  Daytona snapshot: ${daytona.snapshot}',
         );
       case 'modal':
-        final appName =
-            (config.runtimeOptions['app_name'] as String?) ??
-            ctx.environment.vars['MODAL_APP'] ??
-            'glue';
-        final image =
-            (config.runtimeOptions['image'] as String?) ??
-            ctx.environment.vars['MODAL_IMAGE'];
-        buf.writeln('  Modal app: $appName');
+        final modal = modalConfigFromOptions(
+          config.runtimeOptions,
+          env: ctx.environment.vars,
+        );
+        buf.writeln('  Modal app: ${modal.appName}');
         buf.writeln(
-          image == null ? '  Image: modal default Debian' : '  Image: $image',
+          modal.image == null
+              ? '  Image: modal default Debian'
+              : '  Image: ${modal.image}',
+        );
+        buf.writeln('  Sandbox timeout: ${modal.sandboxTimeoutSeconds}s');
+        buf.writeln(
+          modal.deleteOnClose
+              ? '  Deleted on close: yes'
+              : '  Deleted on close: no',
         );
       case 'sprites':
-        final cliPath =
-            (config.runtimeOptions['sprite_cli'] as String?) ??
-            ctx.environment.vars['SPRITES_CLI'] ??
-            'sprite';
-        final name =
-            (config.runtimeOptions['sprite_name'] as String?) ??
-            ctx.environment.vars['SPRITES_NAME'];
-        buf.writeln('  Sprites CLI: $cliPath');
+        final sprites = spritesConfigFromOptions(
+          config.runtimeOptions,
+          env: ctx.environment.vars,
+        );
+        buf.writeln('  Sprites CLI: ${sprites.spriteCliPath}');
         buf.writeln(
-          name == null
+          sprites.spriteName == null
               ? '  Sprite name: auto (a fresh sprite per session)'
-              : '  Sprite name: $name (resumes on each session)',
+              : '  Sprite name: ${sprites.spriteName} (resumes on each session)',
+        );
+        buf.writeln(
+          sprites.deleteOnClose
+              ? '  Deleted on close: yes'
+              : '  Deleted on close: no',
         );
       default:
         buf.writeln('  (no extra details for adapter "$active")');

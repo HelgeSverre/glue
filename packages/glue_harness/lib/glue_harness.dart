@@ -8,6 +8,14 @@
 /// gating, observability, the model catalog, and the tool implementations
 /// that wrap strategy primitives. See
 /// `docs/plans/2026-04-29-harness-layers.md`.
+///
+/// **Encapsulation policy.** This barrel *is* the package's public API:
+/// anything a surface legitimately needs (including the `ServiceLocator`
+/// composition root and the bundled catalog) is exported here, and `src/` is
+/// internal to the package. It is deliberately not a curated `show` list —
+/// one module group per line keeps it reviewable, and a symbol that no surface
+/// uses is removed at the point someone notices, not pre-emptively. The CLI's
+/// `lib/glue.dart` is the curated surface barrel; the two have different jobs.
 library;
 
 export 'package:glue_harness/src/agent/agent_core.dart';
@@ -17,6 +25,7 @@ export 'package:glue_harness/src/agent/llm_factory.dart';
 export 'package:glue_harness/src/agent/prompts.dart';
 export 'package:glue_harness/src/agent/shell_job_manager.dart';
 export 'package:glue_harness/src/agent/summary_generator.dart';
+export 'package:glue_harness/src/agent/tool_registry.dart';
 export 'package:glue_harness/src/agent/tools.dart';
 export 'package:glue_harness/src/catalog/catalog_loader.dart';
 export 'package:glue_harness/src/catalog/catalog_parser.dart';
@@ -26,16 +35,17 @@ export 'package:glue_harness/src/catalog/models_generated.dart';
 export 'package:glue_harness/src/catalog/remote_catalog_fetcher.dart';
 export 'package:glue_harness/src/catalog/remote_catalog_sanitizer.dart';
 export 'package:glue_harness/src/config/approval_mode.dart';
-export 'package:glue_harness/src/config/build_info.dart';
 export 'package:glue_harness/src/config/config_file.dart';
 export 'package:glue_harness/src/config/conversation_config_writer.dart';
 export 'package:glue_harness/src/config/config_resolvers.dart';
 export 'package:glue_harness/src/config/config_template.dart';
+export 'package:glue_harness/src/config/config_yaml_writer.dart';
 export 'package:glue_harness/src/config/glue_config.dart';
 export 'package:glue_harness/src/config/mcp_config.dart';
 export 'package:glue_harness/src/config/mcp_config_writer.dart';
 export 'package:glue_harness/src/core/clipboard.dart';
 export 'package:glue_harness/src/core/environment.dart';
+export 'package:glue_harness/src/core/jsonl.dart';
 export 'package:glue_harness/src/core/path_opener.dart';
 export 'package:glue_harness/src/core/process_runner.dart';
 export 'package:glue_harness/src/core/service_locator.dart';
@@ -44,8 +54,7 @@ export 'package:glue_harness/src/extensions/list.dart';
 export 'package:glue_harness/src/extensions/units.dart';
 export 'package:glue_harness/src/observability/chrome_trace.dart';
 export 'package:glue_harness/src/observability/debug_controller.dart';
-export 'package:glue_harness/src/observability/file_sink.dart';
-export 'package:glue_harness/src/observability/http_trace_sink.dart';
+export 'package:glue_harness/src/observability/jsonl_file_sink.dart';
 export 'package:glue_harness/src/observability/logging_http_client.dart';
 export 'package:glue_harness/src/observability/observability.dart';
 export 'package:glue_harness/src/observability/observability_config.dart';
@@ -70,6 +79,7 @@ export 'package:glue_harness/src/skills/skill_registry.dart';
 export 'package:glue_harness/src/skills/skill_runtime.dart';
 export 'package:glue_harness/src/skills/skill_tool.dart';
 export 'package:glue_harness/src/storage/config_store.dart';
+export 'package:glue_harness/src/storage/file_utils.dart';
 export 'package:glue_harness/src/storage/session_state.dart';
 export 'package:glue_harness/src/storage/session_store.dart';
 export 'package:glue_harness/src/tools/subagent_tools.dart';

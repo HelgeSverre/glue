@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue/src/generated/session_schemas_generated.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:json_schema/json_schema.dart';
 import 'package:path/path.dart' as p;
@@ -17,29 +19,15 @@ import 'package:path/path.dart' as p;
 /// `cli/lib/src/app.dart` `_captureRuntimePatch`); these are the
 /// host-side commands that turn it into something useful.
 
-/// Loads all sessions from the on-disk store sorted by start time
-/// descending. Sessions without a runtime patch on disk are still
-/// listed — call sites distinguish via [SessionSummary.patchPath].
-List<SessionSummary> listSessions(Environment env) {
-  final dir = Directory(env.sessionsDir);
-  if (!dir.existsSync()) return const [];
-  final metas = <SessionMeta>[];
-  for (final entry in dir.listSync().whereType<Directory>()) {
-    final metaFile = File(p.join(entry.path, 'meta.json'));
-    if (!metaFile.existsSync()) continue;
-    try {
-      metas.add(
-        SessionMeta.fromJson(
-          jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>,
-        ),
-      );
-    } catch (_) {
-      /* skip corrupt meta */
-    }
-  }
-  metas.sort((a, b) => b.startTime.compareTo(a.startTime));
-  return metas.map((m) => SessionSummary.from(m, env)).toList();
-}
+/// All sessions, newest first, with the runtime-patch information this
+/// surface needs. Sessions without a patch on disk are still listed —
+/// call sites distinguish via [SessionSummary.patchPath].
+///
+/// Discovery and sorting live in [SessionStore.listSessions]; this only
+/// adds the surface-specific enrichment.
+List<SessionSummary> listSessions(Environment env) => SessionStore.listSessions(
+  env.sessionsDir,
+).map((meta) => SessionSummary.from(meta, env)).toList();
 
 class SessionSummary {
   final SessionMeta meta;
@@ -364,25 +352,24 @@ class SessionListCommand extends Command<int> {
       return 0;
     }
     stdout.writeln('$brandDot ${styledOrPlain('Sessions', (s) => s.bold)}');
-    final idWidth = sessions
-        .map((s) => s.meta.id.value.length)
-        .fold<int>(0, (a, b) => a > b ? a : b);
-    final runtimeWidth = sessions
-        .map((s) => (s.meta.runtimeId ?? 'host').length)
-        .fold<int>(0, (a, b) => a > b ? a : b);
-    for (final s in sessions) {
-      final patch = s.patchPath == null
-          ? '-'
-          : '${s.patchSizeBytes ?? 0} bytes';
-      final runtime = s.meta.runtimeId ?? 'host';
-      final title = s.meta.title ?? '(untitled)';
-      stdout.writeln(
-        '  ${styledOrPlain(s.meta.id.value.padRight(idWidth), (x) => x.bold)}  '
-        '${styledOrPlain(runtime.padRight(runtimeWidth), (x) => x.gray)}  '
-        '${styledOrPlain('patch=$patch', (x) => x.gray)}  '
-        '$title',
-      );
-    }
+    stdout.writeln(
+      formatColumns(
+        [
+          for (final s in sessions)
+            [
+              s.meta.id.value,
+              s.meta.runtimeId ?? 'host',
+              'patch=${s.patchPath == null ? '-' : '${s.patchSizeBytes ?? 0} bytes'}',
+              s.meta.title ?? '(untitled)',
+            ],
+        ],
+        styles: [
+          (value) => styledOrPlain(value, (x) => x.bold),
+          (value) => styledOrPlain(value, (x) => x.gray),
+          (value) => styledOrPlain(value, (x) => x.gray),
+        ],
+      ),
+    );
     return 0;
   }
 }
@@ -396,14 +383,12 @@ class SessionListCommand extends Command<int> {
 /// Dart stack trace to the user (M16). Callers return a non-zero exit code
 /// when this returns null.
 SessionSummary? _findSessionOrReport(Environment env, String id) {
-  final matches = listSessions(
-    env,
-  ).where((s) => s.meta.id.value == id).toList();
-  if (matches.isEmpty) {
+  final meta = SessionStore.findSession(env.sessionsDir, id);
+  if (meta == null) {
     stderr.writeln('Session not found: $id');
     return null;
   }
-  return matches.first;
+  return SessionSummary.from(meta, env);
 }
 
 class SessionShowCommand extends Command<int> {
@@ -418,7 +403,7 @@ class SessionShowCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln('Usage: glue session show <id>');
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);
@@ -474,7 +459,7 @@ class SessionDiffCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln('Usage: glue session diff <id>');
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);
@@ -526,7 +511,7 @@ class SessionApplyCommand extends Command<int> {
         'Usage: glue session apply <id> [--target <dir>] '
         '[--branch <name>] [--in-place]',
       );
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);
@@ -575,7 +560,7 @@ class SessionExportCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln('Usage: glue session export <id> --to <path>');
-      return 64;
+      return ExitCodes.usage;
     }
     final env = Environment.detect();
     final session = _findSessionOrReport(env, args.first);

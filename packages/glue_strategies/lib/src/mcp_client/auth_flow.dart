@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/src/credentials/credential_store.dart';
 import 'package:glue_strategies/src/mcp_client/oauth.dart';
 
@@ -197,9 +198,7 @@ class McpAuthFlowRunner {
       // Double-close on an already-closed HttpServer is safe but we
       // wrap defensively.
       if (loopback != null) {
-        try {
-          await loopback.close(force: true);
-        } catch (_) {}
+        await bestEffort(() => loopback!.close(force: true));
       }
     }
   }

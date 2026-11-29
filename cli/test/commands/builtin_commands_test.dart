@@ -11,6 +11,8 @@ import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/ui/dock_manager.dart';
 import 'package:test/test.dart';
 
+import '../_helpers/test_config.dart';
+
 class _NoopTerminal extends Terminal {
   @override
   Stream<TerminalEvent> get events => const Stream.empty();
@@ -133,10 +135,7 @@ class _CommandTestFixture {
       clearToolUi: () {},
       clearSubagentGroups: () => subagentGroups.clear(),
     );
-    approval = ApprovalState(
-      get: () => approvalMode,
-      set: (m) => approvalMode = m,
-    );
+    approval = ApprovalState(approvalMode);
     lifecycle = Lifecycle(onExit: () => exitCalls++);
     panels = ModalSurface(panelStack: panelStack, render: () {});
     dockManager = DockManager();
@@ -434,6 +433,48 @@ void main() {
       final registry = createRegistry();
       final cmd = registry.commands.firstWhere((c) => c.name == 'runtime');
       expect(cmd.description, contains('execution runtime'));
+    });
+
+    test('/runtime resolves adapter options through the adapter parsers', () {
+      final fx = _CommandTestFixture();
+      fx.config = testConfig(
+        runtime: 'modal',
+        runtimeOptions: {
+          'app_name': 'my-app',
+          'image': 'python:3.12',
+          'sandbox_timeout_seconds': 600,
+          'delete_on_close': false,
+        },
+      );
+      final registry = createRegistry(fixture: fx);
+      final result = registry.execute('/runtime')!;
+      expect(result, contains('Modal app: my-app'));
+      expect(result, contains('Image: python:3.12'));
+      expect(result, contains('Sandbox timeout: 600s'));
+      expect(result, contains('Deleted on close: no'));
+    });
+
+    test('/runtime shows the daytona snapshot when configured', () {
+      final fx = _CommandTestFixture();
+      fx.config = testConfig(
+        runtime: 'daytona',
+        runtimeOptions: {
+          'api_base_url': 'https://eu.daytona.test/api',
+          'snapshot': 'glue-base',
+        },
+      );
+      final registry = createRegistry(fixture: fx);
+      final result = registry.execute('/runtime')!;
+      expect(result, contains('Daytona base URL: https://eu.daytona.test/api'));
+      expect(result, contains('Daytona snapshot: glue-base'));
+    });
+
+    test('/runtime falls back to sprites auto naming', () {
+      final fx = _CommandTestFixture();
+      fx.config = testConfig(runtime: 'sprites');
+      final registry = createRegistry(fixture: fx);
+      final result = registry.execute('/runtime')!;
+      expect(result, contains('Sprite name: auto'));
     });
   });
 

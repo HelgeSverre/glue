@@ -7,11 +7,11 @@ of the codebase is split into reusable packages under `packages/`.
 
 | Package           | Path                        | Description                                                                                                         |
 | ----------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `glue_core`       | `packages/glue_core/`       | Pure data types and contracts: `SessionEvent`, `ContentPart`, `WorkspaceMapping`, `RunningCommandHandle`            |
+| `glue_core`       | `packages/glue_core/`       | Pure data types and contracts: `AgentEvent`, `ContentPart`, `WorkspaceMapping`, `RunningCommandHandle`            |
 | `glue_strategies` | `packages/glue_strategies/` | Strategy interfaces + built-in impls: `CommandExecutor` (host/docker), `Workspace`, `RuntimeFactory`, web providers |
 | `glue_runtimes`   | `packages/glue_runtimes/`   | Cloud runtime adapters (`daytona/`, `sprites/`, `modal/`); shared bootstrap + FS transport                          |
 | `glue_harness`    | `packages/glue_harness/`    | Agent loop, LLM clients, providers, tools, MCP client, config, sessions, doctor                                     |
-| `glue_server`     | `packages/glue_server/`     | ACP server + `SessionEvent` → ACP update mapping                                                                    |
+| `glue_server`     | `packages/glue_server/`     | ACP server + `AgentEvent` → ACP update mapping                                                                    |
 | `cli`             | `cli/`                      | Binary entry (`bin/glue.dart`), App controller, terminal/rendering/UI, slash commands                               |
 
 ## Modules

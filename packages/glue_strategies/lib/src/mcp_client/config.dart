@@ -6,19 +6,12 @@
 /// import from harness.
 ///
 /// See `docs/plans/2026-04-29-mcp-client.md` for the wire-config shape.
-@MappableLib()
 library;
-
-import 'package:dart_mappable/dart_mappable.dart';
-import 'package:glue_strategies/src/custom_mappers.dart';
-
-part 'config.mapper.dart';
 
 // ─── Server spec ─────────────────────────────────────────────────────────────
 
 /// Where the server lives and how to talk to it.
-@MappableClass(discriminatorKey: 'type')
-sealed class McpServerSpec with McpServerSpecMappable {
+sealed class McpServerSpec {
   const McpServerSpec({
     required this.id,
     this.enabled = true,
@@ -34,10 +27,13 @@ sealed class McpServerSpec with McpServerSpecMappable {
 
   /// Per-server override of [McpConfig.callTimeoutSeconds].
   final int? callTimeoutSeconds;
+
+  /// Copy with [enabled] overridden — the only field mutated at runtime
+  /// (see `McpClientPool.setEnabled`).
+  McpServerSpec copyWith({bool? enabled});
 }
 
-@MappableClass(discriminatorValue: 'stdio')
-class McpStdioServerSpec extends McpServerSpec with McpStdioServerSpecMappable {
+class McpStdioServerSpec extends McpServerSpec {
   const McpStdioServerSpec({
     required super.id,
     required this.command,
@@ -56,10 +52,20 @@ class McpStdioServerSpec extends McpServerSpec with McpStdioServerSpecMappable {
   final Map<String, String> env;
 
   final String? workingDirectory;
+
+  @override
+  McpStdioServerSpec copyWith({bool? enabled}) => McpStdioServerSpec(
+    id: id,
+    command: command,
+    args: args,
+    env: env,
+    workingDirectory: workingDirectory,
+    enabled: enabled ?? this.enabled,
+    callTimeoutSeconds: callTimeoutSeconds,
+  );
 }
 
-@MappableClass(discriminatorValue: 'url', includeCustomMappers: [UriMapper()])
-class McpUrlServerSpec extends McpServerSpec with McpUrlServerSpecMappable {
+class McpUrlServerSpec extends McpServerSpec {
   const McpUrlServerSpec({
     required super.id,
     required this.url,
@@ -82,41 +88,48 @@ class McpUrlServerSpec extends McpServerSpec with McpUrlServerSpecMappable {
 
   /// Cached authorization server URL discovered on a prior session.
   final Uri? authorizationServer;
+
+  @override
+  McpUrlServerSpec copyWith({bool? enabled}) => McpUrlServerSpec(
+    id: id,
+    url: url,
+    isWebSocket: isWebSocket,
+    auth: auth,
+    resourceMetadataUrl: resourceMetadataUrl,
+    authorizationServer: authorizationServer,
+    enabled: enabled ?? this.enabled,
+    callTimeoutSeconds: callTimeoutSeconds,
+  );
 }
 
 // ─── Auth ──────────────────────────────────────────────────────────────────
 
-@MappableClass(discriminatorKey: 'kind')
-sealed class McpAuthSpec with McpAuthSpecMappable {
+sealed class McpAuthSpec {
   const McpAuthSpec();
 }
 
 /// No auth header. Stdio servers default to this; HTTP servers can opt in.
-@MappableClass(discriminatorValue: 'none')
-class McpNoAuth extends McpAuthSpec with McpNoAuthMappable {
+class McpNoAuth extends McpAuthSpec {
   const McpNoAuth();
 }
 
 /// Bearer token. [token] is `null` when the value comes from the
 /// credential store at session start (`mcp:<id>:bearer`). When non-null
 /// it's the literal token (post env-var expansion).
-@MappableClass(discriminatorValue: 'bearer')
-class McpBearerAuth extends McpAuthSpec with McpBearerAuthMappable {
+class McpBearerAuth extends McpAuthSpec {
   const McpBearerAuth({this.token});
   final String? token;
 }
 
 /// OAuth 2.1 with PKCE + DCR. Credentials live in the credential store
 /// under `mcp:<id>:oauth.*` — config carries no secrets.
-@MappableClass(discriminatorValue: 'oauth')
-class McpOAuthAuth extends McpAuthSpec with McpOAuthAuthMappable {
+class McpOAuthAuth extends McpAuthSpec {
   const McpOAuthAuth();
 }
 
 // ─── Tool policy ───────────────────────────────────────────────────────────
 
-@MappableClass()
-class McpToolPolicy with McpToolPolicyMappable {
+class McpToolPolicy {
   const McpToolPolicy({this.autoApprove = const [], this.deny = const []});
 
   /// Namespaced names or glob patterns (`*.read_file`).
@@ -136,8 +149,7 @@ class McpToolPolicy with McpToolPolicyMappable {
 
 // ─── Reconnect policy ──────────────────────────────────────────────────────
 
-@MappableClass()
-class McpReconnectPolicy with McpReconnectPolicyMappable {
+class McpReconnectPolicy {
   const McpReconnectPolicy({
     this.enabled = true,
     this.initialDelayMs = 500,
@@ -153,8 +165,7 @@ class McpReconnectPolicy with McpReconnectPolicyMappable {
 
 // ─── Top-level config ──────────────────────────────────────────────────────
 
-@MappableClass()
-class McpConfig with McpConfigMappable {
+class McpConfig {
   const McpConfig({
     this.servers = const [],
     this.toolPolicy = const McpToolPolicy(),
@@ -179,7 +190,6 @@ class McpConfig with McpConfigMappable {
   bool get hasAnyServer => servers.isNotEmpty;
 }
 
-@MappableEnum(mode: ValuesMode.named)
 enum McpSubprocessEnvMode { allowlist, full }
 
 // ─── glob matcher ──────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:test/test.dart';
 

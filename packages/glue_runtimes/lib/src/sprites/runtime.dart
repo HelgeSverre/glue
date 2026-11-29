@@ -124,9 +124,7 @@ class SpritesRuntime implements RuntimeSession {
       // Only tear down a sprite we created ourselves — never delete
       // one we resumed.
       if (createdHere) {
-        try {
-          await cli.deleteSprite(name);
-        } catch (_) {}
+        await bestEffort(() => cli.deleteSprite(name));
       }
       rethrow;
     }

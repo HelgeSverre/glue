@@ -24,12 +24,17 @@ import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
+import 'package:glue/src/app/print_runner.dart';
+import 'package:glue/src/app/bash_runner.dart';
+import 'package:glue/src/app/tool_call_ui.dart';
+import 'package:glue/src/app/transcript_model.dart';
+import 'package:glue/src/app/transcript_projection.dart';
+import 'package:glue/src/ui/status_bar.dart';
 import 'package:glue/src/app/transcript_selection.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/src/ui/model_panel_formatter.dart'
     show CatalogRow, ModelAvailability;
 import 'package:glue/src/rendering/block_renderer.dart';
-import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/ui/modal.dart';
 import 'package:glue/src/ui/dock_manager.dart';
 import 'package:glue/src/ui/toast.dart';
@@ -89,42 +94,6 @@ enum AppMode {
   bashRunning,
 }
 
-enum _ToolPhase {
-  preparing,
-  awaitingApproval,
-  running,
-  done,
-  denied,
-  cancelled,
-  error,
-}
-
-class _ToolCallUiState {
-  final ToolCallId id;
-  final String name;
-  Map<String, dynamic>? args;
-  _ToolPhase phase;
-  _ToolCallUiState({
-    required this.id,
-    required this.name,
-    this.phase = _ToolPhase.preparing,
-  });
-
-  ToolCallRenderState toRenderState() => ToolCallRenderState(
-    name: name,
-    args: args,
-    phase: switch (phase) {
-      _ToolPhase.preparing => ToolCallPhase.preparing,
-      _ToolPhase.awaitingApproval => ToolCallPhase.awaitingApproval,
-      _ToolPhase.running => ToolCallPhase.running,
-      _ToolPhase.done => ToolCallPhase.done,
-      _ToolPhase.denied => ToolCallPhase.denied,
-      _ToolPhase.cancelled => ToolCallPhase.cancelled,
-      _ToolPhase.error => ToolCallPhase.error,
-    },
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Main application controller
 // ---------------------------------------------------------------------------
@@ -161,8 +130,7 @@ class App {
 
   AppMode _mode = AppMode.idle;
   final List<ConversationEntry> _blocks = [];
-  final Map<ToolCallId, _ToolCallUiState> _toolUi = {};
-  int _scrollOffset = 0;
+  final ToolCallUiRegistry _toolCalls = ToolCallUiRegistry();
 
   int _spinnerFrame = 0;
   Timer? _spinnerTimer;
@@ -206,31 +174,20 @@ class App {
   late final SessionManager _sessionManager;
   ConversationSettingsController? _settingsController;
   late final ConversationView _conversation;
-  late final ApprovalState _approvalState;
   late final Lifecycle _lifecycle;
   late final SlashCommandContext _slashContext;
   bool _bashMode = false;
-  RunningCommandHandle? _bashRunHandle;
-  ObservabilitySpan? _bashSpan;
+  late final BashRunner _bashRunner;
+  late final ApprovalState _approvalState;
   DateTime? _lastCtrlC;
 
   final Map<String, SubagentGroup> _subagentGroups = {};
-  final List<SubagentGroup?> _outputLineGroups = [];
 
-  // Transcript selection. Updated whenever the user drags in the output
-  // zone; rebuilt against block-anchored coordinates on every render so
-  // streaming and resize don't desync the highlight.
-  TranscriptSelection? _selection;
-  DragState? _dragState;
-  final ClickChain _clickChain = ClickChain();
-
-  // Per-render shadow of the output transcript used for hit-testing and
-  // plain-text extraction. Indices align with `outputLines`; entries are
-  // null for non-selectable rows (blank separators, modal/panel lines).
-  final List<String> _plainOutputLines = [];
-  final List<(String blockId, int lineStartOffset)?> _outputLineAnchors = [];
-  final Map<String, String> _blockPlainText = {};
-  final List<String> _blockOrder = [];
+  // The laid-out transcript: paint lines, plain-text shadows, per-line
+  // anchors, per-row click tags, selection and gesture state. Rebuilt every
+  // frame; the selection survives because it is anchored to blocks, not
+  // line numbers.
+  final TranscriptModel _transcript = TranscriptModel();
 
   final bool _startupContinue;
   final String? _startupPrompt;
@@ -241,7 +198,6 @@ class App {
   ObservabilitySpan? _turnSpan;
   final DebugController? _debugController;
   late final SkillRuntime _skillRuntime;
-  ApprovalMode _approvalMode;
   final Set<ToolCallId> _earlyApprovedIds = {};
   final Set<ToolCallId> _earlyDeniedIds = {};
 
@@ -299,9 +255,11 @@ class App {
              executor ?? HostExecutor(const ShellConfig()),
              obs: obs,
            ),
-       _obs = obs,
-       _approvalMode = config?.approvalMode ?? ApprovalMode.confirm {
+       _obs = obs {
     _cwd = _environment.cwd;
+    _approvalState = ApprovalState(
+      config?.approvalMode ?? ApprovalMode.confirm,
+    );
     _sessionManager = SessionManager(
       environment: _environment,
       sessionStore: sessionStore,
@@ -334,6 +292,7 @@ class App {
         subagentId: subagentId,
       );
     };
+    _bashRunner = BashRunner(executor: _executor, observability: obs);
     _panels = ModalSurface(panelStack: _panelStack, render: _render);
     _toast = Toast(onRender: _render);
     _skillRuntime =
@@ -353,7 +312,7 @@ class App {
   }
 
   PermissionGate get _permissionGate => PermissionGate(
-    approvalMode: _approvalMode,
+    approvalMode: _approvalState.mode,
     trustedTools: _autoApprovedTools,
     tools: agent.tools,
     cwd: _cwd,
@@ -423,12 +382,8 @@ class App {
 
   /// Builds the prompt for print mode by combining stdin content and the
   /// user-supplied prompt string. Exposed as a static method for testing.
-  static String buildPrintPrompt({String? prompt, String? stdinContent}) {
-    return [
-      if (stdinContent != null) '<stdin>\n$stdinContent</stdin>',
-      if (prompt != null && prompt.isNotEmpty) prompt,
-    ].join('\n\n');
-  }
+  static String buildPrintPrompt({String? prompt, String? stdinContent}) =>
+      PrintRunner.buildPrompt(prompt: prompt, stdinContent: stdinContent);
 
   /// Request a clean exit. Can be called from signal handlers.
   void requestExit() {
@@ -612,9 +567,7 @@ class App {
     } finally {
       _stopSpinner();
       for (final tool in agent.tools.values) {
-        try {
-          await tool.dispose();
-        } catch (_) {}
+        await bestEffort(tool.dispose);
       }
       await _captureRuntimePatch();
       await _sessionManager.closeCurrent();
@@ -626,9 +579,7 @@ class App {
       // user isn't billed for an idle session). For host/docker this
       // is a no-op.
       if (_runtimeClose != null) {
-        try {
-          await _runtimeClose();
-        } catch (_) {}
+        await bestEffort(_runtimeClose);
       }
       await termSub.cancel();
       await appSub.cancel();
@@ -673,16 +624,11 @@ class App {
         _streamingThinking = '';
       },
       clearScreen: terminal.clearScreen,
-      resetScrollOffset: () => _scrollOffset = 0,
-      clearToolUi: _toolUi.clear,
-      clearSubagentGroups: () {
-        _subagentGroups.clear();
-        _outputLineGroups.clear();
+      resetScrollOffset: () {
+        _transcript.scrollBy(-_transcript.scrollOffset);
       },
-    );
-    _approvalState = ApprovalState(
-      get: () => _approvalMode,
-      set: (m) => _approvalMode = m,
+      clearToolUi: _toolCalls.clear,
+      clearSubagentGroups: _subagentGroups.clear,
     );
     _lifecycle = Lifecycle(onExit: requestExit);
 
@@ -933,111 +879,34 @@ class App {
     final renderer = BlockRenderer(layout.outputWidth);
 
     // 1. Build all output lines from blocks.
-    final outputLines = <String>[];
-    _outputLineGroups.clear();
-    _plainOutputLines.clear();
-    _outputLineAnchors.clear();
-    _blockPlainText.clear();
-    _blockOrder.clear();
+    _transcript.beginFrame();
 
-    void pushBlock({
-      required String blockId,
-      required String renderedText,
-      SubagentGroup? group,
-    }) {
-      final plain = stripAnsi(renderedText);
-      _blockPlainText[blockId] = plain;
-      _blockOrder.add(blockId);
-
-      final ansiLines = renderedText.split('\n');
-      final plainLines = plain.split('\n');
-      // Defensive: ANSI and plain splits should agree on line count; if a
-      // renderer ever leaks an ANSI escape across a newline this guards
-      // against an index mismatch.
-      final lineCount = ansiLines.length < plainLines.length
-          ? ansiLines.length
-          : plainLines.length;
-      var offset = 0;
-      for (var i = 0; i < lineCount; i++) {
-        outputLines.add(ansiLines[i]);
-        _plainOutputLines.add(plainLines[i]);
-        _outputLineAnchors.add((blockId, offset));
-        _outputLineGroups.add(group);
-        offset += plainLines[i].length + 1; // +1 for the joining newline
-      }
-      // Trailing separator between blocks: not selectable.
-      outputLines.add('');
-      _plainOutputLines.add('');
-      _outputLineAnchors.add(null);
-      _outputLineGroups.add(null);
-    }
-
-    for (final block in _blocks) {
-      final text = switch (block.kind) {
-        EntryKind.user => renderer.renderUser(block.text),
-        EntryKind.assistant => renderer.renderAssistant(block.text),
-        EntryKind.thinking => renderer.renderThinking(block.text),
-        EntryKind.toolCall => renderer.renderToolCall(block.text, block.args),
-        EntryKind.toolCallRef => renderer.renderToolCallRef(
-          _toolUi[ToolCallId(block.text)]?.toRenderState(),
-        ),
-        EntryKind.toolResult => renderer.renderToolResult(block.text),
-        EntryKind.error => renderer.renderError(block.text),
-        EntryKind.subagent => renderer.renderSubagent(block.text),
-        EntryKind.subagentGroup => renderer.renderSubagent(
-          block.group!.expanded
-              ? '${block.group!.summary}\n${block.group!.entries.map((e) => e.render(expanded: true)).join('\n')}'
-              : block.group!.summary,
-        ),
-        EntryKind.system => renderer.renderSystem(block.text),
-        EntryKind.bash => renderer.renderBash(
-          block.expandedText ?? 'shell',
-          block.text,
-          maxLines: _config?.bashMaxLines ?? 50,
-        ),
-      };
-      pushBlock(
-        blockId: block.id,
-        renderedText: text,
-        group: block.kind == EntryKind.subagentGroup ? block.group : null,
-      );
-    }
-
-    // If streaming reasoning, render it above the (still-empty) assistant
-    // text — when both buffers are non-empty (Anthropic interleaves them in
-    // edge cases) the user sees thinking "above" the conclusion.
-    if (_streamingThinking.isNotEmpty) {
-      pushBlock(
-        blockId: kStreamingThinkingId,
-        renderedText: renderer.renderThinking(_streamingThinking),
-      );
-    }
-
-    if (_streamingText.isNotEmpty) {
-      pushBlock(
-        blockId: kStreamingAssistantId,
-        renderedText: renderer.renderAssistant(_streamingText),
-      );
-    }
+    projectTranscript(
+      transcript: _transcript,
+      blocks: _blocks,
+      renderer: renderer,
+      resolveToolCallState: _toolCalls.renderStateFor,
+      streamingText: _streamingText,
+      streamingThinking: _streamingThinking,
+      bashMaxLines: _config?.bashMaxLines ?? 50,
+    );
 
     if (_activeModal != null && !_activeModal!.isComplete) {
       // Modal rows are not part of the selectable transcript.
-      outputLines.add('');
-      _plainOutputLines.add('');
-      _outputLineAnchors.add(null);
-      _outputLineGroups.add(null);
-      for (final line in _activeModal!.render(layout.outputWidth)) {
-        outputLines.add(line);
-        _plainOutputLines.add(stripAnsi(line));
-        _outputLineAnchors.add(null);
-        _outputLineGroups.add(null);
-      }
+      _transcript.addSpacer();
+      _transcript.addUnselectableRows(_activeModal!.render(layout.outputWidth));
     }
 
-    outputLines.add('');
-    _plainOutputLines.add('');
-    _outputLineAnchors.add(null);
-    _outputLineGroups.add(null);
+    _transcript.addSpacer();
+
+    _transcript.endFrame(
+      TranscriptViewport(
+        top: layout.outputTop,
+        bottom: layout.outputBottom,
+        left: layout.outputLeft,
+      ),
+    );
+    final outputLines = _transcript.ansiLines;
 
     if (panelActive) {
       _renderedPanelLastFrame = true;
@@ -1067,19 +936,13 @@ class App {
     // 3. Compute visible window.
     final viewportHeight = layout.outputBottom - layout.outputTop + 1;
     final totalLines = outputLines.length;
-    final maxScroll = (totalLines - viewportHeight).clamp(0, totalLines);
-    _scrollOffset = _scrollOffset.clamp(0, maxScroll);
-
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
+    final firstLine = _transcript.firstVisibleLine();
     final endLine = (firstLine + viewportHeight).clamp(0, totalLines);
     final visibleLines = firstLine < endLine
         ? outputLines.sublist(firstLine, endLine)
         : <String>[];
 
-    _applySelectionToVisibleSlice(visibleLines, firstLine);
+    _transcript.applyHighlight(visibleLines, firstLine);
 
     layout.paintOutputViewport(visibleLines);
 
@@ -1141,19 +1004,6 @@ class App {
       AppMode.confirming => '? Approve',
       AppMode.bashRunning => '! Running',
     };
-    final shortCwd = _environment.shortenPath(_cwd);
-    final modeLabel = '[${_approvalMode.label}]';
-    final statusLeft = ' \x1b[1m$modeIndicator\x1b[22m ';
-
-    const sep = ' · ';
-    final scrollSeg = _scrollOffset > 0 ? '↑$_scrollOffset' : null;
-    final mcpUnhealthy = _mcpPool.unhealthyCount;
-    final mcpAwaitingAuth = _mcpPool.awaitingAuthCount;
-    final mcpSeg = mcpUnhealthy == 0
-        ? null
-        : (mcpUnhealthy == mcpAwaitingAuth
-              ? 'MCP:$mcpAwaitingAuth🔑'
-              : 'MCP:$mcpUnhealthy⚠');
     // Context-occupancy gauge: last-turn billed input over the resolved
     // window. Denominator = catalog window, falling back to a window-aware
     // client (Ollama daemon-resolved). Hidden when unknown or pre-first-turn.
@@ -1166,27 +1016,32 @@ class App {
         (llm is ContextWindowAware
             ? (llm as ContextWindowAware).contextWindow
             : null);
-    final gaugeSeg = formatContextGauge(
-      agent.lastTurnInputTokens,
-      contextWindow,
-    );
-    final rightSegs = [
-      formatStatusModelLabel(
+    final status = StatusLine.compose(
+      modeLabel: modeIndicator,
+      approvalLabel: _approvalState.mode.label,
+      modelLabel: formatStatusModelLabel(
         _config?.activeModel,
         _config?.catalogData,
         _modelId,
       ),
-      if (_config case final config?)
-        'R:${config.reasoning.effort.name}${config.reasoning.showThoughts ? '+thoughts' : ''}',
-      modeLabel,
-      ansiTruncate(shortCwd, 30),
-      ?scrollSeg,
-      ?mcpSeg,
-      ?gaugeSeg,
-      '${formatCompactTokens(agent.stats.totalTokens)} tokens',
-    ];
-    final statusRight = ' ${rightSegs.join(sep)} ';
-    layout.paintStatus(statusLeft, statusRight);
+      cwd: _environment.shortenPath(_cwd),
+      tokenLabel: '${formatCompactTokens(agent.stats.totalTokens)} tokens',
+      reasoningLabel: switch (_config) {
+        final config? => formatReasoningLabel(
+          config.reasoning.effort.name,
+          showThoughts: config.reasoning.showThoughts,
+        ),
+        null => null,
+      },
+      contextGauge: formatContextGauge(
+        agent.lastTurnInputTokens,
+        contextWindow,
+      ),
+      scrollOffset: _transcript.scrollOffset,
+      mcpUnhealthy: _mcpPool.unhealthyCount,
+      mcpAwaitingAuth: _mcpPool.awaitingAuthCount,
+    );
+    layout.paintStatus(status.left, status.right);
 
     // 6. Input area — MUST be last so cursor lands here.
     final prompt = switch ((_mode, _bashMode)) {
@@ -1211,184 +1066,18 @@ class App {
   }
 
   // ── Transcript selection ───────────────────────────────────────────────
-
-  /// Translate a screen `(x, y)` (1-indexed cells) into a position in the
-  /// transcript, or `null` if the point is outside the selectable output
-  /// zone or lands on a non-selectable row (blank separator, modal).
-  TranscriptPosition? _resolvePositionAt(int x, int y) {
-    if (y < layout.outputTop || y > layout.outputBottom) return null;
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = _outputLineAnchors.length;
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
-    final visibleIdx = firstLine + (y - layout.outputTop);
-    if (visibleIdx < 0 || visibleIdx >= totalLines) return null;
-    final anchor = _outputLineAnchors[visibleIdx];
-    if (anchor == null) return null;
-    final (blockId, lineStartOffset) = anchor;
-    final plain = _plainOutputLines[visibleIdx];
-    final col = (x - layout.outputLeft).clamp(0, 1 << 30);
-    final charOffsetInLine = _colToCharOffset(plain, col);
-    return TranscriptPosition(
-      blockId: blockId,
-      plainTextOffset: lineStartOffset + charOffsetInLine,
-    );
-  }
-
-  /// Walk [plainLine] in display cells and return the char offset at the
-  /// start of the cell that contains [col]. Out-of-range `col` clamps to
-  /// the end of the line.
-  int _colToCharOffset(String plainLine, int col) {
-    var visible = 0;
-    var i = 0;
-    while (i < plainLine.length) {
-      final cu = plainLine.codeUnitAt(i);
-      int cp;
-      int adv;
-      if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < plainLine.length) {
-        final lo = plainLine.codeUnitAt(i + 1);
-        cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
-        adv = 2;
-      } else {
-        cp = cu;
-        adv = 1;
-      }
-      final w = charWidth(cp);
-      if (visible >= col) return i;
-      if (visible + w > col) return i;
-      visible += w;
-      i += adv;
-    }
-    return plainLine.length;
-  }
-
-  /// Inverse of [_colToCharOffset]: char offset → display column.
-  int _charOffsetToCol(String plainLine, int charOffset) {
-    var visible = 0;
-    var i = 0;
-    final limit = charOffset > plainLine.length ? plainLine.length : charOffset;
-    while (i < limit) {
-      final cu = plainLine.codeUnitAt(i);
-      int cp;
-      int adv;
-      if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < plainLine.length) {
-        final lo = plainLine.codeUnitAt(i + 1);
-        cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
-        adv = 2;
-      } else {
-        cp = cu;
-        adv = 1;
-      }
-      visible += charWidth(cp);
-      i += adv;
-    }
-    return visible;
-  }
-
-  /// Rewrite [visibleLines] in place to wrap any selected cells with the
-  /// reverse-video escape. Called from [_render] immediately before
-  /// [Layout.paintOutputViewport] so the layout API stays string-only.
-  void _applySelectionToVisibleSlice(List<String> visibleLines, int firstLine) {
-    final sel = _selection;
-    if (sel == null || sel.isEmpty) return;
-    final ordered = sel.ordered(_blockOrder);
-    if (ordered == null) {
-      // Selection points at a block that no longer exists in this render —
-      // drop the selection rather than guessing where it should go.
-      _selection = null;
-      return;
-    }
-    final (start, end) = ordered;
-    final indexOf = <String, int>{};
-    for (var i = 0; i < _blockOrder.length; i++) {
-      indexOf[_blockOrder[i]] = i;
-    }
-    final startBlockIdx = indexOf[start.blockId]!;
-    final endBlockIdx = indexOf[end.blockId]!;
-
-    for (var i = 0; i < visibleLines.length; i++) {
-      final absIdx = firstLine + i;
-      if (absIdx < 0 || absIdx >= _outputLineAnchors.length) continue;
-      final anchor = _outputLineAnchors[absIdx];
-      if (anchor == null) continue;
-      final (blockId, lineStartOffset) = anchor;
-      final blockIdx = indexOf[blockId];
-      if (blockIdx == null) continue;
-      if (blockIdx < startBlockIdx || blockIdx > endBlockIdx) continue;
-
-      final plain = _plainOutputLines[absIdx];
-      final lineLen = plain.length;
-      var lineStartCharOffset = 0;
-      var lineEndCharOffset = lineLen;
-
-      if (blockIdx == startBlockIdx) {
-        final relStart = start.plainTextOffset - lineStartOffset;
-        if (relStart >= lineLen + 1) continue; // start is past this line
-        if (relStart > 0) lineStartCharOffset = relStart;
-      }
-      if (blockIdx == endBlockIdx) {
-        final relEnd = end.plainTextOffset - lineStartOffset;
-        if (relEnd <= 0) continue; // end is before this line
-        if (relEnd < lineLen) lineEndCharOffset = relEnd;
-      }
-
-      final startCol = _charOffsetToCol(plain, lineStartCharOffset);
-      final endCol = _charOffsetToCol(plain, lineEndCharOffset);
-      if (endCol <= startCol) continue;
-      visibleLines[i] = applySelectionHighlight(
-        visibleLines[i],
-        startCol,
-        endCol,
-      );
-    }
-  }
-
-  /// Extract the plain-text representation of the current selection,
-  /// honoring line breaks. Returns an empty string if the selection is
-  /// empty, the blocks have disappeared, or no text falls inside the
-  /// selected range.
-  String _extractSelectedText() {
-    final sel = _selection;
-    if (sel == null || sel.isEmpty) return '';
-    final ordered = sel.ordered(_blockOrder);
-    if (ordered == null) return '';
-    final (start, end) = ordered;
-    final indexOf = <String, int>{};
-    for (var i = 0; i < _blockOrder.length; i++) {
-      indexOf[_blockOrder[i]] = i;
-    }
-    final startBlockIdx = indexOf[start.blockId]!;
-    final endBlockIdx = indexOf[end.blockId]!;
-
-    final buf = StringBuffer();
-    for (var bi = startBlockIdx; bi <= endBlockIdx; bi++) {
-      final id = _blockOrder[bi];
-      final plain = _blockPlainText[id];
-      if (plain == null) continue;
-      var lo = 0;
-      var hi = plain.length;
-      if (bi == startBlockIdx) {
-        lo = start.plainTextOffset.clamp(0, plain.length);
-      }
-      if (bi == endBlockIdx) hi = end.plainTextOffset.clamp(0, plain.length);
-      if (hi <= lo) continue;
-      if (buf.isNotEmpty) buf.write('\n');
-      buf.write(plain.substring(lo, hi));
-    }
-    return buf.toString().trimRight();
-  }
+  //
+  // Geometry, gesture state and the selection itself live in
+  // [TranscriptModel]. The surface owns only input routing, clipboard I/O
+  // and the confirmation toast.
 
   /// Clear any active selection and request a re-render.
   void _clearSelection() {
-    if (_selection == null) return;
-    _selection = null;
-    _render();
+    if (_transcript.clearSelection()) _render();
   }
 
   /// Whether a non-empty selection is currently held.
-  bool get hasSelection => _selection != null && !_selection!.isEmpty;
+  bool get hasSelection => _transcript.hasSelection;
 
   /// Copy the current selection to the clipboard. Used by both the
   /// mouse-release path and the Ctrl+Shift+C keyboard shortcut. The
@@ -1398,7 +1087,7 @@ class App {
   /// painted directly into the output viewport — so the permanent
   /// transcript stays free of "Copied …" noise.
   Future<void> copySelectionToClipboard() async {
-    final text = _extractSelectedText();
+    final text = _transcript.selectedText();
     if (text.isEmpty) return;
     final ok = await copyToClipboard(text);
     if (!ok) {
@@ -1414,18 +1103,13 @@ class App {
   }
 
   /// Migrate any selection that points at a streaming sentinel onto a
-  /// freshly-flushed block. The plain-text rendering of the new block is
-  /// the streaming buffer's content unchanged, so existing offsets still
-  /// point at the same characters.
-  void _rebindStreamingSelection(String fromSentinel, String toBlockId) {
-    final sel = _selection;
-    if (sel == null) return;
-    _selection = sel.rebindBlockId(fromSentinel, toBlockId);
-  }
+  /// freshly-flushed block.
+  void _rebindStreamingSelection(String fromSentinel, String toBlockId) =>
+      _transcript.rebindBlockId(fromSentinel, toBlockId);
 
   /// Mouse routing: wheel → scroll; press/motion/release → drag selection
-  /// in the output zone; click-to-expand (subagent groups) is the
-  /// fallback when a press-release pair didn't cross the drag threshold.
+  /// in the output zone; click-to-expand (subagent groups) is the fallback
+  /// when a press-release pair didn't cross the drag threshold.
   ///
   /// Shift-modified events are ignored on purpose — most terminals honour
   /// Shift-drag as a native-selection bypass even while application mouse
@@ -1437,148 +1121,32 @@ class App {
     }
     if (event.shift) {
       // Cancel any in-progress drag and let the terminal handle it.
-      _dragState = null;
+      _transcript.cancelDrag();
       return;
     }
     // Only react to the primary (left) button.
     if (event.buttonNumber != 0) return;
 
     if (event.isMotion && event.isDown) {
-      _handleMouseMotion(event);
+      if (_transcript.handleMotion(event.x, event.y)) _render();
       return;
     }
     if (event.isDown) {
-      _handleMousePress(event);
+      if (_transcript.handlePress(event.x, event.y)) _render();
       return;
     }
-    _handleMouseRelease(event);
-  }
 
-  void _handleMousePress(MouseEvent event) {
-    final inOutput =
-        event.y >= layout.outputTop && event.y <= layout.outputBottom;
-    if (!inOutput) {
-      _dragState = null;
-      return;
+    switch (_transcript.handleRelease(event.x, event.y)) {
+      case TranscriptReleaseNone():
+        break;
+      case TranscriptReleaseCopy():
+        copySelectionToClipboard();
+      case TranscriptReleaseToggle(:final tag):
+        if (tag case final SubagentGroup group) {
+          group.expanded = !group.expanded;
+          _render();
+        }
     }
-    // Starting a new gesture clears any previous selection so the
-    // highlight doesn't linger while the user picks a new range.
-    if (_selection != null) {
-      _selection = null;
-    }
-    final origin = _resolvePositionAt(event.x, event.y);
-    if (origin == null) {
-      _dragState = null;
-      _render();
-      return;
-    }
-    _dragState = DragState(originX: event.x, originY: event.y, origin: origin);
-    _render();
-  }
-
-  void _handleMouseMotion(MouseEvent event) {
-    final drag = _dragState;
-    if (drag == null) return;
-    final justCrossed = drag.observeMotion(event.x, event.y);
-    if (!drag.exceededThreshold) return;
-    final focus = _resolvePositionAt(event.x, event.y);
-    if (focus == null) return;
-    if (justCrossed || _selection == null) {
-      _selection = TranscriptSelection(anchor: drag.origin, focus: focus);
-    } else {
-      _selection = _selection!.withFocus(focus);
-    }
-    _render();
-  }
-
-  void _handleMouseRelease(MouseEvent event) {
-    final drag = _dragState;
-    _dragState = null;
-    if (drag == null) return;
-    if (drag.exceededThreshold) {
-      // A real drag invalidates any accumulated single-click chain;
-      // otherwise a slow drag followed by a quick click would
-      // accidentally promote to a double-click.
-      _clickChain.reset();
-      final endPos = _resolvePositionAt(event.x, event.y);
-      if (endPos != null && _selection != null) {
-        _selection = _selection!.withFocus(endPos);
-      }
-      copySelectionToClipboard();
-      return;
-    }
-    // It's a click — feed the chain and dispatch on count.
-    final count = _clickChain.register(event.x, event.y, DateTime.now());
-    switch (count) {
-      case 1:
-        _handleOutputClick(event.y);
-      case 2:
-        _selectWordAt(event.x, event.y);
-      case 3:
-        _selectLineAt(event.y);
-    }
-  }
-
-  /// Double-click: select the contiguous same-class run (word / punct
-  /// run) containing the click position, then auto-copy.
-  void _selectWordAt(int x, int y) {
-    final pos = _resolvePositionAt(x, y);
-    if (pos == null) return;
-    final blockPlain = _blockPlainText[pos.blockId];
-    if (blockPlain == null || blockPlain.isEmpty) return;
-    final (start, end) = findClassRange(blockPlain, pos.plainTextOffset);
-    if (end <= start) return;
-    _selection = TranscriptSelection(
-      anchor: TranscriptPosition(blockId: pos.blockId, plainTextOffset: start),
-      focus: TranscriptPosition(blockId: pos.blockId, plainTextOffset: end),
-    );
-    copySelectionToClipboard();
-  }
-
-  /// Triple-click: select the whole rendered line under the cursor,
-  /// then auto-copy.
-  void _selectLineAt(int y) {
-    if (y < layout.outputTop || y > layout.outputBottom) return;
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = _outputLineAnchors.length;
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
-    final idx = firstLine + (y - layout.outputTop);
-    if (idx < 0 || idx >= _outputLineAnchors.length) return;
-    final anchor = _outputLineAnchors[idx];
-    if (anchor == null) return;
-    final (blockId, lineStartOffset) = anchor;
-    final plain = _plainOutputLines[idx];
-    if (plain.isEmpty) return;
-    _selection = TranscriptSelection(
-      anchor: TranscriptPosition(
-        blockId: blockId,
-        plainTextOffset: lineStartOffset,
-      ),
-      focus: TranscriptPosition(
-        blockId: blockId,
-        plainTextOffset: lineStartOffset + plain.length,
-      ),
-    );
-    copySelectionToClipboard();
-  }
-
-  void _handleOutputClick(int y) {
-    if (y < layout.outputTop || y > layout.outputBottom) return;
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = _outputLineGroups.length;
-    final firstLine = (totalLines - viewportHeight - _scrollOffset).clamp(
-      0,
-      totalLines,
-    );
-    final idx = firstLine + (y - layout.outputTop);
-    if (idx < 0 || idx >= _outputLineGroups.length) return;
-    final group = _outputLineGroups[idx];
-    if (group == null) return;
-    group.expanded = !group.expanded;
-    _render();
   }
 
   // ── Event routing ──────────────────────────────────────────────────────
@@ -1617,7 +1185,7 @@ class App {
         _cancelAgent();
 
       case UserScroll(:final delta):
-        _scrollOffset = (_scrollOffset + delta).clamp(0, 999999);
+        _transcript.scrollBy(delta);
         _render();
 
       case UserResize():
@@ -1674,7 +1242,7 @@ class App {
 
         // Approval mode toggle — works in all modes.
         if (event case KeyEvent(key: Key.shiftTab)) {
-          _approvalMode = _approvalMode.toggle;
+          _approvalState.toggle();
           _render();
           return;
         }
@@ -1693,7 +1261,7 @@ class App {
         // Ctrl+End jumps to the bottom and resumes follow-tail. Plain End is
         // reserved for the line editor (jump cursor to end of line).
         if (event case KeyEvent(key: Key.end, ctrl: true)) {
-          _scrollOffset = 0;
+          _transcript.scrollBy(-_transcript.scrollOffset);
           _render();
           return;
         }
@@ -1871,16 +1439,10 @@ class App {
     _turnSpan = null;
   }
 
-  /// Ends [span] exactly once — only if observability is active and the span
-  /// hasn't already been closed — and clears it from [Observability.activeSpan]
-  /// when it was the current span. No-op when [span] is null or already ended,
-  /// so it's safe to call from `catch`/`finally` after an earlier close.
-  void _endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) {
-    final obs = _obs;
-    if (span == null || obs == null) return;
-    if (span.endTime == null) obs.endSpan(span, extra: extra);
-    if (obs.activeSpan == span) obs.activeSpan = null;
-  }
+  /// Ends [span] at most once; the invariant lives in
+  /// [Observability.endSpanOnce].
+  void _endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) =>
+      _obs?.endSpanOnce(span, extra: extra);
 
   /// Materialises any buffered streaming reasoning into a [EntryKind.thinking]
   /// block and clears the buffer. Called at every transition where thinking
@@ -1982,12 +1544,12 @@ class App {
           });
           _flushAssistant();
         }
-        _toolUi[id] = _ToolCallUiState(id: id, name: name);
+        _toolCalls.announce(id, name);
         _blocks.add(ConversationEntry.toolCallRef(id));
 
         // Early confirmation — ask before arguments finish streaming.
         if (_permissionGate.needsEarlyConfirmation(name)) {
-          _toolUi[id]?.phase = _ToolPhase.awaitingApproval;
+          _toolCalls.setPhase(id, ToolPhase.awaitingApproval);
           _stopSpinner();
           _mode = AppMode.confirming;
           _activeModal = ConfirmModal(
@@ -2021,14 +1583,14 @@ class App {
             switch (choiceIndex) {
               case 0: // Yes
                 _earlyApprovedIds.add(id);
-                _toolUi[id]?.phase = _ToolPhase.preparing;
+                _toolCalls.setPhase(id, ToolPhase.preparing);
                 _mode = AppMode.streaming;
                 _startSpinner();
                 _render();
               case 2: // Always
                 _persistTrustedTool(name);
                 _earlyApprovedIds.add(id);
-                _toolUi[id]?.phase = _ToolPhase.preparing;
+                _toolCalls.setPhase(id, ToolPhase.preparing);
                 _mode = AppMode.streaming;
                 _startSpinner();
                 _render();
@@ -2038,7 +1600,7 @@ class App {
                 // than aborting the whole turn. The denial is applied when the
                 // full AgentToolCall arrives (its completer exists by then).
                 _earlyDeniedIds.add(id);
-                _toolUi[id]?.phase = _ToolPhase.denied;
+                _toolCalls.setPhase(id, ToolPhase.denied);
                 _mode = AppMode.streaming;
                 _startSpinner();
                 _render();
@@ -2051,19 +1613,17 @@ class App {
 
       case AgentToolCall(:final call):
         _flushThinking();
-        final uiState = _toolUi[call.id];
+        final uiState = _toolCalls[call.id];
         if (uiState != null) {
-          uiState.args = call.arguments;
+          _toolCalls.setArgs(call.id, call.arguments);
         } else {
           // Ollama path — no prior pending event, create the ref now.
           if (_streamingText.isNotEmpty) {
             _flushAssistant();
           }
-          _toolUi[call.id] = _ToolCallUiState(
-            id: call.id,
-            name: call.name,
-            phase: _ToolPhase.preparing,
-          )..args = call.arguments;
+          _toolCalls
+            ..announce(call.id, call.name)
+            ..setArgs(call.id, call.arguments);
           _blocks.add(ConversationEntry.toolCallRef(call.id));
         }
 
@@ -2105,7 +1665,7 @@ class App {
         }
 
       case AgentToolResult(:final result):
-        _toolUi[result.callId]?.phase = _ToolPhase.done;
+        _toolCalls.setPhase(result.callId, ToolPhase.done);
         _sessionManager.logEvent('tool_result', {
           'call_id': result.callId,
           'content': result.content,
@@ -2183,17 +1743,11 @@ class App {
     if (_streamingText.isNotEmpty) {
       _flushAssistant(overrideText: '$_streamingText\n[cancelled]');
     }
-    for (final state in _toolUi.values) {
-      if (state.phase == _ToolPhase.preparing ||
-          state.phase == _ToolPhase.awaitingApproval ||
-          state.phase == _ToolPhase.running) {
-        // The tool never completed cleanly — but it wasn't an intrinsic tool
-        // error either. Use the dedicated cancelled phase so the transcript
-        // doesn't misleadingly read as a failure. awaitingApproval covers the
-        // case where the user cancelled while the approval modal was open.
-        state.phase = _ToolPhase.cancelled;
-      }
-    }
+    // The tool never completed cleanly — but it wasn't an intrinsic tool error
+    // either, so the dedicated cancelled phase keeps the transcript from
+    // reading as a failure. awaitingApproval covers the case where the user
+    // cancelled while the approval modal was open.
+    _toolCalls.cancelInFlight();
     agent.ensureToolResultsComplete();
     _render();
   }
@@ -2222,7 +1776,7 @@ class App {
   }
 
   void _approveTool(ToolCall call) {
-    _toolUi[call.id]?.phase = _ToolPhase.running;
+    _toolCalls.setPhase(call.id, ToolPhase.running);
     _stopSpinner();
     _mode = AppMode.toolRunning;
     _render();
@@ -2230,7 +1784,7 @@ class App {
   }
 
   void _denyTool(ToolCall call) {
-    _toolUi[call.id]?.phase = _ToolPhase.denied;
+    _toolCalls.setPhase(call.id, ToolPhase.denied);
     _mode = AppMode.streaming;
     _startSpinner();
     agent.completeToolCall(ToolResult.denied(call.id));
@@ -2238,7 +1792,7 @@ class App {
   }
 
   void _showToolConfirmModal(ToolCall call) {
-    _toolUi[call.id]?.phase = _ToolPhase.awaitingApproval;
+    _toolCalls.setPhase(call.id, ToolPhase.awaitingApproval);
     _stopSpinner();
     _mode = AppMode.confirming;
     final bodyLines = call.arguments.entries
@@ -2291,301 +1845,67 @@ class App {
 
   // ── Session runtime (print mode, titling, resume) ──────────────────────
 
+  /// Headless run: hand the request to [PrintRunner] and set the process
+  /// exit code. All of the loop, envelope and teardown logic lives there.
   Future<void> _runPrintMode() async {
-    // Two-press SIGINT installed early so it covers stdin draining and any
-    // setup work below. First press cancels the in-flight agent stream so we
-    // can emit a clean JSON envelope (or a [cancelled] marker) and exit 130;
-    // a second press during teardown calls exit(130) directly — that bypasses
-    // the finally block intentionally (force-quit semantics, even at the cost
-    // of a half-flushed otel span). See docs/reference/sigint-handling.md.
-    var cancelled = false;
-    var sigintCount = 0;
-    StreamIterator<AgentEvent>? agentIter;
-    late final StreamSubscription<ProcessSignal> sigintSub;
+    final runner = PrintRunner(
+      PrintRunRequest(
+        agent: agent,
+        session: _sessionManager,
+        modelId: _modelId,
+        prompt: _startupPrompt,
+        jsonMode: _jsonMode,
+        prepare: _preparePrintSession,
+        ensureSession: _ensureSessionStore,
+        observability: _obs,
+        closeRuntime: _runtimeClose,
+      ),
+    );
+    exitCode = await runner.run();
+  }
 
-    sigintSub = ProcessSignal.sigint.watch().listen((_) {
-      sigintCount++;
-      if (sigintCount == 1) {
-        stderr.writeln('\nCancelling… press Ctrl+C again to force quit.');
-        cancelled = true;
-        agentIter?.cancel();
-      } else {
-        sigintSub.cancel();
-        exit(130);
+  /// Resumes (`--resume <id>`) or continues (`--continue`) the session for a
+  /// headless run. Returns a user-facing refusal message, or null on success.
+  Future<String?> _preparePrintSession() async {
+    if (_resumeSessionId != null) {
+      if (_resumeSessionId.isEmpty) {
+        return 'Error: --print does not support bare --resume; '
+            'pass a session ID.';
       }
-    });
-
-    final assistantText = StringBuffer();
-    final conversationLog = <Map<String, dynamic>>[];
-    ObservabilitySpan? turnSpan;
-    String expanded = '';
-
-    // Emit a valid JSON envelope carrying whatever conversation exists so far
-    // plus an `error` field. Used on the failure paths so json mode never
-    // writes zero bytes to stdout (which would break a downstream `| jq`)
-    // (M18).
-    void emitJsonErrorEnvelope(Object error) {
-      final output = {
-        'session_id': _sessionManager.currentSessionId,
-        'model': _modelId,
-        'conversation': [
-          {'type': 'user_message', 'text': expanded},
-          ...conversationLog,
-          if (assistantText.isNotEmpty)
-            {'type': 'assistant_message', 'text': assistantText.toString()},
-        ],
-        'error': error.toString(),
-        if (cancelled) 'cancelled': true,
-      };
-      stdout.writeln(const JsonEncoder.withIndent('  ').convert(output));
+      final match = _sessionManager
+          .listSessions()
+          .where((s) => s.id.value == _resumeSessionId)
+          .toList();
+      if (match.isEmpty) return 'Session $_resumeSessionId not found.';
+      final resumed = _resumeWithSettings(match.first);
+      for (final warning in resumed.warnings) {
+        stderr.writeln('Warning: $warning');
+      }
+      if (resumed.sessionResult.status == SessionResumeStatus.locked) {
+        return resumed.sessionResult.message;
+      }
+      return null;
     }
 
-    try {
-      if (_resumeSessionId != null) {
-        if (_resumeSessionId.isEmpty) {
-          stderr.writeln(
-            'Error: --print does not support bare --resume; pass a session ID.',
-          );
-          return;
-        }
-        final sessions = _sessionManager.listSessions();
-        final match = sessions
-            .where((s) => s.id.value == _resumeSessionId)
-            .toList();
-        if (match.isEmpty) {
-          stderr.writeln('Session $_resumeSessionId not found.');
-          return;
-        }
-        final resumed = _resumeWithSettings(match.first);
-        for (final warning in resumed.warnings) {
-          stderr.writeln('Warning: $warning');
-        }
-        if (resumed.sessionResult.status == SessionResumeStatus.locked) {
-          stderr.writeln(resumed.sessionResult.message);
-          return;
-        }
-      } else if (_startupContinue) {
-        final sessions = _sessionManager.listSessions();
-        if (sessions.isNotEmpty) {
-          final resumed = _resumeWithSettings(sessions.first);
-          for (final warning in resumed.warnings) {
-            stderr.writeln('Warning: $warning');
-          }
-          if (resumed.sessionResult.status == SessionResumeStatus.locked) {
-            stderr.writeln(resumed.sessionResult.message);
-            return;
-          }
-          stderr.writeln(
-            'Continuing session ${sessions.first.id} '
-            '(${sessions.first.modelRef}).',
-          );
-        } else {
-          stderr.writeln('No sessions to continue; starting fresh.');
-        }
+    if (_startupContinue) {
+      final sessions = _sessionManager.listSessions();
+      if (sessions.isEmpty) {
+        stderr.writeln('No sessions to continue; starting fresh.');
+        return null;
       }
-
-      String? stdinContent;
-      if (!stdin.hasTerminal) {
-        try {
-          final buf = StringBuffer();
-          String? line;
-          while ((line = stdin.readLineSync()) != null) {
-            buf.writeln(line);
-          }
-          final content = buf.toString().trimRight();
-          if (content.isNotEmpty) stdinContent = content;
-        } catch (_) {
-          // Ignore stdin read errors.
-        }
+      final resumed = _resumeWithSettings(sessions.first);
+      for (final warning in resumed.warnings) {
+        stderr.writeln('Warning: $warning');
       }
-
-      final prompt = _startupPrompt;
-      if ((prompt == null || prompt.isEmpty) && stdinContent == null) {
-        stderr.writeln('Error: --print requires a prompt.');
-        return;
+      if (resumed.sessionResult.status == SessionResumeStatus.locked) {
+        return resumed.sessionResult.message;
       }
-
-      final fullPrompt = App.buildPrintPrompt(
-        prompt: prompt,
-        stdinContent: stdinContent,
+      stderr.writeln(
+        'Continuing session ${sessions.first.id} '
+        '(${sessions.first.modelRef}).',
       );
-      expanded = expandFileRefs(fullPrompt);
-
-      // Ensure a session store exists before logging the user message.
-      // Idempotent: reuses the store set up by a resume/continue above,
-      // otherwise lazily creates a fresh one so the run is persisted.
-      _ensureSessionStore();
-      _sessionManager.logEvent('user_message', {'text': expanded});
-
-      turnSpan = _obs?.startSpan(
-        'agent.turn',
-        kind: 'agent',
-        attributes: {
-          'openinference.span.kind': 'AGENT',
-          'session.id': _sessionManager.currentSessionId ?? '',
-          'llm.model_name': _modelId,
-          'process.command': 'print',
-          'user.message_length': expanded.length,
-          'input.value': redactBody(expanded),
-        },
-      );
-      if (turnSpan != null) _obs!.activeSpan = turnSpan;
-
-      agentIter = StreamIterator(agent.run(expanded));
-      loop:
-      while (await agentIter.moveNext()) {
-        final event = agentIter.current;
-        switch (event) {
-          case AgentTextDelta(:final delta):
-            assistantText.write(delta);
-            if (!_jsonMode) stdout.write(delta);
-
-          case AgentUsage(:final usage):
-            _sessionManager.recordUsage(
-              UsageStats()..record(usage),
-              role: 'main',
-            );
-
-          case AgentToolCall(:final call):
-            conversationLog.add({
-              'type': 'tool_call',
-              'name': call.name,
-              'arguments': call.arguments,
-            });
-            // Persist tool activity to the session log too (mirrors the
-            // interactive path) so `--continue` sees a faithful history. This
-            // touches neither stdout nor stderr, so the print/json output
-            // contract is unchanged (L18).
-            _sessionManager.logEvent('tool_call', {
-              'id': call.id,
-              'name': call.name,
-              'arguments': call.arguments,
-            });
-            ToolResult result;
-            try {
-              result = await agent.executeTool(call);
-            } catch (e) {
-              result = ToolResult(
-                callId: call.id,
-                content: 'Tool error: $e',
-                success: false,
-              );
-            }
-            agent.completeToolCall(result);
-            _sessionManager.logEvent('tool_result', {
-              'call_id': result.callId,
-              'content': result.content,
-              'success': result.success,
-              'status': result.success ? 'completed' : 'failed',
-              if (result.summary != null) 'summary': result.summary,
-              if (result.metadata.isNotEmpty) 'metadata': result.metadata,
-            });
-
-          case AgentDone():
-            break loop;
-
-          case AgentError(:final error):
-            _endSpanOnce(
-              turnSpan,
-              extra: {
-                'error': true,
-                'error.type': error.runtimeType.toString(),
-                'error.message': error.toString(),
-              },
-            );
-            turnSpan = null;
-            // A failed run must be observable to the caller's shell (M17).
-            exitCode = 1;
-            // In json mode still emit a parseable envelope carrying the error
-            // rather than writing nothing to stdout (M18).
-            if (_jsonMode) {
-              emitJsonErrorEnvelope(error);
-            } else {
-              stderr.writeln(error);
-            }
-            return;
-
-          case AgentNotice(:final message, :final kind):
-            // Soft-degradation announcement in --print mode: stderr
-            // only, so stdout stays clean for piping the model output.
-            final glyph = kind == 'warning' ? '!' : '·';
-            stderr.writeln('$glyph $message');
-
-          default:
-            break;
-        }
-      }
-
-      final text = assistantText.toString();
-      if (!_jsonMode && !text.endsWith('\n')) stdout.writeln();
-
-      _sessionManager.logEvent('assistant_message', {'text': text});
-
-      if (_jsonMode) {
-        final sessionId = _sessionManager.currentSessionId;
-        conversationLog.insert(0, {'type': 'user_message', 'text': expanded});
-        conversationLog.add({'type': 'assistant_message', 'text': text});
-
-        final output = {
-          'session_id': sessionId,
-          'model': _modelId,
-          'conversation': conversationLog,
-          if (cancelled) 'cancelled': true,
-        };
-        stdout.writeln(const JsonEncoder.withIndent('  ').convert(output));
-      }
-    } catch (e) {
-      _endSpanOnce(
-        turnSpan,
-        extra: {
-          'error': true,
-          'error.type': e.runtimeType.toString(),
-          'error.message': e.toString(),
-        },
-      );
-      turnSpan = null;
-      // Same failure contract as the AgentError path: non-zero exit (M17) and,
-      // in json mode, a valid error envelope instead of empty stdout (M18).
-      exitCode = 1;
-      if (_jsonMode) {
-        emitJsonErrorEnvelope(e);
-      } else {
-        stderr.writeln('Error: $e');
-      }
-    } finally {
-      await agentIter?.cancel();
-      await sigintSub.cancel();
-      _endSpanOnce(
-        turnSpan,
-        extra: {
-          'output.value': redactBody(assistantText.toString()),
-          'output.length': assistantText.length,
-          if (cancelled) 'cancelled': true,
-        },
-      );
-      for (final tool in agent.tools.values) {
-        try {
-          await tool.dispose();
-        } catch (_) {}
-      }
-      await _sessionManager.closeCurrent(
-        status: cancelled
-            ? SessionTerminationStatus.cancelled
-            : exitCode != 0
-            ? SessionTerminationStatus.failed
-            : SessionTerminationStatus.completed,
-      );
-      await _obs?.flush();
-      await _obs?.close();
-      // Tear down the active runtime (cloud sandboxes need this so the
-      // user isn't billed for an orphaned sandbox after --print exits).
-      if (_runtimeClose != null) {
-        try {
-          await _runtimeClose();
-        } catch (_) {}
-      }
-      if (cancelled) exitCode = 130;
     }
+    return null;
   }
 
   void _generateTitle(String userMessage) {
@@ -2788,101 +2108,26 @@ class App {
   }
 
   Future<void> _runBlockingBash(String command) async {
-    final span = _obs?.startSpan(
-      'shell.command',
-      kind: 'shell.command',
-      attributes: {
-        'process.command': redactBody(command, maxBytes: 8192),
-        'process.background': false,
-      },
-    );
-    _bashSpan = span;
-    try {
-      final running = await _executor.startStreaming(command);
-      _bashRunHandle = running;
-
-      final stdoutFuture = _collectCappedOutput(running.stdout);
-      final stderrFuture = _collectCappedOutput(running.stderr);
-
-      final exitCode = await running.exitCode;
-      _bashRunHandle = null;
-
-      final stdout = await stdoutFuture;
-      final stderr = await stderrFuture;
-
-      final output = StringBuffer();
-      if (stdout.isNotEmpty) output.write(stdout);
-      if (stderr.isNotEmpty) {
-        if (output.isNotEmpty) output.write('\n');
-        output.write(stderr);
-      }
-
-      final stripped = stripAnsi(output.toString().trimRight());
-      _blocks.add(ConversationEntry.bash(command, stripped));
-      if (exitCode != 0) {
-        _blocks.add(ConversationEntry.system('Exit code: $exitCode'));
-      }
-      _endSpanOnce(
-        span,
-        extra: {
-          'process.exit_code': exitCode,
-          'process.output_length': stripped.length,
-        },
-      );
-    } catch (e) {
-      _bashRunHandle = null;
-      _blocks.add(ConversationEntry.error('Bash error: $e'));
-      _endSpanOnce(
-        span,
-        extra: {
-          'error': true,
-          'error.type': e.runtimeType.toString(),
-          'error.message': e.toString(),
-        },
-      );
+    final outcome = await _bashRunner.run(command);
+    switch (outcome) {
+      case BashCompleted(:final command, :final output, :final exitCode):
+        _blocks.add(ConversationEntry.bash(command, output));
+        if (exitCode != 0) {
+          _blocks.add(ConversationEntry.system('Exit code: $exitCode'));
+        }
+      case BashCancelled():
+        // Reported immediately by [_cancelBash] so the user sees feedback
+        // while a stubborn child is still dying.
+        break;
+      case BashFailed(:final error):
+        _blocks.add(ConversationEntry.error('Bash error: $error'));
     }
-    _bashSpan = null;
     _mode = AppMode.idle;
     _render();
   }
 
-  /// Upper bound on how much text a blocking `! command` may retain in memory.
-  /// An unbounded `.join()` here let a runaway command (e.g. `yes`) OOM the
-  /// app, and once the OS pipe filled it would also wedge the process (M19).
-  static const int _blockingBashOutputCapChars = 256 * 1024;
-
-  /// Drains [stream] to completion — so the child never blocks on a full pipe
-  /// — while accumulating at most [_blockingBashOutputCapChars] characters.
-  /// Appends a one-line notice when the cap is hit (M19).
-  Future<String> _collectCappedOutput(Stream<List<int>> stream) async {
-    final buffer = StringBuffer();
-    var truncated = false;
-    await for (final chunk in stream.transform(
-      const SystemEncoding().decoder,
-    )) {
-      if (truncated) continue; // keep draining, stop accumulating
-      final remaining = _blockingBashOutputCapChars - buffer.length;
-      if (chunk.length <= remaining) {
-        buffer.write(chunk);
-      } else {
-        if (remaining > 0) buffer.write(chunk.substring(0, remaining));
-        truncated = true;
-      }
-    }
-    if (truncated) {
-      buffer.write(
-        '\n<<< output truncated at $_blockingBashOutputCapChars characters >>>',
-      );
-    }
-    return buffer.toString();
-  }
-
   void _cancelBash() {
-    _endSpanOnce(_bashSpan, extra: {'cancelled': true});
-    _bashSpan = null;
-    final handle = _bashRunHandle;
-    _bashRunHandle = null;
-    if (handle != null) handle.kill();
+    _bashRunner.cancel();
     // Mirror the agent-cancel contract: every transition back to idle also
     // stops the spinner, even if this particular path didn't start it.
     _stopSpinner();

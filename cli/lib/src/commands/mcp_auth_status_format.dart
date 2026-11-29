@@ -4,6 +4,7 @@ library;
 
 import 'package:glue_strategies/glue_strategies.dart';
 
+import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/tty_style.dart';
@@ -52,29 +53,28 @@ class McpAuthStatusRow {
 String formatMcpAuthStatus(List<McpAuthStatusRow> rows, {bool? ansiEnabled}) {
   if (rows.isEmpty) return 'No MCP servers configured.';
   final ansi = ansiEnabled ?? stdoutSupportsAnsi();
-  final idWidth = rows
-      .map((r) => r.id.length)
-      .fold<int>(0, (a, b) => a > b ? a : b);
   final dot = ansi ? '$brandDot ' : '';
   return [
     '$dot${styledOrPlain('MCP credentials', (s) => s.bold, ansiEnabled: ansi)}',
-    ...rows.map((r) => _formatRow(r, idWidth, ansi: ansi)),
+    formatColumns(
+      [
+        for (final r in rows) [r.id, _statusCell(r, ansi: ansi)],
+      ],
+      styles: [
+        (value) => styledOrPlain(value, (s) => s.bold, ansiEnabled: ansi),
+      ],
+    ),
   ].join('\n');
 }
 
-String _formatRow(McpAuthStatusRow r, int idWidth, {required bool ansi}) {
-  final id = styledOrPlain(
-    r.id.padRight(idWidth),
-    (s) => s.bold,
-    ansiEnabled: ansi,
-  );
-  final marker = ansi ? '${_markerFor(r.state)} ' : '';
+String _statusCell(McpAuthStatusRow row, {required bool ansi}) {
+  final marker = ansi ? '${_markerFor(row.state)} ' : '';
   final tag = styledOrPlain(
-    _tagFor(r),
-    _tagStyleFor(r.state),
+    _tagFor(row),
+    _tagStyleFor(row.state),
     ansiEnabled: ansi,
   );
-  return '  $id  $marker$tag';
+  return '$marker$tag';
 }
 
 String _markerFor(McpAuthState s) {

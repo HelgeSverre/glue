@@ -75,3 +75,11 @@ Stream<SseEvent> decodeSse(Stream<List<int>> bytes) async* {
     }
   }
 }
+
+/// Decodes an SSE byte stream into JSON payloads, one per `data:` event.
+///
+/// Every SSE-speaking provider client feeds its chunks into a JSON parser, so
+/// the two-line "decode then jsonDecode each `.data`" adapter lives here once
+/// rather than being written out per client (and forgotten by the next one).
+Stream<Map<String, dynamic>> decodeSseJson(Stream<List<int>> bytes) =>
+    decodeSse(bytes).map((e) => jsonDecode(e.data) as Map<String, dynamic>);

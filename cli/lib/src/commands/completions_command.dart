@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:cli_completion/cli_completion.dart';
 import 'package:cli_completion/installer.dart';
+import 'package:glue_core/glue_core.dart';
 import 'package:path/path.dart' as p;
+import 'package:glue/src/commands/exit_codes.dart';
 
 class CompletionsCommand extends Command<int> {
   CompletionsCommand() {
@@ -71,7 +73,7 @@ class CompletionsInstallCommand extends _CompletionsLeafCommand {
         'The "sh" shell has no standard programmable completion system. '
         'Use --shell bash, zsh, fish, or powershell.',
       );
-      return 2;
+      return ExitCodes.usage;
     }
     try {
       _installCompletions(glueRunner, shell);
@@ -100,7 +102,7 @@ class CompletionsUninstallCommand extends _CompletionsLeafCommand {
       stderr.writeln(
         'The "sh" shell has no standard programmable completion system.',
       );
-      return 2;
+      return ExitCodes.usage;
     }
     try {
       _uninstallCompletions(glueRunner, shell);
@@ -332,14 +334,15 @@ void _uninstallFishCompletion(String executableName) {
 }
 
 void _installPowerShellCompletion(String executableName) {
-  final home = _homeDirectory();
-  final completionDir = Directory(p.join(home, '.glue', 'completions'));
+  final completionDir = Directory(
+    p.join(resolveGlueDir(vars: Platform.environment), 'completions'),
+  );
   completionDir.createSync(recursive: true);
 
   final scriptFile = File(p.join(completionDir.path, '$executableName.ps1'));
   scriptFile.writeAsStringSync(_powerShellCompletionScript(executableName));
 
-  final profileFile = File(_resolvePowerShellProfilePath(home));
+  final profileFile = File(_resolvePowerShellProfilePath(_homeDirectory()));
   profileFile.parent.createSync(recursive: true);
   if (!profileFile.existsSync()) {
     profileFile.createSync(recursive: true);
@@ -356,15 +359,18 @@ void _installPowerShellCompletion(String executableName) {
 }
 
 void _uninstallPowerShellCompletion(String executableName) {
-  final home = _homeDirectory();
   final scriptFile = File(
-    p.join(home, '.glue', 'completions', '$executableName.ps1'),
+    p.join(
+      resolveGlueDir(vars: Platform.environment),
+      'completions',
+      '$executableName.ps1',
+    ),
   );
   if (scriptFile.existsSync()) {
     scriptFile.deleteSync();
   }
 
-  final profileFile = File(_resolvePowerShellProfilePath(home));
+  final profileFile = File(_resolvePowerShellProfilePath(_homeDirectory()));
   final startMarker = '# >>> $executableName completions (powershell) >>>';
   final endMarker = '# <<< $executableName completions (powershell) <<<';
   if (profileFile.existsSync()) {

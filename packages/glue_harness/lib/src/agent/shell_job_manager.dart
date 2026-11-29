@@ -215,9 +215,7 @@ class ShellJobManager {
     if (running.isNotEmpty) {
       await Future.delayed(const Duration(milliseconds: 800));
       for (final j in running) {
-        try {
-          await j.handle.kill(force: true);
-        } catch (_) {}
+        await bestEffort(() => j.handle.kill(force: true));
       }
     }
     await _events.close();

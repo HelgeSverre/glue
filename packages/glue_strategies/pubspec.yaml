@@ -11,8 +11,8 @@ resolution: workspace
 dependencies:
   glue_core:
     path: ../glue_core
-  glue_server:
-    path: ../glue_server
+  glue_jsonrpc:
+    path: ../glue_jsonrpc
   crypto: ^3.0.0
   dart_mappable: ^4.8.0
   html: ^0.15.5

@@ -55,6 +55,45 @@ void main() {
     });
   });
 
+  group('OpenAiResponsesToolEncoder', () {
+    test('produces the flat Responses API shape', () {
+      const encoder = OpenAiResponsesToolEncoder();
+      final schemas = encoder.encodeAll([tool]);
+      final s = schemas.single;
+      expect(s['type'], 'function');
+      expect(s['name'], 'read_file');
+      expect(s['description'], isNotEmpty);
+      expect(s, isNot(contains('function')));
+      final params = s['parameters'] as Map<String, dynamic>;
+      expect(params['type'], 'object');
+      expect(params['properties'], contains('path'));
+      expect(params['required'], contains('path'));
+    });
+
+    test('keeps array item schemas for strict validation', () {
+      const encoder = OpenAiResponsesToolEncoder();
+      final params =
+          encoder.encodeAll([_ArrayParamTool()]).single['parameters']
+              as Map<String, dynamic>;
+      final itemsList =
+          (params['properties'] as Map<String, dynamic>)['items_list']
+              as Map<String, dynamic>;
+      expect(itemsList['type'], 'array');
+      expect(itemsList['items'], {'type': 'string'});
+    });
+
+    test('shares its parameters object with the chat encoder', () {
+      final chat = const OpenAiToolEncoder().encodeAll([tool]).single;
+      final responses = const OpenAiResponsesToolEncoder().encodeAll([
+        tool,
+      ]).single;
+      expect(
+        (chat['function'] as Map<String, dynamic>)['parameters'],
+        responses['parameters'],
+      );
+    });
+  });
+
   group('OpenAiToolEncoder', () {
     test('produces OpenAI function-calling schema', () {
       const encoder = OpenAiToolEncoder();

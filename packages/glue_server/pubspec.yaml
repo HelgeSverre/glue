@@ -11,6 +11,8 @@ resolution: workspace
 dependencies:
   glue_core:
     path: ../glue_core
+  glue_jsonrpc:
+    path: ../glue_jsonrpc
 
 dev_dependencies:
   test: ^1.30.0

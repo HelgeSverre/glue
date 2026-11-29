@@ -240,7 +240,7 @@ The observability subsystem traces LLM calls and tool executions as spans and ro
 
 | Sink       | Backend                            | Config class       |
 | ---------- | ---------------------------------- | ------------------ |
-| `FileSink` | Append spans to a local JSONL file | (always available) |
+| `JsonlFileSink` | Append spans to a local JSONL file | (always available) |
 
 Configuration is in `ObservabilityConfig` (in `lib/src/observability/observability_config.dart`).
 

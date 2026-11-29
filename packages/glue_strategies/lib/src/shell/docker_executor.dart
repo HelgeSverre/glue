@@ -169,13 +169,15 @@ class DockerExecutor implements CommandExecutor {
       if (cid != null && cid.isNotEmpty) {
         await Process.run('docker', ['stop', '-t', '5', cid]);
       }
-    } catch (_) {}
+    } catch (_) {
+      // Best effort: the container may already be gone.
+    }
   }
 
   void _cleanupCidfile(File cidfile) {
-    try {
+    bestEffortSync(() {
       if (cidfile.existsSync()) cidfile.deleteSync();
-    } catch (_) {}
+    });
   }
 }
 
@@ -189,7 +191,9 @@ Future<String?> _readCidWithRetry(File cidfile) async {
         final cid = (await cidfile.readAsString()).trim();
         if (cid.isNotEmpty) return cid;
       }
-    } catch (_) {}
+    } catch (_) {
+      // Not there yet — retried below.
+    }
     await Future.delayed(delay);
   }
   return null;
@@ -204,9 +208,9 @@ class DockerRunningCommand extends RunningCommand {
 
   DockerRunningCommand(super.process, this._cidfile) {
     process.exitCode.whenComplete(() {
-      try {
+      bestEffortSync(() {
         if (_cidfile.existsSync()) _cidfile.deleteSync();
-      } catch (_) {}
+      });
     });
   }
 
@@ -220,10 +224,12 @@ class DockerRunningCommand extends RunningCommand {
             : ['stop', '-t', '5', cid];
         await Process.run('docker', args);
       }
-    } catch (_) {}
+    } catch (_) {
+      // Best effort: the container may already be stopped.
+    }
     await super.kill(force: force);
-    try {
+    bestEffortSync(() {
       if (_cidfile.existsSync()) _cidfile.deleteSync();
-    } catch (_) {}
+    });
   }
 }

@@ -1,6 +1,6 @@
 import 'package:glue_strategies/glue_strategies.dart';
 
-import 'package:glue_runtimes/src/common/shell_quote.dart';
+import 'package:glue_core/glue_core.dart';
 
 /// Captures everything the agent did inside the sandbox workspace and
 /// returns a surface-facing [RuntimeDiffOutcome] directly, so cloud

@@ -589,7 +589,7 @@ AgentCore.run()
 │
 └─ Observability coordinator
     ├─ Maintains trace context (traceId, parentSpanId)
-    └─ Routes completed spans to FileSink → append to ~/.glue/logs/spans-YYYY-MM-DD.jsonl
+    └─ Routes completed spans to JsonlFileSink → append to ~/.glue/logs/spans-YYYY-MM-DD.jsonl
 ```
 
 Configuration is via `ObservabilityConfig` in `~/.glue/config.yaml`:

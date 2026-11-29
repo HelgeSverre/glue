@@ -4,10 +4,10 @@ mod cli
 mod website
 
 # Every Dart package in the pub workspace, in dependency order.
-PKGS := "packages/glue_core packages/glue_strategies packages/glue_harness packages/glue_server packages/glue_runtimes cli"
+PKGS := "packages/glue_core packages/glue_jsonrpc packages/glue_strategies packages/glue_harness packages/glue_server packages/glue_runtimes cli"
 
 # Packages with committed dart_mappable (.mapper.dart) output.
-MAPPER_PKGS := "packages/glue_core packages/glue_strategies packages/glue_harness"
+MAPPER_PKGS := "packages/glue_core packages/glue_jsonrpc packages/glue_strategies packages/glue_harness"
 
 default:
     @just --list
@@ -26,7 +26,7 @@ clean: website::clean
 
 # Full quality gate
 [group('check')]
-check: deps format-check gen-check analyze test cli::check-layers website::check
+check: deps format-check gen-check analyze test cli::check-layers cli::check-architecture website::check
 
 # Format every Dart package + generated site reference
 [group('check')]
@@ -86,8 +86,9 @@ gen-check: gen
     fi
     echo '✓ Generated files match their sources.'
 
-# build_info_generated.dart is gitignored but imported transitively, so it must
-# exist before anything analyzes or runs.
+# cli/lib/src/generated/build_info_generated.dart is gitignored but imported by
+# the CLI's `--version` path, so it must exist before the CLI analyzes or runs.
+# Only the cli package needs it; every other package builds without codegen.
 [private]
 build-info:
     cd cli && dart run tool/gen_build_info.dart

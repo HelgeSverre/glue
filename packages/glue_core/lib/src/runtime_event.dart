@@ -1,11 +1,10 @@
 /// Narrow runtime-layer events emitted by [CommandExecutor]
 /// implementations when a [RuntimeEventSink] is supplied.
 ///
-/// These are deliberately smaller than the full `SessionEvent` variants
-/// in `session_event.dart` — executors don't know about turn ids or
-/// per-session sequence numbers. The harness consumes [RuntimeEvent]s
-/// and translates them into the broader `RuntimeCommand*Event`s with
-/// turn context attached.
+/// These are deliberately smaller than agent-surface events: executors
+/// don't know about turn ids or per-session sequence numbers. The
+/// harness consumes [RuntimeEvent]s and turns them into transcript entries
+/// with turn context attached.
 ///
 /// Pattern-match with `switch`:
 /// ```dart

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/src/web/browser/browser_endpoint.dart';
 
 /// Docker-based browser provider.
@@ -137,9 +138,9 @@ class DockerBrowserProvider implements BrowserEndpointProvider {
 
   Future<void> _cleanup() async {
     if (_containerId == null) return;
-    try {
-      await Process.run('docker', ['stop', '-t', '5', _containerId!]);
-    } catch (_) {}
+    await bestEffort(
+      () => Process.run('docker', ['stop', '-t', '5', _containerId!]),
+    );
     _containerId = null;
   }
 
@@ -163,6 +164,8 @@ class DockerBrowserProvider implements BrowserEndpointProvider {
       for (final id in ids) {
         await Process.run('docker', ['stop', '-t', '5', id]);
       }
-    } catch (_) {}
+    } catch (_) {
+      // Best effort: leftover containers are swept on the next run.
+    }
   }
 }

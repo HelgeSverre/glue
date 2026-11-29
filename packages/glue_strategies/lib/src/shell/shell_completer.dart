@@ -99,7 +99,7 @@ class ShellCompleter {
       // Command completion.
       final lines = await _runShellCommand('bash', [
         '-c',
-        'compgen -c -- ${_shellEscape(token)}',
+        'compgen -c -- ${shQuote(token)}',
       ]);
       return lines.map(ShellCandidate.new).toList();
     }
@@ -116,11 +116,11 @@ class ShellCompleter {
 
     final fileFuture = _runShellCommand('bash', [
       '-c',
-      'compgen -f -- ${_shellEscape(query)}',
+      'compgen -f -- ${shQuote(query)}',
     ]);
     final dirFuture = _runShellCommand('bash', [
       '-c',
-      'compgen -d -- ${_shellEscape(query)}',
+      'compgen -d -- ${shQuote(query)}',
     ]);
 
     final files = await fileFuture;
@@ -143,7 +143,7 @@ class ShellCompleter {
   Future<List<ShellCandidate>> _completeFish(String buffer) async {
     final lines = await _runShellCommand('fish', [
       '-c',
-      'complete -C ${_shellEscape(buffer)}',
+      'complete -C ${shQuote(buffer)}',
     ]);
     return lines.map((line) {
       // fish output is tab-separated: "candidate\tdescription"
@@ -176,12 +176,5 @@ class ShellCompleter {
     } catch (_) {
       return [];
     }
-  }
-
-  /// Shell-escape a string for safe embedding in a shell command.
-  static String _shellEscape(String s) {
-    if (s.isEmpty) return "''";
-    // Use single quotes, escaping any existing single quotes.
-    return "'${s.replaceAll("'", "'\\''")}'";
   }
 }

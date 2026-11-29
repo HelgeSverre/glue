@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 
@@ -169,7 +170,7 @@ class McpAddCommand extends Command<int> {
     final writer = McpConfigWriter(userConfigPath(env));
     try {
       writer.addServer(spec, overwrite: results.flag('force'));
-    } on McpConfigWriteError catch (e) {
+    } on ConfigWriteError catch (e) {
       stderr.writeln(e.message);
       return 1;
     }
@@ -347,7 +348,7 @@ class McpRemoveCommand extends Command<int> {
 
     try {
       writer.removeServer(id);
-    } on McpConfigWriteError catch (e) {
+    } on ConfigWriteError catch (e) {
       stderr.writeln(e.message);
       return 1;
     }
@@ -404,7 +405,7 @@ Future<int> _setEnabled(ArgResults results, {required bool enabled}) async {
   final writer = McpConfigWriter(userConfigPath(env));
   try {
     writer.setEnabled(id, enabled);
-  } on McpConfigWriteError catch (e) {
+  } on ConfigWriteError catch (e) {
     stderr.writeln(e.message);
     return 1;
   }
@@ -770,9 +771,7 @@ String _readSecret() {
     return line?.trim() ?? '';
   } finally {
     if (hadEcho != null) {
-      try {
-        stdin.echoMode = hadEcho;
-      } catch (_) {}
+      bestEffortSync(() => stdin.echoMode = hadEcho!);
     }
   }
 }

@@ -157,6 +157,44 @@ void main() {
     });
   });
 
+  group('renderBorder', () {
+    test('simple uses light corners and a cyan title', () {
+      final lines = renderBorder(PanelStyle.simple, 20, 3, 'T');
+      final top = stripAnsi(lines.first);
+      expect(top[0], '┌');
+      expect(top[top.length - 1], '┐');
+      expect(top, contains('T'));
+      expect(lines.first, contains('\x1b[36m'));
+    });
+
+    test('heavy uses double corners', () {
+      final lines = renderBorder(PanelStyle.heavy, 20, 3, 'T');
+      final top = stripAnsi(lines.first);
+      expect(top[0], '╔');
+      expect(top[top.length - 1], '╗');
+      expect(stripAnsi(lines.last)[0], '╚');
+    });
+
+    test('tape fills the frame with its pattern', () {
+      final lines = renderBorder(PanelStyle.tape, 20, 3, 'T');
+      expect(stripAnsi(lines.first), contains('▚'));
+      expect(stripAnsi(lines.last), matches(RegExp(r'^[▚▞]+$')));
+    });
+
+    for (final style in PanelStyle.values) {
+      test(
+        '${style.name} emits the requested number of rows at full width',
+        () {
+          final lines = renderBorder(style, 24, 5, 'Title');
+          expect(lines, hasLength(5));
+          for (final line in lines) {
+            expect(visibleLength(line), 24);
+          }
+        },
+      );
+    }
+  });
+
   group('applyBarrier', () {
     final testLines = [
       'Hello World',

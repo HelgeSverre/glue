@@ -39,6 +39,11 @@ jobs:
 
       - name: Setup Dart
         uses: dart-lang/setup-dart@v1
+        with:
+          # Pinned: `dart format` output changes between SDK releases, so an
+          # unpinned CI means "format-check passes today, fails tomorrow".
+          # Bump this together with a `dart format .` commit.
+          sdk: 3.14.1
 
       - name: Setup Node
         uses: actions/setup-node@v7

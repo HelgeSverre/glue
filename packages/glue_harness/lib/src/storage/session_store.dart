@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/src/core/jsonl.dart';
 import 'package:glue_harness/src/storage/file_utils.dart';
 import 'package:path/path.dart' as p;
 
@@ -357,11 +358,11 @@ class SessionLock {
   void release() {
     if (_released) return;
     _released = true;
-    try {
+    bestEffortSync(() {
       if (_file.existsSync() && _readPid(_file) == pid) {
         _file.deleteSync();
       }
-    } catch (_) {}
+    });
   }
 }
 
@@ -418,9 +419,7 @@ class SessionStore {
   /// full transcripts, so they should not be group/world traversable (L3).
   static void _restrictDirPerms(String dir) {
     if (Platform.isWindows) return;
-    try {
-      Process.runSync('chmod', ['700', dir]);
-    } catch (_) {}
+    bestEffortSync(() => Process.runSync('chmod', ['700', dir]));
   }
 
   void _writeMeta() {
@@ -496,9 +495,9 @@ class SessionStore {
   void _restrictConversationPerms() {
     if (_conversationPermsSet || Platform.isWindows) return;
     _conversationPermsSet = true;
-    try {
-      Process.runSync('chmod', ['600', _conversationFile.path]);
-    } catch (_) {}
+    bestEffortSync(
+      () => Process.runSync('chmod', ['600', _conversationFile.path]),
+    );
   }
 
   /// Closes this session, recording the end time and releasing the advisory
@@ -524,11 +523,26 @@ class SessionStore {
         final json =
             jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>;
         sessions.add(SessionMeta.fromJson(json));
-      } catch (_) {}
+      } catch (_) {
+        // Skip unreadable metadata; `glue session validate` reports details.
+      }
     }
 
     sessions.sort((a, b) => b.startTime.compareTo(a.startTime));
     return sessions;
+  }
+
+  /// Finds one saved session by id, or `null` when it does not exist.
+  ///
+  /// The single lookup path for `glue session show|apply|export|diff`,
+  /// `glue trace`, and the resume pickers. Callers that need to
+  /// distinguish "missing" from "unparseable" should check for the
+  /// `meta.json` file themselves first.
+  static SessionMeta? findSession(String sessionsDir, String sessionId) {
+    for (final meta in listSessions(sessionsDir)) {
+      if (meta.id.value == sessionId) return meta;
+    }
+    return null;
   }
 
   /// Loads the conversation log for a session from its [sessionDir].
@@ -536,22 +550,15 @@ class SessionStore {
     final file = File(p.join(sessionDir, 'conversation.jsonl'));
     if (!file.existsSync()) return [];
 
-    final events = <Map<String, dynamic>>[];
-    var skipped = 0;
-    for (final line in file.readAsLinesSync()) {
-      if (line.trim().isEmpty) continue;
-      try {
-        events.add(jsonDecode(line) as Map<String, dynamic>);
-      } catch (_) {
-        // A torn tail line (partial write interrupted by a crash) or an
-        // otherwise corrupt record. Count it rather than dropping it
-        // silently, so the loss is at least observable (M12).
-        skipped++;
-      }
+    // A torn tail line (partial write interrupted by a crash) or an otherwise
+    // corrupt record is counted rather than dropped silently, so the loss is
+    // at least observable (M12).
+    final parsed = parseJsonlObjects(file.readAsStringSync());
+    if (parsed.skipped > 0) {
+      stderr.writeln(
+        'glue: skipped ${parsed.skipped} corrupt line(s) in ${file.path}',
+      );
     }
-    if (skipped > 0) {
-      stderr.writeln('glue: skipped $skipped corrupt line(s) in ${file.path}');
-    }
-    return events;
+    return parsed.records;
   }
 }

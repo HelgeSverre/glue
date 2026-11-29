@@ -80,15 +80,39 @@ class OpenAiToolEncoder extends ToolSchemaEncoder {
         'function': {
           'name': t.name,
           'description': t.description,
-          'parameters': {
-            'type': 'object',
-            'properties': Map.fromEntries(
-              t.parameters.map((p) => MapEntry(p.name, p.toSchema())),
-            ),
-            'required': t.requiredParameters.map((p) => p.name).toList(),
-          },
+          'parameters': openAiParameters(t),
         },
       };
     }).toList();
   }
 }
+
+/// OpenAI Responses API tool format.
+///
+/// Same fields as Chat Completions but *flat* — no `function` wrapper. The
+/// client used to assemble this by hand, which made it the one place a new
+/// tool-schema rule could be forgotten.
+class OpenAiResponsesToolEncoder extends ToolSchemaEncoder {
+  const OpenAiResponsesToolEncoder();
+
+  @override
+  List<Map<String, dynamic>> encodeAll(List<Tool> tools) {
+    return tools.map((t) {
+      return {
+        'type': 'function',
+        'name': t.name,
+        'description': t.description,
+        'parameters': openAiParameters(t),
+      };
+    }).toList();
+  }
+}
+
+/// The JSON-Schema `parameters` object both OpenAI APIs expect.
+Map<String, dynamic> openAiParameters(Tool tool) => {
+  'type': 'object',
+  'properties': Map.fromEntries(
+    tool.parameters.map((p) => MapEntry(p.name, p.toSchema())),
+  ),
+  'required': tool.requiredParameters.map((p) => p.name).toList(),
+};

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/src/web/browser/browser_endpoint.dart';
 
 /// A single HTTP call against a cloud browser provider's session API.
@@ -95,11 +96,7 @@ abstract class HttpSessionBrowserProvider implements BrowserEndpointProvider {
       viewUrl: result.viewUrl,
       onClose: closeRequest == null
           ? null
-          : () async {
-              try {
-                await _send(closeRequest);
-              } catch (_) {}
-            },
+          : () => bestEffort(() => _send(closeRequest)),
     );
   }
 

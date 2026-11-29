@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_runtimes/src/common/runtime_exception.dart';
 import 'package:glue_runtimes/src/modal/config.dart';
 import 'package:glue_runtimes/src/modal/running_command.dart';
@@ -384,9 +385,7 @@ class ModalSidecar implements ModalSidecarBase {
         /* fallthrough to forced cleanup */
       }
     } finally {
-      try {
-        _proc!.stdin.close();
-      } catch (_) {}
+      bestEffortSync(() => _proc!.stdin.close());
       await _stdoutSub?.cancel();
       await _stderrSub?.cancel();
       // Give the sandbox.terminate() in the sidecar's finally block
@@ -406,9 +405,7 @@ class ModalSidecar implements ModalSidecarBase {
         cmd.onExit(-1);
       }
       _streams.clear();
-      try {
-        await _scriptFile?.parent.delete(recursive: true);
-      } catch (_) {}
+      await bestEffort(() => _scriptFile?.parent.delete(recursive: true));
     }
   }
 

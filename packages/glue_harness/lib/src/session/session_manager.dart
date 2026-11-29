@@ -11,98 +11,8 @@ import 'package:glue_harness/src/session/session_event_normalizer.dart';
 import 'package:glue_harness/src/storage/session_store.dart';
 import 'package:path/path.dart' as p;
 
-enum SessionReplayKind {
-  user,
-  assistant,
-  toolCall,
-  toolResult,
-  subagentSpawned,
-  subagentEvent,
-  subagentCompleted,
-}
-
-class SessionReplayEntry {
-  final SessionReplayKind kind;
-  final String text;
-  final String? toolName;
-  final Map<String, dynamic>? toolArguments;
-
-  // Subagent fields (populated for subagent* kinds; null otherwise).
-  final String? subagentId;
-  final int? subagentIndex;
-  final int? subagentTotal;
-  final SessionReplayEntry? subagentInner;
-  final String? subagentError;
-
-  const SessionReplayEntry._({
-    required this.kind,
-    required this.text,
-    this.toolName,
-    this.toolArguments,
-    this.subagentId,
-    this.subagentIndex,
-    this.subagentTotal,
-    this.subagentInner,
-    this.subagentError,
-  });
-
-  factory SessionReplayEntry.user(String text) =>
-      SessionReplayEntry._(kind: SessionReplayKind.user, text: text);
-
-  factory SessionReplayEntry.assistant(String text) =>
-      SessionReplayEntry._(kind: SessionReplayKind.assistant, text: text);
-
-  factory SessionReplayEntry.toolCall(
-    String name,
-    Map<String, dynamic> arguments,
-  ) => SessionReplayEntry._(
-    kind: SessionReplayKind.toolCall,
-    text: name,
-    toolName: name,
-    toolArguments: arguments,
-  );
-
-  factory SessionReplayEntry.toolResult(String text) =>
-      SessionReplayEntry._(kind: SessionReplayKind.toolResult, text: text);
-
-  factory SessionReplayEntry.subagentSpawned({
-    required String subagentId,
-    required String task,
-    int? index,
-    int? total,
-  }) => SessionReplayEntry._(
-    kind: SessionReplayKind.subagentSpawned,
-    text: task,
-    subagentId: subagentId,
-    subagentIndex: index,
-    subagentTotal: total,
-  );
-
-  factory SessionReplayEntry.subagentEvent({
-    required String subagentId,
-    required SessionReplayEntry inner,
-  }) => SessionReplayEntry._(
-    kind: SessionReplayKind.subagentEvent,
-    text: inner.text,
-    subagentId: subagentId,
-    toolName: inner.toolName,
-    toolArguments: inner.toolArguments,
-    subagentInner: inner,
-  );
-
-  factory SessionReplayEntry.subagentCompleted({
-    required String subagentId,
-    String? error,
-  }) => SessionReplayEntry._(
-    kind: SessionReplayKind.subagentCompleted,
-    text: error ?? '',
-    subagentId: subagentId,
-    subagentError: error,
-  );
-}
-
 class SessionReplay {
-  final List<SessionReplayEntry> entries;
+  final List<NormalizedSessionEvent> entries;
   final int userCount;
   final int assistantCount;
   final String? firstUserMessage;
@@ -784,7 +694,9 @@ class SessionManager {
     List<Map<String, dynamic>> events,
     AgentCore agent,
   ) {
-    final entries = <SessionReplayEntry>[];
+    // One normalisation pass feeds both the LLM conversation rebuild below
+    // and the surface replay log, so the two cannot drift.
+    final normalized = normalizeSessionEvents(events).toList();
     var userCount = 0;
     var assistantCount = 0;
     String? firstUserMessage;
@@ -816,10 +728,7 @@ class SessionManager {
         // Only surface a replay entry / bump the count for visible assistant
         // text — a tool-only turn already contributes its own toolCall
         // entries and would otherwise render as an empty assistant block.
-        if (hasText) {
-          entries.add(SessionReplayEntry.assistant(pendingAssistantText!));
-          assistantCount++;
-        }
+        if (hasText) assistantCount++;
         for (final tr in pendingToolResults) {
           agent.addMessage(tr);
         }
@@ -829,14 +738,13 @@ class SessionManager {
       pendingToolResults = [];
     }
 
-    for (final event in normalizeSessionEvents(events)) {
+    for (final event in normalized) {
       switch (event.kind) {
         case NormalizedSessionEventKind.user:
           flushPending();
           firstUserMessage ??= event.visibleText;
           latestUserMessage = event.visibleText;
           agent.addMessage(Message.user(event.text));
-          entries.add(SessionReplayEntry.user(event.visibleText));
           userCount++;
 
         case NormalizedSessionEventKind.assistant:
@@ -853,7 +761,6 @@ class SessionManager {
           final args = event.toolArguments ?? const <String, dynamic>{};
           pendingToolCalls.add(ToolCall(id: id, name: name, arguments: args));
           toolNames.add(name);
-          entries.add(SessionReplayEntry.toolCall(name, args));
 
         case NormalizedSessionEventKind.toolResult:
           final callId = event.toolCallId;
@@ -865,49 +772,18 @@ class SessionManager {
               ),
             );
           }
-          entries.add(SessionReplayEntry.toolResult(event.visibleText));
 
         case NormalizedSessionEventKind.subagentSpawned:
           // Subagent activity is a side channel — it does not enter the
           // parent's conversation history. Surface it as a replay entry so
           // the CLI can rebuild its `_SubagentGroup` blocks.
           flushPending();
-          entries.add(
-            SessionReplayEntry.subagentSpawned(
-              subagentId: event.subagentId!,
-              task: event.text,
-              index: event.subagentIndex,
-              total: event.subagentTotal,
-            ),
-          );
 
         case NormalizedSessionEventKind.subagentEvent:
-          final inner = event.subagentInner!;
-          final innerEntry = switch (inner.kind) {
-            NormalizedSessionEventKind.toolCall => SessionReplayEntry.toolCall(
-              inner.toolName ?? inner.text,
-              inner.toolArguments ?? const <String, dynamic>{},
-            ),
-            NormalizedSessionEventKind.toolResult =>
-              SessionReplayEntry.toolResult(inner.visibleText),
-            NormalizedSessionEventKind.assistant =>
-              SessionReplayEntry.assistant(inner.visibleText),
-            _ => SessionReplayEntry.assistant(inner.visibleText),
-          };
-          entries.add(
-            SessionReplayEntry.subagentEvent(
-              subagentId: event.subagentId!,
-              inner: innerEntry,
-            ),
-          );
-
         case NormalizedSessionEventKind.subagentCompleted:
-          entries.add(
-            SessionReplayEntry.subagentCompleted(
-              subagentId: event.subagentId!,
-              error: event.subagentError,
-            ),
-          );
+          // Subagent activity is a side channel — it does not enter the
+          // parent's conversation history.
+          flushPending();
       }
     }
     flushPending();
@@ -919,7 +795,7 @@ class SessionManager {
     agent.ensureToolResultsComplete();
 
     return SessionReplay(
-      entries: entries,
+      entries: normalized,
       userCount: userCount,
       assistantCount: assistantCount,
       firstUserMessage: firstUserMessage,

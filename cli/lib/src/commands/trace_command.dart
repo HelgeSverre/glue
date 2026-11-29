@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:glue/src/commands/trace_export_format.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_strategies/glue_strategies.dart';
@@ -95,8 +96,6 @@ TraceExportResult exportSessionTrace({
 
 /// Newest session by `start_time`. `null` when `sessionsDir` is empty.
 SessionMeta? findLatestSession(Environment env) {
-  final dir = Directory(env.sessionsDir);
-  if (!dir.existsSync()) return null;
   final metas = SessionStore.listSessions(env.sessionsDir);
   return metas.isEmpty ? null : metas.first;
 }
@@ -108,11 +107,11 @@ SessionMeta _loadSessionMeta(Environment env, String sessionId) {
       'Session not found: $sessionId (no meta.json at ${metaFile.path})',
     );
   }
-  return SessionStore.listSessions(env.sessionsDir).firstWhere(
-    (m) => m.id.value == sessionId,
-    orElse: () =>
-        throw TraceExportException('Failed to parse meta.json for $sessionId'),
-  );
+  final meta = SessionStore.findSession(env.sessionsDir, sessionId);
+  if (meta == null) {
+    throw TraceExportException('Failed to parse meta.json for $sessionId');
+  }
+  return meta;
 }
 
 /// Returns the absolute paths of `spans-YYYY-MM-DD.jsonl` files whose date
@@ -223,7 +222,7 @@ class TraceExportCommand extends Command<int> {
         'Usage: glue trace export <sessionId> [--output <path>] [--open]\n'
         '       glue trace export --latest [--output <path>] [--open]',
       );
-      return 64;
+      return ExitCodes.usage;
     } else {
       sessionId = rest.first;
     }

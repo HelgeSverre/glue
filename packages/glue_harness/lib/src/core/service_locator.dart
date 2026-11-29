@@ -1,13 +1,12 @@
 import 'package:glue_harness/src/agent/agent_core.dart';
 import 'package:glue_harness/src/agent/agent_manager.dart';
 import 'package:glue_harness/src/agent/prompts.dart';
-import 'package:glue_harness/src/agent/tools.dart';
+import 'package:glue_harness/src/agent/tool_registry.dart';
 import 'package:glue_harness/src/config/glue_config.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
 import 'package:glue_harness/src/observability/debug_controller.dart';
-import 'package:glue_harness/src/observability/file_sink.dart';
-import 'package:glue_harness/src/observability/http_trace_sink.dart';
+import 'package:glue_harness/src/observability/jsonl_file_sink.dart';
 import 'package:glue_harness/src/observability/logging_http_client.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/otlp_http_trace_sink.dart';
@@ -65,13 +64,19 @@ class ServiceLocator {
         '${DateTime.now().millisecondsSinceEpoch}-'
         '${DateTime.now().microsecond.toRadixString(36)}';
 
-    obs.addSink(FileSink(logsDir: resolvedEnv.logsDir));
+    obs.addSink(JsonlFileSink(logsDir: resolvedEnv.logsDir, prefix: 'spans'));
     if (config.observability.otel.isConfigured) {
       obs.addSink(OtlpHttpTraceSink(config: config.observability.otel));
       obs.startAutoFlush(const Duration(seconds: 5));
     }
     if (debugController.enabled) {
-      obs.addSink(HttpTraceSink(logsDir: resolvedEnv.logsDir));
+      obs.addSink(
+        JsonlFileSink(
+          logsDir: resolvedEnv.logsDir,
+          prefix: 'http',
+          include: (span) => span.kind.startsWith('http'),
+        ),
+      );
     }
 
     // When debug is on, wrap every outbound HTTP call in a LoggingHttpClient
@@ -89,20 +94,11 @@ class ServiceLocator {
     // Rebuild the adapter registry with HTTP client factories routed through
     // observability. GlueConfig.load constructed plain adapters before obs
     // existed; we swap them here now that we can wrap.
-    config.adapters = AdapterRegistry([
-      AnthropicAdapter(
-        requestClientFactory: () => mkHttp('llm.anthropic'),
-        promptCacheEnabled: config.anthropicPromptCache,
-      ),
-      OpenAiCompatibleAdapter(requestClientFactory: () => mkHttp('llm.openai')),
-      OllamaAdapter(requestClientFactory: () => mkHttp('llm.ollama')),
-      CopilotAdapter(
-        credentialStore: config.credentials,
-        client: mkHttp('llm.copilot.auth'),
-        requestClientFactory: () => mkHttp('llm.copilot'),
-      ),
-      GeminiProvider(requestClientFactory: () => mkHttp('llm.gemini')),
-    ]);
+    config.adapters = buildProviderAdapters(
+      credentialStore: config.credentials,
+      httpClientFactory: mkHttp,
+      anthropicPromptCacheEnabled: config.anthropicPromptCache,
+    );
 
     final llmFactory = LlmClientFactory(config);
     final llm = llmFactory.createFromConfig(systemPrompt: systemPrompt);
@@ -173,12 +169,7 @@ class ServiceLocator {
     );
 
     final tools = <String, Tool>{
-      'read_file': ReadFileTool(workspace),
-      'write_file': WriteFileTool(workspace),
-      'edit_file': EditFileTool(workspace),
-      'bash': BashTool(executor),
-      'grep': GrepTool(executor),
-      'list_directory': ListDirectoryTool(workspace),
+      ...buildCoreTools(workspace: workspace, executor: executor),
       'web_fetch': WebFetchTool(
         config.webConfig.fetch,
         pdfConfig: config.webConfig.pdf,

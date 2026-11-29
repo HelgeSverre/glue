@@ -183,7 +183,9 @@ class WebFetchClient {
             estimatedTokens: TokenTruncation.estimateTokens(truncated),
           );
         }
-      } catch (_) {}
+      } catch (_) {
+        // Reader failed too; fall through to the error result.
+      }
     }
 
     return WebFetchResult.withError(

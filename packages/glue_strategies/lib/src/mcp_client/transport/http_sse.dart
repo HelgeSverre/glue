@@ -19,7 +19,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:glue_server/glue_server.dart';
+import 'package:glue_jsonrpc/glue_jsonrpc.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:glue_strategies/src/credentials/credential_store.dart';

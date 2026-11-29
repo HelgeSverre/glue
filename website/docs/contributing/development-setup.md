@@ -81,7 +81,7 @@ glue/
     glue_strategies/         # Strategy interfaces + built-in impls (LLM, MCP, providers, web, credentials)
     glue_runtimes/           # Cloud runtime adapters (daytona, sprites, modal)
     glue_harness/            # Agent loop, config, sessions, doctor, tools
-    glue_server/             # ACP server + SessionEvent → ACP mapping
+    glue_server/             # ACP server + AgentEvent → ACP mapping
   website/                   # Unified marketing + docs site (VitePress)
   docs/                      # Canonical reference material (models.yaml, plans, design)
   dist/glue                  # AOT binary output (gitignored, from `just cli::build`)

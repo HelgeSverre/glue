@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue_runtimes/src/common/runtime_exception.dart';
-import 'package:glue_runtimes/src/common/shell_quote.dart';
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_runtimes/src/sprites/config.dart';
 
 /// Result of a synchronous exec via the sprite CLI.

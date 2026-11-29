@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_strategies/src/llm/tool_schema.dart';
 import 'package:glue_strategies/src/llm/retry.dart';
 import 'package:glue_strategies/src/llm/sse.dart';
 import 'package:glue_strategies/src/llm/stream_request.dart';
@@ -72,27 +73,7 @@ class OpenAiResponsesClient implements LlmClient {
           if (reasoning.showThoughts) 'summary': 'auto',
         },
       if (tools != null && tools.isNotEmpty)
-        'tools': tools
-            .map(
-              (tool) => {
-                'type': 'function',
-                'name': tool.name,
-                'description': tool.description,
-                'parameters': {
-                  'type': 'object',
-                  'properties': Map.fromEntries(
-                    tool.parameters.map(
-                      (parameter) =>
-                          MapEntry(parameter.name, parameter.toSchema()),
-                    ),
-                  ),
-                  'required': tool.requiredParameters
-                      .map((parameter) => parameter.name)
-                      .toList(),
-                },
-              },
-            )
-            .toList(),
+        'tools': const OpenAiResponsesToolEncoder().encodeAll(tools),
     };
 
     final endpointBase = _baseUri.path.endsWith('/')
