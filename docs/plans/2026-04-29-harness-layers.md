@@ -1,12 +1,27 @@
 # Harness Layers — Architecture & Migration Plan
 
-**Status:** ✅ landed in PR #29 (squash-merge `bfefc83`, 2026-05-04)
-**Date:** 2026-04-29
+**Status:** layers ✅ shipped · data-model target ⚠️ partly superseded
+**Date:** 2026-04-29 · **Reviewed:** 2026-11-29
 
-This document is now the canonical architecture reference for Glue's
-four-layer split (`surface → harness → strategies → core`). The migration
-sequence below is mostly historical; the current package layout under
-`packages/` reflects the target state.
+> **Read the layers, not the data model.** The four-layer split and the package
+> structure below are what shipped. Two things in this plan did *not* survive
+> contact with the code, and the sections describing them are kept only as a
+> historical record:
+>
+> - **The sealed `SessionEvent` / `SessionCommand` vocabulary and the
+>   `Glue`/`Session` façade were never built.** `AgentEvent` is the only event
+>   model; the proposed types and their three bridge helpers were deleted in
+>   ADR-0001. The harness exposes `ServiceLocator` (composition), `AgentCore`
+>   (the loop) and `SessionManager` (lifecycle) instead of a `Glue` façade, and
+>   the ACP server maps `AgentEvent` directly.
+> - **Two packages are missing from the target list:** `glue_jsonrpc` (JSON-RPC
+>   frames shared by ACP and MCP, added when `glue_strategies` was found to
+>   depend on `glue_server`) and `glue_runtimes` (Daytona/Sprites/Modal
+>   adapters).
+>
+> Current state: `docs/architecture/README.md`. Decisions and their rationale:
+> `docs/architecture/decisions/`. Open work: none — see
+> `docs/architecture/governance/task-pool.md`.
 
 ## Why this document exists
 
@@ -98,6 +113,10 @@ domain types, event types, command types. No behavior.
 
 ## Data model
 
+> ⚠️ **Superseded.** The event/command vocabulary below was deleted; see the
+> banner at the top of this document and ADR-0001. Identity types, `Message`,
+> `ToolCall`, `ContentPart` and the catalog types did ship as described.
+
 ### Identity types
 
 Wrap every ID in a typed `extension type`. No raw strings.
@@ -114,7 +133,7 @@ extension type const ModelRef(String value) {}    // already in your code
 extension type const ProviderId(String value) {}  // 'anthropic', 'openai', ...
 ```
 
-### Sealed event hierarchy
+### Sealed event hierarchy ⚠️ not built — see ADR-0001
 
 Every event has:
 - `turnId` for grouping
@@ -132,7 +151,7 @@ surface decides whether to render inline (CLI) or as a separate pane (web).
 The full event vocabulary is defined in
 `cli/lib/src/_proposed_core/session_event.dart` (this PR).
 
-### Sealed command hierarchy (surface → harness)
+### Sealed command hierarchy (surface → harness) ⚠️ not built — see ADR-0001
 
 ```dart
 sealed class SessionCommand {}
@@ -150,7 +169,8 @@ The entire surface↔harness contract is two stream types: `Stream<SessionEvent>
 out, `Stream<SessionCommand>` in. ACP can implement it as one JSON-RPC method.
 Tests can replay command logs.
 
-## The harness API (target)
+## The harness API (target) ⚠️ not built — the harness exposes `ServiceLocator`,
+`AgentCore` and `SessionManager` instead of a `Glue`/`Session` façade
 
 ```dart
 class Glue {
