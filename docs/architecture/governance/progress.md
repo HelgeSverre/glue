@@ -571,7 +571,7 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 | `check_layers --strict` | clean (all packages + `cli/lib/src`) |
 | `check_architecture --strict` | clean |
 | `just gen-check` | no drift |
-| `just test` (all 7 packages) | 2 363 tests pass |
+| `just test` (all 7 packages) | 2 372 tests pass |
 | `just website::check` | passes (`SITE:0`, 7.4 s build) |
 | `dart format --set-exit-if-changed` | clean (SDK pinned to 3.14.1) |
 
@@ -598,10 +598,10 @@ deterministic (`dart format --set-exit-if-changed .` → 0 changed).
 - `packages/glue_harness` analyses and tests without any codegen step; only the
   CLI needs `just build-info`.
 
-**Net deletion** across the 16 commits: 5 455 lines removed, 4 608 added
-(121 files) — a net −847. Of the additions, ~1 200 are new tests and ~750
+**Net deletion** across the 20 commits: 5 539 lines removed, 4 816 added
+(134 files) — a net −723. Of the additions, ~1 250 are new tests and ~800
 are the architecture map, progress log, task pool and ADR; the production-code
-change is a net deletion of roughly 2 900 lines.
+change is a net deletion of roughly 2 800 lines.
 
 ## What is deliberately left
 
@@ -615,10 +615,9 @@ Ranked by value; each is a complete, independent round.
    `AgentRunner.runToCompletion` still run the same loop. Merging needs
    `AgentRunner` to accept tool-execution + persistence hooks; blocked on
    whether `--print`'s per-tool session logging belongs in the runner.
-3. **Output formatting** (tasks #10, #11). Flat lists now use
-   `formatColumns`; what remains is the bordered box tables
-   (`usage_report._renderTable`, `markdown_renderer` pipe tables) and the two
-   box/frame renderers, where `Box.heavy`/`Box.rounded` are dead.
+3. **Output formatting** (task #10). Flat lists use `formatColumns` and
+   rectangular frames go through `Box`; what remains is the bordered box table
+   in `usage_report._renderTable` and the pipe tables in `markdown_renderer`.
 4. **Toolchain** — both addressed: harness tests run without codegen (round 14)
    and the SDK is pinned (round 16).
 5. **Blocked on a product decision** (B1–B3): ACP sessions bypass
