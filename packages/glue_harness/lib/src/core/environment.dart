@@ -149,9 +149,7 @@ class Environment {
   void _ensureDir(String dir) {
     Directory(dir).createSync(recursive: true);
     if (!isWindows) {
-      try {
-        Process.runSync('chmod', ['700', dir]);
-      } catch (_) {}
+      bestEffortSync(() => Process.runSync('chmod', ['700', dir]));
     }
   }
 }

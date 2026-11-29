@@ -602,9 +602,7 @@ class App {
     } finally {
       _stopSpinner();
       for (final tool in agent.tools.values) {
-        try {
-          await tool.dispose();
-        } catch (_) {}
+        await bestEffort(tool.dispose);
       }
       await _captureRuntimePatch();
       await _sessionManager.closeCurrent();
@@ -616,9 +614,7 @@ class App {
       // user isn't billed for an idle session). For host/docker this
       // is a no-op.
       if (_runtimeClose != null) {
-        try {
-          await _runtimeClose();
-        } catch (_) {}
+        await bestEffort(_runtimeClose);
       }
       await termSub.cancel();
       await appSub.cancel();

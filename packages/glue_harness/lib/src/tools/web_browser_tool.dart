@@ -88,13 +88,9 @@ class WebBrowserTool extends Tool {
 
   @override
   Future<void> dispose() async {
-    try {
-      await _page?.close();
-    } catch (_) {}
+    await bestEffort(() => _page?.close());
     _page = null;
-    try {
-      await _browser?.close();
-    } catch (_) {}
+    await bestEffort(() => _browser?.close());
     _browser = null;
     final manager = _manager;
     if (manager != null) {

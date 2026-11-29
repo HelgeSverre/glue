@@ -358,11 +358,11 @@ class SessionLock {
   void release() {
     if (_released) return;
     _released = true;
-    try {
+    bestEffortSync(() {
       if (_file.existsSync() && _readPid(_file) == pid) {
         _file.deleteSync();
       }
-    } catch (_) {}
+    });
   }
 }
 
@@ -419,9 +419,7 @@ class SessionStore {
   /// full transcripts, so they should not be group/world traversable (L3).
   static void _restrictDirPerms(String dir) {
     if (Platform.isWindows) return;
-    try {
-      Process.runSync('chmod', ['700', dir]);
-    } catch (_) {}
+    bestEffortSync(() => Process.runSync('chmod', ['700', dir]));
   }
 
   void _writeMeta() {
@@ -497,9 +495,9 @@ class SessionStore {
   void _restrictConversationPerms() {
     if (_conversationPermsSet || Platform.isWindows) return;
     _conversationPermsSet = true;
-    try {
-      Process.runSync('chmod', ['600', _conversationFile.path]);
-    } catch (_) {}
+    bestEffortSync(
+      () => Process.runSync('chmod', ['600', _conversationFile.path]),
+    );
   }
 
   /// Closes this session, recording the end time and releasing the advisory
@@ -525,7 +523,9 @@ class SessionStore {
         final json =
             jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>;
         sessions.add(SessionMeta.fromJson(json));
-      } catch (_) {}
+      } catch (_) {
+        // Skip unreadable metadata; `glue session validate` reports details.
+      }
     }
 
     sessions.sort((a, b) => b.startTime.compareTo(a.startTime));

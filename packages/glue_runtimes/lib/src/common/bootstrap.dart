@@ -359,9 +359,7 @@ class WorkspaceBootstrap {
       // so we don't accumulate orphaned multi-MB blobs under
       // ~/.glue/sessions/<id>/ (every cloud session that exceeds the
       // runtime's cap would leak one otherwise).
-      try {
-        await bundle.path.delete();
-      } catch (_) {}
+      await bestEffort(bundle.path.delete);
       throw _BundleSkipped(
         'bundle is ${bundle.sizeBytes} bytes, exceeds runtime cap of '
         '${transport.bundleSizeCapBytes}',
@@ -381,9 +379,7 @@ class WorkspaceBootstrap {
       // advertised cap (e.g. Sprites' base64-over-shell hitting
       // ARG_MAX/E2BIG). Delete the host bundle first so we don't leak
       // it, mirroring the size-cap fallback above.
-      try {
-        await bundle.path.delete();
-      } catch (_) {}
+      await bestEffort(bundle.path.delete);
       throw _BundleSkipped('bundle upload to $runtimeBundlePath failed: $e');
     }
 
@@ -415,9 +411,7 @@ class WorkspaceBootstrap {
 
     // Best-effort: delete the host-side bundle (keep the tempGitDir
     // for diagnostics). Failures are non-fatal.
-    try {
-      await bundle.path.delete();
-    } catch (_) {}
+    await bestEffort(bundle.path.delete);
 
     return BootstrapResult(resumed: false, bootstrapSha: bundle.bundleSha);
   }

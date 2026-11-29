@@ -22,7 +22,7 @@ void main() {
 
   group('PrintEnvelope', () {
     test('success shape carries session, model and conversation', () {
-      final json = PrintEnvelope(
+      final json = const PrintEnvelope(
         sessionId: 'sess-1',
         model: 'anthropic/claude',
         conversation: [
@@ -44,10 +44,10 @@ void main() {
     });
 
     test('failure shape adds the error string', () {
-      final json = PrintEnvelope(
+      final json = const PrintEnvelope(
         sessionId: null,
         model: 'm',
-        conversation: const [],
+        conversation: [],
         error: 'boom',
       ).toJson();
 
@@ -56,10 +56,10 @@ void main() {
     });
 
     test('cancellation is explicit and survives serialisation', () {
-      final encoded = PrintEnvelope(
+      final encoded = const PrintEnvelope(
         sessionId: 's',
         model: 'm',
-        conversation: const [],
+        conversation: [],
         cancelled: true,
       ).encode();
       final decoded = jsonDecode(encoded) as Map<String, dynamic>;
@@ -67,7 +67,7 @@ void main() {
     });
 
     test('encode produces pretty JSON that round-trips', () {
-      final envelope = PrintEnvelope(
+      const envelope = PrintEnvelope(
         sessionId: 's',
         model: 'm',
         conversation: [

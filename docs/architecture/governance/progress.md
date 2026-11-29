@@ -16,6 +16,62 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 23 — `/runtime` resolves through the adapters, not beside them
+
+**Scope.** Task #17: the `/runtime` slash command re-derived every cloud
+adapter's configuration from `runtimeOptions` and env keys by hand.
+
+**Evidence.** `slash/runtime.dart` read `DAYTONA_API_BASE_URL`,
+`DAYTONA_SNAPSHOT`, `MODAL_APP`, `MODAL_IMAGE`, `SPRITES_CLI`,
+`SPRITES_NAME` itself, while `daytonaConfigFromOptions`,
+`modalConfigFromOptions` and `spritesConfigFromOptions` already own those
+keys — and the copies had drifted: `/runtime` silently ignored
+`python_path`, `sandbox_timeout_seconds` and `delete_on_close`.
+
+**Changed.** Each case calls the adapter's own parser with the session's
+runtime options and environment, so the command reports exactly what the
+adapter will use. It now shows Modal's sandbox timeout and delete-on-close,
+and Sprites' delete-on-close, which were previously invisible.
+
+**Verification.** 3 new tests (Modal full option set, Daytona base URL +
+snapshot, Sprites auto-naming fallback) with a wired `GlueConfig`;
+`testConfig()` gained `runtime`/`runtimeOptions` parameters.
+
+**Not done, deliberately:** the adapters also expose `*Diagnostics(ctx)`, but
+those perform *health checks* ("is the API key present", "is the CLI
+installed") and belong to `glue doctor`, not to a config summary. Reusing them
+here would have changed what `/runtime` is for.
+
+---
+
+## Round 22 — `bestEffort`: the 34 silent catches become a named policy
+
+**Scope.** Task #27: `catch (_) {}` with no body and no explanation.
+
+**Evidence.** 34 zero-statement catches across 18 files. Every one of them
+was teardown — closing a socket, killing a child, deleting a temp dir,
+`chmod`, disposing a tool — where the cleanup must not mask the error that
+triggered it. Reading the code, they were indistinguishable from an error
+someone forgot.
+
+**Changed.** `glue_core/src/best_effort.dart` adds `bestEffort` and
+`bestEffortSync`, documented for cleanup only, with the swallow in one audited
+function. Every teardown site now calls it (so `rg bestEffort` lists every
+intentional swallow), and the three sites that genuinely need a surrounding
+`try` — the Jina fallback, the corrupt-`meta.json` skip, the docker retry
+read — keep the catch with the reason inside the braces.
+
+`check_architecture`'s `empty-catch` **count budget** became a **hard rule**:
+a `catch (_)` whose body is whitespace only fails the build. Comment-bearing
+bodies pass, because the comment is the explanation. Verified by injecting a
+bare `catch (_) {}` into a library file and watching it fail.
+
+**Verification.** 7 new `bestEffort` tests (runs the action, swallows sync and
+async throws, does not swallow errors outside the action). Full workspace
+suite green.
+
+---
+
 ## Round 21 — Named exit codes, one `--json` envelope
 
 **Scope.** Task #26: process exit codes and the `--print --json` output

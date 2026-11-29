@@ -341,9 +341,7 @@ class PrintRunner {
         },
       );
       for (final tool in request.agent.tools.values) {
-        try {
-          await tool.dispose();
-        } catch (_) {}
+        await bestEffort(tool.dispose);
       }
       await request.session.closeCurrent(
         status: cancelled
@@ -359,9 +357,7 @@ class PrintRunner {
       // isn't billed for an orphaned sandbox after --print exits).
       final closeRuntime = request.closeRuntime;
       if (closeRuntime != null) {
-        try {
-          await closeRuntime();
-        } catch (_) {}
+        await bestEffort(closeRuntime);
       }
       if (cancelled) code = ExitCodes.interrupted;
     }

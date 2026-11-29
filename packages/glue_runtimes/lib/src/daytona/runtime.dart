@@ -106,10 +106,9 @@ class DaytonaRuntime implements RuntimeSession {
     } catch (e) {
       // Clean up any half-created sandbox so we don't leak a paid
       // resource on the user's account.
-      if (sandbox != null) {
-        try {
-          await client.stopSandbox(sandbox.id);
-        } catch (_) {}
+      final toStop = sandbox;
+      if (toStop != null) {
+        await bestEffort(() => client.stopSandbox(toStop.id));
       }
       client.close();
       rethrow;

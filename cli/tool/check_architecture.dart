@@ -35,6 +35,7 @@ void main(List<String> args) {
 
   _checkBannedFiles(root, failures);
   _checkSingleSourceRules(root, failures);
+  _checkNoSilentCatches(root, failures);
   _checkFileSizes(root, failures, notes);
   _checkRatchets(root, failures, notes);
 
@@ -166,6 +167,37 @@ void _forbidPattern(
   }
 }
 
+/// A `catch (_)` with an empty body is never an accident — but it is also
+/// never self-explanatory. Cleanup paths use `bestEffort`/`bestEffortSync`
+/// from `glue_core` (which names the decision and keeps the swallowing in one
+/// function); a deliberate per-item tolerance keeps the catch but says why
+/// inside the braces.
+void _checkNoSilentCatches(Directory root, List<String> failures) {
+  // A catch whose body is whitespace plus a comment is fine - the comment is
+  // the explanation. Only a truly empty body fails, and the negative
+  // lookaheads are what distinguish the two.
+  // A body of whitespace only is the failure. A body with a comment is the
+  // fix, so comments must NOT be stripped before matching.
+  final silent = RegExp(r'catch \(_\) \{\s*\}', multiLine: true);
+  for (final dir in _libDirs(root)) {
+    for (final file in _dartFiles(dir)) {
+      final rel = _rel(root, file);
+      // Documentation may quote the pattern; prose lines are not code.
+      final code = [
+        for (final line in file.readAsLinesSync())
+          line.trimLeft().startsWith('///') ? '' : line,
+      ].join('\n');
+      final match = silent.firstMatch(code);
+      if (match == null) continue;
+      final line = '\n'.allMatches(code.substring(0, match.start)).length + 1;
+      failures.add(
+        '$rel:$line: empty `catch (_) {}`. Use bestEffort()/bestEffortSync() '
+        'for cleanup, or put the reason inside the braces.',
+      );
+    }
+  }
+}
+
 /// Per-file line budgets for the files that are still doing too much.
 ///
 /// This is a ratchet on *decomposition*, not a style limit: a file here is
@@ -175,13 +207,13 @@ void _forbidPattern(
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 2412,
+  'cli/lib/src/app.dart': 2408,
   // Session lifecycle + replay + titles + stats in one class (task #24-adjacent).
   'packages/glue_harness/lib/src/session/session_manager.dart': 871,
   // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
   'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
   // One command file holding add/remove/tools/auth/list formatting.
-  'cli/lib/src/commands/mcp_command.dart': 778,
+  'cli/lib/src/commands/mcp_command.dart': 777,
   // Installation/config checks for every subsystem.
   'cli/lib/src/doctor/doctor.dart': 711,
 };
@@ -225,10 +257,6 @@ void _checkFileSizes(
 
 /// Entropy budgets. Growth fails; shrinkage is reported so it can be banked.
 const _ratchets = <String, _Ratchet>{
-  'empty-catch': _Ratchet(
-    budget: 34,
-    description: '`catch (_) {}` blocks with no statement and no explanation',
-  ),
   'env-readers': _Ratchet(
     budget: 18,
     description: 'library files that read `Platform.environment` directly',
@@ -243,22 +271,15 @@ const _ratchets = <String, _Ratchet>{
 void _checkRatchets(Directory root, List<String> failures, List<String> notes) {
   final files = <File>[for (final dir in _libDirs(root)) ..._dartFiles(dir)];
 
-  final emptyCatch = RegExp(
-    r'catch \(_\) \{\s*\}',
-    multiLine: true,
-    dotAll: true,
-  );
   final envReader = RegExp(r'Platform\.environment');
   final consoleWriter = RegExp(r'std(?:out|err)\.write');
 
-  var emptyCatchCount = 0;
   final envReaders = <String>{};
   final consoleWriters = <String>{};
 
   for (final file in files) {
     final rel = _rel(root, file);
     final source = file.readAsStringSync();
-    emptyCatchCount += emptyCatch.allMatches(source).length;
     if (envReader.hasMatch(source)) envReaders.add(rel);
     if (!rel.startsWith('cli/lib/src/commands/') &&
         !_consoleOwners.contains(rel) &&
@@ -283,7 +304,6 @@ void _checkRatchets(Directory root, List<String> failures, List<String> notes) {
     }
   }
 
-  compare('empty-catch', emptyCatchCount, const []);
   compare('env-readers', envReaders.length, envReaders.toList()..sort());
   compare(
     'console-writers',

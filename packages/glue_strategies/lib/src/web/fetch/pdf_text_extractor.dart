@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
+import 'package:glue_core/glue_core.dart';
 
 /// Result of PDF text extraction.
 class PdfExtractionResult {
@@ -104,9 +105,7 @@ class PdfTextExtractor {
     } catch (e) {
       return PdfExtractionResult.withError('PDF extraction failed: $e');
     } finally {
-      try {
-        await tempDir.delete(recursive: true);
-      } catch (_) {}
+      await bestEffort(() => tempDir.delete(recursive: true));
     }
   }
 }

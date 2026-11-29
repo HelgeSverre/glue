@@ -94,9 +94,7 @@ class ModalRuntime implements RuntimeSession {
     } catch (e) {
       // Best-effort cleanup so we don't leak a long-lived sandbox on
       // bootstrap failure.
-      try {
-        await sidecar.shutdown();
-      } catch (_) {}
+      await bestEffort(sidecar.shutdown);
       rethrow;
     }
   }

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:glue_core/glue_core.dart';
+
 /// Atomically replaces [file]'s contents: writes a sibling `.tmp` (flushed to
 /// disk so a crash can't leave a torn file), then renames it over [file].
 ///
@@ -11,9 +13,7 @@ void atomicWrite(File file, String content) {
   final tmp = File('${file.path}.tmp');
   tmp.writeAsStringSync(content, flush: true);
   if (!Platform.isWindows) {
-    try {
-      Process.runSync('chmod', ['600', tmp.path]);
-    } catch (_) {}
+    bestEffortSync(() => Process.runSync('chmod', ['600', tmp.path]));
   }
   if (Platform.isWindows && file.existsSync()) {
     file.deleteSync();
