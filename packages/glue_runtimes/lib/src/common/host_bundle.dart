@@ -257,11 +257,8 @@ Future<String?> _readHostRemoteUrl(String hostCwd) async {
   }
 }
 
-String _defaultSessionDir(String sessionId) => p.join(
-  resolveGlueDir(vars: Platform.environment),
-  'sessions',
-  sessionId,
-);
+String _defaultSessionDir(String sessionId) =>
+    p.join(resolveGlueDir(vars: Platform.environment), 'sessions', sessionId);
 
 /// Generates a short opaque session id used to namespace the bundle
 /// file and synthetic commit message. Cloud runtimes that don't yet

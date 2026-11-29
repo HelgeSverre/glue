@@ -20,10 +20,8 @@ class McpConfigWriter {
   McpConfigWriter(String configPath, {Environment? environment})
     : _writer = ConfigYamlWriter(
         path: configPath,
-        validate: (source) => _validateMcp(
-          source,
-          environment?.vars ?? Platform.environment,
-        ),
+        validate: (source) =>
+            _validateMcp(source, environment?.vars ?? Platform.environment),
       );
 
   final ConfigYamlWriter _writer;

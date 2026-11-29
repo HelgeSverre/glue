@@ -64,7 +64,10 @@ void main() {
     });
 
     test('expands a tilde prefix', () {
-      expect(expandTildePath('~/code/3d', home: '/home/me'), '/home/me/code/3d');
+      expect(
+        expandTildePath('~/code/3d', home: '/home/me'),
+        '/home/me/code/3d',
+      );
     });
 
     test('expands a Windows-style tilde prefix', () {

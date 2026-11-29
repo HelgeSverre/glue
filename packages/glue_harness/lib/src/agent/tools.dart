@@ -310,7 +310,6 @@ class GrepTool extends Tool {
       metadata: {'pattern': pattern, 'path': dir, 'match_count': matchCount},
     );
   }
-
 }
 
 /// A tool that edits files by replacing exact string matches.

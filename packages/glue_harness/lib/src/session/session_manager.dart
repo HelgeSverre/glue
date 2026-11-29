@@ -773,7 +773,6 @@ class SessionManager {
             );
           }
 
-
         case NormalizedSessionEventKind.subagentSpawned:
           // Subagent activity is a side channel — it does not enter the
           // parent's conversation history. Surface it as a replay entry so

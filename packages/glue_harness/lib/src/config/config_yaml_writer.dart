@@ -104,7 +104,9 @@ class ConfigYamlWriter {
     } on ConfigWriteError {
       rethrow;
     } on Exception catch (error) {
-      throw ConfigWriteError('Refusing to write: result would not parse ($error).');
+      throw ConfigWriteError(
+        'Refusing to write: result would not parse ($error).',
+      );
     }
   }
 
@@ -112,7 +114,9 @@ class ConfigYamlWriter {
     try {
       return loadYaml(source);
     } on Exception catch (error) {
-      throw ConfigWriteError('Refusing to update an invalid $subject ($error).');
+      throw ConfigWriteError(
+        'Refusing to update an invalid $subject ($error).',
+      );
     }
   }
 

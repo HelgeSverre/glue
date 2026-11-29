@@ -6,7 +6,8 @@ This repository is a Dart monorepo. Most code changes happen under `cli/` or `pa
 
 ## Prerequisites
 
-- [Dart SDK](https://dart.dev/get-dart) 3.12+
+- [Dart SDK](https://dart.dev/get-dart) 3.14.1 (pinned — CI uses exactly
+  this version, and `dart format` output differs between releases)
 - [`just`](https://github.com/casey/just) for the repo shortcuts used throughout this project
 - Node.js if you are working on `website/`
 

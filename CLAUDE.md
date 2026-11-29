@@ -28,6 +28,13 @@ Naming guidance:
 - If introducing a new command family, document the reasoning in `docs/plans/` first when the surface area is non-trivial.
 - For any user-facing stdout from a `Command<int>`, follow `docs/design/cli-output-formatting.md` — brand markers (`brandDot`, `markerOk/Warn/Error/Info`), the `*_format.dart` extraction pattern, and `styledOrPlain()` for TTY/`NO_COLOR` safety.
 
+## Toolchain
+
+CI pins Dart **3.14.1** (`.github/workflows/*.yml`). `dart format` output
+changes between SDK releases, so `just check` is only meaningful on the pinned
+version — a newer local SDK will report formatting drift that CI does not have.
+Install 3.14.1 (or bump the pin and run `dart format .` in the same commit).
+
 ## Common Commands
 
 The repo is a Dart pub workspace, so `deps`, `format`, and `analyze` are

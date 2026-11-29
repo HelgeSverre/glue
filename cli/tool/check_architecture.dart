@@ -126,7 +126,8 @@ void _checkSingleSourceRules(Directory root, List<String> failures) {
     root,
     pattern: RegExp(r"""\.tmp['"]|\.bak['"]"""),
     owner: 'packages/glue_harness/lib/src/storage/file_utils.dart',
-    why: 'use atomicWrite() from storage/file_utils.dart, not a hand-rolled '
+    why:
+        'use atomicWrite() from storage/file_utils.dart, not a hand-rolled '
         'tmp+rename',
     allowed: const {
       // The credential store must write 0600 *before* the rename, which
@@ -160,9 +161,7 @@ void _forbidPattern(
         if (pattern.hasMatch(lines[i])) hits.add(i + 1);
       }
       if (hits.isEmpty) continue;
-      failures.add(
-        '$rel:${hits.join(',')}: $why ($owner is the only owner).',
-      );
+      failures.add('$rel:${hits.join(',')}: $why ($owner is the only owner).');
     }
   }
 }
@@ -178,7 +177,7 @@ const _fileLineBudgets = <String, int>{
   // docs/architecture/governance/task-pool.md #24.
   'cli/lib/src/app.dart': 2415,
   // Session lifecycle + replay + titles + stats in one class (task #24-adjacent).
-  'packages/glue_harness/lib/src/session/session_manager.dart': 872,
+  'packages/glue_harness/lib/src/session/session_manager.dart': 871,
   // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
   'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
   // One command file holding add/remove/tools/auth/list formatting.
@@ -241,16 +240,14 @@ const _ratchets = <String, _Ratchet>{
   ),
 };
 
-void _checkRatchets(
-  Directory root,
-  List<String> failures,
-  List<String> notes,
-) {
-  final files = <File>[
-    for (final dir in _libDirs(root)) ..._dartFiles(dir),
-  ];
+void _checkRatchets(Directory root, List<String> failures, List<String> notes) {
+  final files = <File>[for (final dir in _libDirs(root)) ..._dartFiles(dir)];
 
-  final emptyCatch = RegExp(r'catch \(_\) \{\s*\}', multiLine: true, dotAll: true);
+  final emptyCatch = RegExp(
+    r'catch \(_\) \{\s*\}',
+    multiLine: true,
+    dotAll: true,
+  );
   final envReader = RegExp(r'Platform\.environment');
   final consoleWriter = RegExp(r'std(?:out|err)\.write');
 
@@ -288,7 +285,11 @@ void _checkRatchets(
 
   compare('empty-catch', emptyCatchCount, const []);
   compare('env-readers', envReaders.length, envReaders.toList()..sort());
-  compare('console-writers', consoleWriters.length, consoleWriters.toList()..sort());
+  compare(
+    'console-writers',
+    consoleWriters.length,
+    consoleWriters.toList()..sort(),
+  );
 }
 
 /// Modules whose job *is* to write to the console (the CLI's own output
@@ -315,9 +316,7 @@ bool _isCommentLine(String line) {
 }
 
 Iterable<Directory> _libDirs(Directory root) {
-  final dirs = <Directory>[
-    Directory('${root.path}/cli/lib'),
-  ];
+  final dirs = <Directory>[Directory('${root.path}/cli/lib')];
   final packages = Directory('${root.path}/packages');
   for (final entity in packages.listSync()) {
     if (entity is! Directory) continue;

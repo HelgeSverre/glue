@@ -142,9 +142,7 @@ void main(List<String> args) {
 }
 
 /// Matches the import URI of any cross-package or in-package barrel.
-final _importPattern = RegExp(
-  r'''^\s*import\s+['"](package:[^'"]+)['"]''',
-);
+final _importPattern = RegExp(r'''^\s*import\s+['"](package:[^'"]+)['"]''');
 
 Iterable<File> _sourceFiles(Directory root) sync* {
   final roots = <Directory>[
