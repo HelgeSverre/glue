@@ -16,6 +16,60 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 17 — One rectangular-frame renderer
+
+**Scope.** Task #11: two independent box-frame implementations.
+
+**Evidence.** `ui/box.dart` owned a parameterised `Box` (eight glyphs,
+`renderFrame`, `styledSides`) used by `PanelModal` and `SelectPanel`;
+`ui/panel_modal.dart` separately hand-rolled `_renderSimple` and `_renderHeavy`
+with the same width/title math and hardcoded colours, and `Box.heavy` was
+unused. The two disagreed on the title colour (yellow vs cyan) for no reason
+other than where they were written.
+
+**Changed.** `Box.renderFrame` gained a `titleColor` parameter, and
+`renderBorder(PanelStyle)` now delegates `simple → Box.light` (dim border,
+cyan title) and `heavy → Box.heavy` (cyan, cyan), keeping only the tape style
+as its own function because a `▚▞` fill cannot be expressed as eight corner
+glyphs. `_renderSimple`/`_renderHeavy` are deleted; `Box.heavy` is live again.
+
+**Verification.** Existing panel/select/split/docked tests pass unmodified
+(they assert structure — visible width, corner glyphs, title presence — not
+escape-sequence grouping). 7 new `renderBorder` tests pin each style's corners,
+title styling and per-style width/height invariants.
+
+---
+
+## Round 16 — Pin the Dart SDK so the quality gate is deterministic
+
+**Scope.** Task #29, and the reason `just check` could not be green in this
+worktree.
+
+**Evidence.** Every workflow used `dart-lang/setup-dart@v1` with no version, so
+CI installed `latest` (3.14.1). The local SDK was 3.12.0, whose formatter
+splits trailing-comma argument lists differently: `dart format
+--set-exit-if-changed .` reported 14 changed files on a clean checkout of
+`main` that CI considered formatted. Worse, the files added in this branch were
+formatted with 3.12.0 and *would have failed CI*; 9 of them needed 3.14.1's
+formatter.
+
+**Changed.** All four workflows pin `sdk: 3.14.1`; CONTRIBUTING.md and
+CLAUDE.md state the pin and why; the tree is formatted with exactly 3.14.1
+(9 files from this branch changed, the 14 pre-existing ones did not).
+`check_architecture`'s `session_manager.dart` budget drops 872 → 871 because
+the pinned formatter collapses one line.
+
+**Verification.** With 3.14.1 on `PATH`: `dart format
+--set-exit-if-changed .` → 0 changed; `dart analyze --fatal-infos` clean;
+layer + architecture checks clean; all seven package suites pass (2 363 tests).
+This is the first fully green `just check` in this worktree.
+
+**Consequence to note.** A developer on a newer SDK will see format drift that
+CI does not. Bumping the pin and running `dart format .` must be the same
+commit — that is now documented in both CONTRIBUTING.md and CLAUDE.md.
+
+---
+
 ## Round 15 — One column-alignment implementation for command output
 
 **Scope.** Four non-interactive list commands each recomputed column widths
@@ -497,14 +551,11 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 | `just gen-check` | no drift |
 | `just test` (all 7 packages) | 2 363 tests pass |
 | `just website::check` | passes (`SITE:0`, 7.4 s build) |
-| `dart format --set-exit-if-changed` | **14 pre-existing test files** drift — see task #29 |
+| `dart format --set-exit-if-changed` | clean (SDK pinned to 3.14.1) |
 
-The format drift is *not* from this work: it reproduces on a clean checkout of
-`main`. The local SDK is 3.12.0 while those files are formatted with a newer
-formatter (CI installs `latest`). Reformatting them locally would move the repo
-*away* from what CI expects, so the fix is to pin the SDK in CI (task #29), not
-to churn 14 files. New files added in this pass are formatted with the local
-SDK and are stable under it.
+The format drift described in the baseline is resolved: round 16 pinned CI to
+Dart 3.14.1 and formatted the tree with that exact SDK, so the gate is now
+deterministic (`dart format --set-exit-if-changed .` → 0 changed).
 
 **What the codebase looks like now**
 
@@ -546,8 +597,7 @@ Ranked by value; each is a complete, independent round.
    `formatColumns`; what remains is the bordered box tables
    (`usage_report._renderTable`, `markdown_renderer` pipe tables) and the two
    box/frame renderers, where `Box.heavy`/`Box.rounded` are dead.
-4. **Toolchain** (task #28, #29). Harness tests cannot run without the CLI's
-   `gen_build_info.dart`; the Dart SDK is unpinned so `format-check` is
-   version-dependent.
+4. **Toolchain** — both addressed: harness tests run without codegen (round 14)
+   and the SDK is pinned (round 16).
 5. **Blocked on a product decision** (B1–B3): ACP sessions bypass
    `SessionManager`; no structured console logger; `glue_transport` split.

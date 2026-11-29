@@ -27,7 +27,7 @@ mechanically expressible, and record the round in `progress.md`.
 | 8 | One atomic-write + one dir-permission helper | done | `atomicWrite` is now exported and used by every writer; `chmod` guarding remains in `file_utils` + credential store by design. |
 | 9 | One YAML-surgical config writer | done | `ConfigYamlWriter`; both writers keep only their semantic operations, one `ConfigWriteError`. |
 | 10 | One table formatter for non-interactive output | in-progress | Flat lists use `rendering/columns.dart` (`formatColumns`), migrated for mcp list/auth-status, catalog list and session list. Remaining: the bordered box tables (`usage_report._renderTable`, `markdown_renderer` pipe tables). |
-| 11 | One box/frame renderer | open | `ui/box.dart` vs `ui/panel_modal.dart` (heavy/tape borders); `Box.heavy`/`Box.rounded` are dead. |
+| 11 | One box/frame renderer | done | `renderBorder` delegates to `Box`; only the tape fill is its own function. `Box.rounded` remains an unused glyph table (data, not an implementation). |
 | 12 | Move POSIX `shQuote` to `glue_core` | done | One implementation plus the tilde-aware `shQuotePath`, available to every layer. |
 | 13 | One retry/backoff primitive | open | `llm/retry.dart` (full jitter stream) vs `mcp_client/connection_state.dart` (curve) vs 2 fixed-delay loops. |
 | 14 | One SSE→JSON stream pipeline | done | `decodeSseJson` in `llm/sse.dart`. |
@@ -59,7 +59,7 @@ move out.
 | 26 | Canonical CLI exit codes + JSON envelope types | open | Magic numbers (64/70/78/130/1) and an inline map built twice. |
 | 27 | Classify the 53 swallowing catches | open | Each needs a comment stating why the failure is ignorable, or must be handled. |
 | 28 | Make `glue_harness` tests runnable without the CLI codegen step | done | `BuildInfo` moved into `cli`; no package below the surface imports generated build metadata. |
-| 29 | Pin the Dart SDK used by CI | open | `dart format` output differs between 3.12 and 3.13 on trailing-comma cases, so `just check` is red on the current local SDK while green in CI. |
+| 29 | Pin the Dart SDK used by CI | done | All four workflows pin `3.14.1`; tree formatted with it; gate is green and reproducible. |
 
 ## P4 — Enforcement (anti-regression)
 
