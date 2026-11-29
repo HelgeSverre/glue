@@ -16,6 +16,28 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 18 — `ApprovalState` owns the approval mode
+
+**Scope.** The last pass-through "service" in the surface.
+
+**Evidence.** `ApprovalState` was a two-closure façade
+(`get: () => _approvalMode`, `set: (m) => _approvalMode = m`) over a field on
+`App`. Every consumer went through the façade to reach the controller anyway,
+so the class added an indirection without owning anything — the textbook
+shallow module. Nothing tested the toggle either: `builtin_commands_test`
+constructed the façade with a local variable it never asserted on.
+
+**Changed.** `ApprovalState(initial)` now holds the mode, with `mode`,
+`setMode` and `toggle`. `App` lost its `_approvalMode` field and reads
+`_approvalState.mode` (permission gate, status line, `/approve`). The three
+tests that constructed the old closure pair now pass a mode.
+
+**Verification.** 3 new `ApprovalState` tests (start mode, toggle cycle,
+setMode) — the toggle had no coverage before. Full CLI suite green (1 856
+tests); `app.dart` 2 415 → 2 412, budget lowered to match.
+
+---
+
 ## Round 17 — One rectangular-frame renderer
 
 **Scope.** Task #11: two independent box-frame implementations.

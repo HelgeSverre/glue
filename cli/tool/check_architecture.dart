@@ -175,7 +175,7 @@ void _forbidPattern(
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 2415,
+  'cli/lib/src/app.dart': 2412,
   // Session lifecycle + replay + titles + stats in one class (task #24-adjacent).
   'packages/glue_harness/lib/src/session/session_manager.dart': 871,
   // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).

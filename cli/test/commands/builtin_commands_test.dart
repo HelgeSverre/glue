@@ -133,10 +133,7 @@ class _CommandTestFixture {
       clearToolUi: () {},
       clearSubagentGroups: () => subagentGroups.clear(),
     );
-    approval = ApprovalState(
-      get: () => approvalMode,
-      set: (m) => approvalMode = m,
-    );
+    approval = ApprovalState(approvalMode);
     lifecycle = Lifecycle(onExit: () => exitCalls++);
     panels = ModalSurface(panelStack: panelStack, render: () {});
     dockManager = DockManager();

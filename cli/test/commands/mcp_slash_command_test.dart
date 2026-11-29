@@ -38,7 +38,7 @@ class _Fixture {
       clearToolUi: () {},
       clearSubagentGroups: () => subagentGroups.clear(),
     );
-    approval = ApprovalState(get: () => ApprovalMode.confirm, set: (_) {});
+    approval = ApprovalState(ApprovalMode.confirm);
     lifecycle = Lifecycle(onExit: () {});
     panels = ModalSurface(panelStack: panelStack, render: () {});
     dockManager = DockManager();

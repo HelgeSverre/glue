@@ -1,22 +1,20 @@
 import 'package:glue_harness/glue_harness.dart';
 
-/// Mutable holder for the current approval mode. App owns the storage
-/// (the `_approvalMode` field); this service exposes it through a typed
-/// surface so commands and other consumers do not reach into App.
+/// Owns the tool-approval mode for the running session.
+///
+/// App used to hold the value and pass a getter/setter pair into this class,
+/// which made the "single holder" a pass-through: consumers went through a
+/// façade to reach a field on the controller. The value lives here now, so
+/// there is one place that can change it and one place to look for it.
 class ApprovalState {
-  ApprovalState({required this._get, required this._set});
+  ApprovalState(this._mode);
 
-  final ApprovalMode Function() _get;
-  final void Function(ApprovalMode) _set;
+  ApprovalMode _mode;
 
-  ApprovalMode get mode => _get();
+  ApprovalMode get mode => _mode;
 
-  void setMode(ApprovalMode mode) => _set(mode);
+  void setMode(ApprovalMode mode) => _mode = mode;
 
   /// Cycles between confirm and auto. Returns the new mode.
-  ApprovalMode toggle() {
-    final next = mode.toggle;
-    _set(next);
-    return next;
-  }
+  ApprovalMode toggle() => _mode = _mode.toggle;
 }

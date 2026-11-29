@@ -209,11 +209,11 @@ class App {
   late final SessionManager _sessionManager;
   ConversationSettingsController? _settingsController;
   late final ConversationView _conversation;
-  late final ApprovalState _approvalState;
   late final Lifecycle _lifecycle;
   late final SlashCommandContext _slashContext;
   bool _bashMode = false;
   late final BashRunner _bashRunner;
+  late final ApprovalState _approvalState;
   DateTime? _lastCtrlC;
 
   final Map<String, SubagentGroup> _subagentGroups = {};
@@ -233,7 +233,6 @@ class App {
   ObservabilitySpan? _turnSpan;
   final DebugController? _debugController;
   late final SkillRuntime _skillRuntime;
-  ApprovalMode _approvalMode;
   final Set<ToolCallId> _earlyApprovedIds = {};
   final Set<ToolCallId> _earlyDeniedIds = {};
 
@@ -291,9 +290,11 @@ class App {
              executor ?? HostExecutor(const ShellConfig()),
              obs: obs,
            ),
-       _obs = obs,
-       _approvalMode = config?.approvalMode ?? ApprovalMode.confirm {
+       _obs = obs {
     _cwd = _environment.cwd;
+    _approvalState = ApprovalState(
+      config?.approvalMode ?? ApprovalMode.confirm,
+    );
     _sessionManager = SessionManager(
       environment: _environment,
       sessionStore: sessionStore,
@@ -346,7 +347,7 @@ class App {
   }
 
   PermissionGate get _permissionGate => PermissionGate(
-    approvalMode: _approvalMode,
+    approvalMode: _approvalState.mode,
     trustedTools: _autoApprovedTools,
     tools: agent.tools,
     cwd: _cwd,
@@ -667,10 +668,6 @@ class App {
       },
       clearToolUi: _toolUi.clear,
       clearSubagentGroups: _subagentGroups.clear,
-    );
-    _approvalState = ApprovalState(
-      get: () => _approvalMode,
-      set: (m) => _approvalMode = m,
     );
     _lifecycle = Lifecycle(onExit: requestExit);
 
@@ -1060,7 +1057,7 @@ class App {
             : null);
     final status = StatusLine.compose(
       modeLabel: modeIndicator,
-      approvalLabel: _approvalMode.label,
+      approvalLabel: _approvalState.mode.label,
       modelLabel: formatStatusModelLabel(
         _config?.activeModel,
         _config?.catalogData,
@@ -1284,7 +1281,7 @@ class App {
 
         // Approval mode toggle — works in all modes.
         if (event case KeyEvent(key: Key.shiftTab)) {
-          _approvalMode = _approvalMode.toggle;
+          _approvalState.toggle();
           _render();
           return;
         }
