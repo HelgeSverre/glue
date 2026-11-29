@@ -10,6 +10,8 @@ GlueConfig testConfig({
   ModelCatalog? catalog,
   Map<String, String> env = const {},
   String credentialsPath = '/tmp/glue_test_credentials.json',
+  String? runtime,
+  Map<String, Object?> runtimeOptions = const {},
 }) {
   final effectiveCatalog = catalog ?? bundledCatalog;
   return GlueConfig(
@@ -21,6 +23,8 @@ GlueConfig testConfig({
       OpenAiCompatibleAdapter(),
       OllamaAdapter(),
     ]),
+    runtime: runtime,
+    runtimeOptions: runtimeOptions,
   );
 }
 
