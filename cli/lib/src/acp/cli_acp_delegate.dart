@@ -7,6 +7,12 @@
 /// gets its own AgentCore + tool registry but shares the
 /// [GlueConfig] / [Observability] / [SkillRuntime] from the locator's
 /// startup work.
+///
+/// **ACP sessions are ephemeral** (ADR-0002): the editor client owns the
+/// transcript and the protocol owns the session lifecycle, so nothing here
+/// touches [SessionManager] or the on-disk session store. Persisting would
+/// litter `glue session list` and contend for the advisory lock `--resume`
+/// uses. `cli/test/acp/cli_acp_delegate_test.dart` pins that.
 library;
 
 import 'dart:async';

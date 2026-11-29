@@ -26,6 +26,7 @@ import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
 import 'package:glue/src/app/print_runner.dart';
 import 'package:glue/src/app/bash_runner.dart';
+import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/app/transcript_model.dart';
 import 'package:glue/src/app/transcript_projection.dart';
 import 'package:glue/src/ui/status_bar.dart';
@@ -93,42 +94,6 @@ enum AppMode {
   bashRunning,
 }
 
-enum _ToolPhase {
-  preparing,
-  awaitingApproval,
-  running,
-  done,
-  denied,
-  cancelled,
-  error,
-}
-
-class _ToolCallUiState {
-  final ToolCallId id;
-  final String name;
-  Map<String, dynamic>? args;
-  _ToolPhase phase;
-  _ToolCallUiState({
-    required this.id,
-    required this.name,
-    this.phase = _ToolPhase.preparing,
-  });
-
-  ToolCallRenderState toRenderState() => ToolCallRenderState(
-    name: name,
-    args: args,
-    phase: switch (phase) {
-      _ToolPhase.preparing => ToolCallPhase.preparing,
-      _ToolPhase.awaitingApproval => ToolCallPhase.awaitingApproval,
-      _ToolPhase.running => ToolCallPhase.running,
-      _ToolPhase.done => ToolCallPhase.done,
-      _ToolPhase.denied => ToolCallPhase.denied,
-      _ToolPhase.cancelled => ToolCallPhase.cancelled,
-      _ToolPhase.error => ToolCallPhase.error,
-    },
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Main application controller
 // ---------------------------------------------------------------------------
@@ -165,7 +130,7 @@ class App {
 
   AppMode _mode = AppMode.idle;
   final List<ConversationEntry> _blocks = [];
-  final Map<ToolCallId, _ToolCallUiState> _toolUi = {};
+  final ToolCallUiRegistry _toolCalls = ToolCallUiRegistry();
 
   int _spinnerFrame = 0;
   Timer? _spinnerTimer;
@@ -662,7 +627,7 @@ class App {
       resetScrollOffset: () {
         _transcript.scrollBy(-_transcript.scrollOffset);
       },
-      clearToolUi: _toolUi.clear,
+      clearToolUi: _toolCalls.clear,
       clearSubagentGroups: _subagentGroups.clear,
     );
     _lifecycle = Lifecycle(onExit: requestExit);
@@ -920,7 +885,7 @@ class App {
       transcript: _transcript,
       blocks: _blocks,
       renderer: renderer,
-      resolveToolCallState: (callId) => _toolUi[callId]?.toRenderState(),
+      resolveToolCallState: _toolCalls.renderStateFor,
       streamingText: _streamingText,
       streamingThinking: _streamingThinking,
       bashMaxLines: _config?.bashMaxLines ?? 50,
@@ -1579,12 +1544,12 @@ class App {
           });
           _flushAssistant();
         }
-        _toolUi[id] = _ToolCallUiState(id: id, name: name);
+        _toolCalls.announce(id, name);
         _blocks.add(ConversationEntry.toolCallRef(id));
 
         // Early confirmation — ask before arguments finish streaming.
         if (_permissionGate.needsEarlyConfirmation(name)) {
-          _toolUi[id]?.phase = _ToolPhase.awaitingApproval;
+          _toolCalls.setPhase(id, ToolPhase.awaitingApproval);
           _stopSpinner();
           _mode = AppMode.confirming;
           _activeModal = ConfirmModal(
@@ -1618,14 +1583,14 @@ class App {
             switch (choiceIndex) {
               case 0: // Yes
                 _earlyApprovedIds.add(id);
-                _toolUi[id]?.phase = _ToolPhase.preparing;
+                _toolCalls.setPhase(id, ToolPhase.preparing);
                 _mode = AppMode.streaming;
                 _startSpinner();
                 _render();
               case 2: // Always
                 _persistTrustedTool(name);
                 _earlyApprovedIds.add(id);
-                _toolUi[id]?.phase = _ToolPhase.preparing;
+                _toolCalls.setPhase(id, ToolPhase.preparing);
                 _mode = AppMode.streaming;
                 _startSpinner();
                 _render();
@@ -1635,7 +1600,7 @@ class App {
                 // than aborting the whole turn. The denial is applied when the
                 // full AgentToolCall arrives (its completer exists by then).
                 _earlyDeniedIds.add(id);
-                _toolUi[id]?.phase = _ToolPhase.denied;
+                _toolCalls.setPhase(id, ToolPhase.denied);
                 _mode = AppMode.streaming;
                 _startSpinner();
                 _render();
@@ -1648,19 +1613,17 @@ class App {
 
       case AgentToolCall(:final call):
         _flushThinking();
-        final uiState = _toolUi[call.id];
+        final uiState = _toolCalls[call.id];
         if (uiState != null) {
-          uiState.args = call.arguments;
+          _toolCalls.setArgs(call.id, call.arguments);
         } else {
           // Ollama path — no prior pending event, create the ref now.
           if (_streamingText.isNotEmpty) {
             _flushAssistant();
           }
-          _toolUi[call.id] = _ToolCallUiState(
-            id: call.id,
-            name: call.name,
-            phase: _ToolPhase.preparing,
-          )..args = call.arguments;
+          _toolCalls
+            ..announce(call.id, call.name)
+            ..setArgs(call.id, call.arguments);
           _blocks.add(ConversationEntry.toolCallRef(call.id));
         }
 
@@ -1702,7 +1665,7 @@ class App {
         }
 
       case AgentToolResult(:final result):
-        _toolUi[result.callId]?.phase = _ToolPhase.done;
+        _toolCalls.setPhase(result.callId, ToolPhase.done);
         _sessionManager.logEvent('tool_result', {
           'call_id': result.callId,
           'content': result.content,
@@ -1780,17 +1743,11 @@ class App {
     if (_streamingText.isNotEmpty) {
       _flushAssistant(overrideText: '$_streamingText\n[cancelled]');
     }
-    for (final state in _toolUi.values) {
-      if (state.phase == _ToolPhase.preparing ||
-          state.phase == _ToolPhase.awaitingApproval ||
-          state.phase == _ToolPhase.running) {
-        // The tool never completed cleanly — but it wasn't an intrinsic tool
-        // error either. Use the dedicated cancelled phase so the transcript
-        // doesn't misleadingly read as a failure. awaitingApproval covers the
-        // case where the user cancelled while the approval modal was open.
-        state.phase = _ToolPhase.cancelled;
-      }
-    }
+    // The tool never completed cleanly — but it wasn't an intrinsic tool error
+    // either, so the dedicated cancelled phase keeps the transcript from
+    // reading as a failure. awaitingApproval covers the case where the user
+    // cancelled while the approval modal was open.
+    _toolCalls.cancelInFlight();
     agent.ensureToolResultsComplete();
     _render();
   }
@@ -1819,7 +1776,7 @@ class App {
   }
 
   void _approveTool(ToolCall call) {
-    _toolUi[call.id]?.phase = _ToolPhase.running;
+    _toolCalls.setPhase(call.id, ToolPhase.running);
     _stopSpinner();
     _mode = AppMode.toolRunning;
     _render();
@@ -1827,7 +1784,7 @@ class App {
   }
 
   void _denyTool(ToolCall call) {
-    _toolUi[call.id]?.phase = _ToolPhase.denied;
+    _toolCalls.setPhase(call.id, ToolPhase.denied);
     _mode = AppMode.streaming;
     _startSpinner();
     agent.completeToolCall(ToolResult.denied(call.id));
@@ -1835,7 +1792,7 @@ class App {
   }
 
   void _showToolConfirmModal(ToolCall call) {
-    _toolUi[call.id]?.phase = _ToolPhase.awaitingApproval;
+    _toolCalls.setPhase(call.id, ToolPhase.awaitingApproval);
     _stopSpinner();
     _mode = AppMode.confirming;
     final bodyLines = call.arguments.entries

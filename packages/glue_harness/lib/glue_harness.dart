@@ -8,6 +8,14 @@
 /// gating, observability, the model catalog, and the tool implementations
 /// that wrap strategy primitives. See
 /// `docs/plans/2026-04-29-harness-layers.md`.
+///
+/// **Encapsulation policy.** This barrel *is* the package's public API:
+/// anything a surface legitimately needs (including the `ServiceLocator`
+/// composition root and the bundled catalog) is exported here, and `src/` is
+/// internal to the package. It is deliberately not a curated `show` list —
+/// one module group per line keeps it reviewable, and a symbol that no surface
+/// uses is removed at the point someone notices, not pre-emptively. The CLI's
+/// `lib/glue.dart` is the curated surface barrel; the two have different jobs.
 library;
 
 export 'package:glue_harness/src/agent/agent_core.dart';

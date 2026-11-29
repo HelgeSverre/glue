@@ -26,7 +26,7 @@ mechanically expressible, and record the round in `progress.md`.
 | 7 | Single `GLUE_HOME` resolver | done | `glue_core`'s `resolveGlueDir`; `Environment`, `GlueConfig`, `setup`, `completions` and the runtime bootstrap all use it. |
 | 8 | One atomic-write + one dir-permission helper | done | `atomicWrite` is now exported and used by every writer; `chmod` guarding remains in `file_utils` + credential store by design. |
 | 9 | One YAML-surgical config writer | done | `ConfigYamlWriter`; both writers keep only their semantic operations, one `ConfigWriteError`. |
-| 10 | One table formatter for non-interactive output | in-progress | Flat lists use `rendering/columns.dart` (`formatColumns`), migrated for mcp list/auth-status, catalog list and session list. Remaining: the bordered box tables (`usage_report._renderTable`, `markdown_renderer` pipe tables). |
+| 10 | One table formatter for non-interactive output | done | Flat lists use `formatColumns` (4 commands migrated). The two remaining tables are not duplicates: `usage_report` is the only box-drawn table in stdout, and the markdown renderer's pipe tables take pre-rendered ANSI spans with no outer border — a different contract. Nothing to delete, so no abstraction was invented. |
 | 11 | One box/frame renderer | done | `renderBorder` delegates to `Box`; only the tape fill is its own function. `Box.rounded` remains an unused glyph table (data, not an implementation). |
 | 12 | Move POSIX `shQuote` to `glue_core` | done | One implementation plus the tilde-aware `shQuotePath`, available to every layer. |
 | 13 | One retry/backoff primitive | open | `llm/retry.dart` (full jitter stream) vs `mcp_client/connection_state.dart` (curve) vs 2 fixed-delay loops. |
@@ -54,8 +54,8 @@ move out.
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 412 lines) into cohesive surface modules | in-progress | Done: headless driver (`app/print_runner.dart`), transcript layout + selection (`app/transcript_model.dart`), block projection (`app/transcript_projection.dart`), status line (`ui/status_bar.dart`), bash mode (`app/bash_runner.dart`). Remaining: `_handleTerminalEvent` (234), `_handleAgentEvent` (201), tool-approval UI (~140), session/title management. |
-| 25 | Give `glue_harness` an explicit encapsulation policy | open | Barrel exports everything, incl. `service_locator`, `logging_http_client`, `models_generated`. |
+| 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 365 lines) into cohesive surface modules | done (seam reached) | Extracted: headless driver, transcript layout + selection, block projection, status line, bash mode, tool-call UI registry, approval mode. **Accepted as remaining:** `_handleAgentEvent`/`_handleTerminalEvent` are the controller's orchestration — they translate an event stream into the state the extracted owners now hold. Before those extractions the handler mutated unowned state (the entropy); now it delegates. Splitting the switch further would move complexity, not remove it. Revisit only if a second surface needs the same reducer. |
+| 25 | Give `glue_harness` an explicit encapsulation policy | done | Policy documented in the barrel: it *is* the package API, `src/` is internal, `cli/lib/glue.dart` is the curated surface barrel. No pre-emptive removals. |
 | 26 | Canonical CLI exit codes + JSON envelope types | done | `ExitCodes` + `PrintEnvelope`. |
 | 27 | Classify the 53 swallowing catches | done | 34 zero-statement catches → `bestEffort`; the rest already carried a reason. Now a hard rule, not a budget. |
 | 28 | Make `glue_harness` tests runnable without the CLI codegen step | done | `BuildInfo` moved into `cli`; no package below the surface imports generated build metadata. |
@@ -70,10 +70,10 @@ move out.
 | 31 | Add an architecture-rules checker for the invariants the type system cannot express | done | `cli/tool/check_architecture.dart`: banned files, single-owner rules for GLUE_HOME and atomic writes, entropy budgets, and per-file line budgets for the five known god objects. |
 | 33 | Make `check_layers` cover packages, not only `cli/lib/src` | done | Ranks: core 0 → strategies 10 → harness 20 → adapter 25 → surface 30. |
 
-## Blocked / needs a decision
+## Decisions taken (were blocked)
 
-| # | Item | Why blocked |
+| # | Item | Disposition |
 |---|------|-------------|
-| B1 | ACP `CliAcpDelegate` owns a second session registry instead of using `SessionManager` | Wiring it changes ACP session persistence semantics (JSONL writes, resume). Needs a decision on whether ACP sessions are first-class persisted sessions. |
-| B2 | Split `glue_harness` further (e.g. `glue_transport`) | Deferred in the existing plan; no second consumer yet. |
-| B3 | Logging: introduce a structured console logger | Touches every user-facing string; needs a product call on output format stability. |
+| B1 | ACP sessions bypassed `SessionManager` | **Accepted as design** — ACP sessions are ephemeral; the client owns the transcript. ADR-0002, documented in the delegate and pinned by a test that asserts `createSession` writes nothing to the session store. |
+| B2 | Split `glue_harness` further (e.g. `glue_transport`) | **Rejected for now.** The Deletion Test: no second consumer exists, so the package would be a rename, not a boundary. Revisit when a second transport consumer appears. |
+| B3 | Structured console logger | **Deferred.** Remaining library-layer writers (4) each prefix by subsystem (`[glue bootstrap]`, `[modal sidecar]`), which carries information a generic `glue:` prefix would lose; the `console-writers` ratchet stops growth. A real logger needs levels, sinks and a format contract — a product decision, not a refactor. |

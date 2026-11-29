@@ -16,6 +16,88 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 26 — Close the last open pool items
+
+Two entries were still marked open; both turned out to be *no-ops by the
+Deletion Test*, which is itself the answer.
+
+**#10 (output formatting) — done.** After `formatColumns` (round 15), two
+tables remain: `usage_report`'s box-drawn table (the only one written to
+stdout — nothing to unify it with) and the markdown renderer's pipe tables
+(which take pre-rendered ANSI spans and have no outer border, so they are a
+different output contract, not a second implementation). Extracting a shared
+"box table" would have served one caller. No abstraction was invented.
+
+**#25 (harness barrel policy) — done by documentation.** The barrel is the
+package API and `src/` is internal; `cli/lib/glue.dart` is the curated surface
+barrel with a different job. Pre-emptive removal of exports nobody currently
+uses would break embedders and buy nothing; the policy now says so at the top
+of the file.
+
+**#24 (app.dart) — the seam is reached.** Every piece of *state* the agent
+event handler mutated now has an owner: transcript (`TranscriptModel`), tool
+lifecycle (`ToolCallUiRegistry`), approval mode (`ApprovalState`), bash
+(`BashRunner`), headless run (`PrintRunner`). What remains in
+`_handleAgentEvent`/`_handleTerminalEvent` is orchestration — translating an
+event stream into calls on those owners. Before those extractions the entropy
+was unowned mutable state; now the handler is the place that names the owners.
+Further splitting would move complexity, not remove it, so the entry is closed
+with that rationale rather than left half-open.
+
+---
+
+## Round 25 — Close the blocked items with decisions, not deferrals
+
+Three items sat in the task pool as "needs a product decision". Two of them
+were not actually undecidable; leaving them open was the real cost.
+
+**B1 — ACP session ownership → ADR-0002 (accepted).** ACP sessions are
+ephemeral: the protocol defines `session/new`/`close`, and the editor client
+owns the transcript. Persisting would create a session directory per editor
+restart, contend for the advisory lock `--resume` uses, and mix machine
+sessions into `glue session list` with no way to tell them apart. The delegate
+keeps its own registry *by design*; the invariant is now documented in
+`cli_acp_delegate.dart` and pinned by a test asserting `createSession` writes
+nothing to the session store (it runs a real `ServiceLocator` against a temp
+`GLUE_HOME`).
+
+**B2 — extra harness split → rejected.** The Deletion Test: no second
+transport consumer exists, so a `glue_transport` package would be a rename
+with a new boundary to maintain. Revisit when a second consumer appears.
+
+**B3 — structured logger → deferred with a reason.** The four remaining
+library-layer writers each prefix by subsystem (`[glue bootstrap]`,
+`[modal sidecar]`), which a generic `glue:` prefix would lose. A logger needs
+levels, sinks and an output-format contract — a product decision. The
+`console-writers` ratchet holds the line meanwhile.
+
+---
+
+## Round 24 — Tool-call UI state becomes a registry
+
+**Scope.** The last pure bookkeeping left in `App`: `_toolUi`, `_ToolPhase`
+and `_ToolCallUiState`.
+
+**Evidence.** A map from `ToolCallId` to a mutable phase/args record, written
+from nine places across `_handleAgentEvent`, the approval modal, cancel and
+the render loop. Every read was `_toolUi[id]?.phase = …` — the controller was
+editing another object's fields, and the phase machine was untestable because
+it needed an `App`.
+
+**Changed.** `app/tool_call_ui.dart` owns `ToolPhase`, `ToolCallUiState` and
+`ToolCallUiRegistry`, with intent-level operations: `announce` (idempotent, so
+a repeated pending event cannot reset progress), `setPhase`, `setArgs`,
+`renderStateFor`, `cancelInFlight` (returns the ids it settled) and `clear`.
+`App` no longer reaches into the record; the cancel loop became one call.
+
+`app.dart`: 2 408 → 2 365 lines; budget lowered.
+
+**Verification.** 8 new tests: phase→render projection for all seven phases,
+`isInFlight` boundaries, announce idempotence, no-ops for unknown ids, and
+`cancelInFlight` settling only unfinished calls. Full CLI suite green.
+
+---
+
 ## Round 23 — `/runtime` resolves through the adapters, not beside them
 
 **Scope.** Task #17: the `/runtime` slash command re-derived every cloud
