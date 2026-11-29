@@ -37,9 +37,9 @@ mechanically expressible, and record the round in `progress.md`.
 | 18 | One conversation-transcript model | done | `SessionReplayEntry`/`SessionReplayKind` deleted; `SessionReplay` carries `NormalizedSessionEvent`. `ShareEntry`/`ConversationEntry` remain because they are render-target types, not event models. |
 | 19 | One headless agent driver | in-progress | The loop is out of `App` and behind `PrintRunRequest`, but still separate from `AgentRunner.runToCompletion`. Merging them needs `AgentRunner` to expose tool-execution + logging hooks; blocked on deciding whether `--print`'s per-tool session logging belongs in the runner. |
 | 20 | One char-offset ↔ display-column implementation | done | `plainColumnToOffset`/`plainOffsetToColumn` in `ansi_utils`, on the shared `_walkCells` tokenizer. |
-| 21 | One tool-schema encoder | open | `openai_responses_client.dart:77` inlines a fourth copy. |
-| 22 | One JSONL span sink | open | `FileSink` vs `HttpTraceSink` differ only by prefix + filter. |
-| 23 | One JSON-Lines reader with malformed-line tolerance | open | `SessionStore.loadConversation` vs `parseSpansJsonl`. |
+| 21 | One tool-schema encoder | done | `openAiParameters` + `OpenAiResponsesToolEncoder`. |
+| 22 | One JSONL span sink | done | `JsonlFileSink(logsDir, prefix, {include})`. |
+| 23 | One JSON-Lines reader with malformed-line tolerance | done | `parseJsonlObjects` in `core/jsonl.dart`. |
 
 ## P3 — Structural (god objects, boundaries)
 
@@ -56,7 +56,7 @@ move out.
 |---|------|--------|-------|
 | 24 | Decompose `cli/lib/src/app.dart` (3 120 → 2 412 lines) into cohesive surface modules | in-progress | Done: headless driver (`app/print_runner.dart`), transcript layout + selection (`app/transcript_model.dart`), block projection (`app/transcript_projection.dart`), status line (`ui/status_bar.dart`), bash mode (`app/bash_runner.dart`). Remaining: `_handleTerminalEvent` (234), `_handleAgentEvent` (201), tool-approval UI (~140), session/title management. |
 | 25 | Give `glue_harness` an explicit encapsulation policy | open | Barrel exports everything, incl. `service_locator`, `logging_http_client`, `models_generated`. |
-| 26 | Canonical CLI exit codes + JSON envelope types | open | Magic numbers (64/70/78/130/1) and an inline map built twice. |
+| 26 | Canonical CLI exit codes + JSON envelope types | done | `ExitCodes` + `PrintEnvelope`. |
 | 27 | Classify the 53 swallowing catches | open | Each needs a comment stating why the failure is ignorable, or must be handled. |
 | 28 | Make `glue_harness` tests runnable without the CLI codegen step | done | `BuildInfo` moved into `cli`; no package below the surface imports generated build metadata. |
 | 29 | Pin the Dart SDK used by CI | done | All four workflows pin `3.14.1`; tree formatted with it; gate is green and reproducible. |

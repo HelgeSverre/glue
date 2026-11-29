@@ -6,8 +6,7 @@ import 'package:glue_harness/src/config/glue_config.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
 import 'package:glue_harness/src/observability/debug_controller.dart';
-import 'package:glue_harness/src/observability/file_sink.dart';
-import 'package:glue_harness/src/observability/http_trace_sink.dart';
+import 'package:glue_harness/src/observability/jsonl_file_sink.dart';
 import 'package:glue_harness/src/observability/logging_http_client.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/otlp_http_trace_sink.dart';
@@ -65,13 +64,19 @@ class ServiceLocator {
         '${DateTime.now().millisecondsSinceEpoch}-'
         '${DateTime.now().microsecond.toRadixString(36)}';
 
-    obs.addSink(FileSink(logsDir: resolvedEnv.logsDir));
+    obs.addSink(JsonlFileSink(logsDir: resolvedEnv.logsDir, prefix: 'spans'));
     if (config.observability.otel.isConfigured) {
       obs.addSink(OtlpHttpTraceSink(config: config.observability.otel));
       obs.startAutoFlush(const Duration(seconds: 5));
     }
     if (debugController.enabled) {
-      obs.addSink(HttpTraceSink(logsDir: resolvedEnv.logsDir));
+      obs.addSink(
+        JsonlFileSink(
+          logsDir: resolvedEnv.logsDir,
+          prefix: 'http',
+          include: (span) => span.kind.startsWith('http'),
+        ),
+      );
     }
 
     // When debug is on, wrap every outbound HTTP call in a LoggingHttpClient

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/src/core/jsonl.dart';
 import 'package:glue_harness/src/storage/file_utils.dart';
 import 'package:path/path.dart' as p;
 
@@ -549,22 +550,15 @@ class SessionStore {
     final file = File(p.join(sessionDir, 'conversation.jsonl'));
     if (!file.existsSync()) return [];
 
-    final events = <Map<String, dynamic>>[];
-    var skipped = 0;
-    for (final line in file.readAsLinesSync()) {
-      if (line.trim().isEmpty) continue;
-      try {
-        events.add(jsonDecode(line) as Map<String, dynamic>);
-      } catch (_) {
-        // A torn tail line (partial write interrupted by a crash) or an
-        // otherwise corrupt record. Count it rather than dropping it
-        // silently, so the loss is at least observable (M12).
-        skipped++;
-      }
+    // A torn tail line (partial write interrupted by a crash) or an otherwise
+    // corrupt record is counted rather than dropped silently, so the loss is
+    // at least observable (M12).
+    final parsed = parseJsonlObjects(file.readAsStringSync());
+    if (parsed.skipped > 0) {
+      stderr.writeln(
+        'glue: skipped ${parsed.skipped} corrupt line(s) in ${file.path}',
+      );
     }
-    if (skipped > 0) {
-      stderr.writeln('glue: skipped $skipped corrupt line(s) in ${file.path}');
-    }
-    return events;
+    return parsed.records;
   }
 }

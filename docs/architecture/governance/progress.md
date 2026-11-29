@@ -16,6 +16,70 @@ deleted, verification, and the anti-regression check added.
 
 ---
 
+## Round 21 — Named exit codes, one `--json` envelope
+
+**Scope.** Task #26: process exit codes and the `--print --json` output
+contract.
+
+**Evidence.** The CLI used `64` in `session`, `acp` and `trace`, `2` in
+`completions` for the same "bad request" meaning, `70`/`78` inline in
+`bin/glue.dart`, `130` in the SIGINT path, and bare `1` everywhere else. The
+JSON envelope was a map literal built twice (success and failure) in
+`PrintRunner`, with the failure copy duplicated inside a local closure.
+
+**Changed.** `commands/exit_codes.dart` names the sysexits values (`ok`,
+`failure`, `usage`, `software`, `config`, `interrupted`) and every non-obvious
+site uses them; `completions`' bespoke `2` became `usage` (nothing asserted
+it). `PrintEnvelope` is the single `--json` shape, with `toJson()`/`encode()`,
+used by both the success and failure paths.
+
+**Verification.** 6 new tests (the constants, and the envelope's success /
+failure / cancelled shapes plus pretty-JSON round-trip). `bin/glue.dart`'s
+existing `78` assertions still pass, confirming the values did not move.
+
+---
+
+## Round 20 — One tool-schema encoder set
+
+**Scope.** Task #21: the Responses API client assembled tool schemas by hand.
+
+**Evidence.** `OpenAiToolEncoder` and the inline map in
+`openai_responses_client.dart` built the same
+`{type: object, properties, required}` object; the Responses variant differs
+only in being flat (`{type, name, …}` instead of `{type, function: {…}}`).
+
+**Changed.** `openAiParameters(tool)` is the shared schema builder;
+`OpenAiResponsesToolEncoder` produces the flat shape and the client uses it
+instead of its own map. A new rule for tool parameters now lands in one place.
+
+**Verification.** 3 new encoder tests, including one asserting the chat and
+Responses encoders emit an identical `parameters` object; the Responses client
+suite passes unchanged.
+
+---
+
+## Round 19 — One JSONL writer, one JSONL reader
+
+**Scope.** Tasks #22 and #23.
+
+**Evidence.** `FileSink` and `HttpTraceSink` were the same class modulo filename
+prefix and a `kind.startsWith('http')` filter — and their names collided
+confusingly with `OtlpHttpTraceSink`, which is a different thing entirely. Two
+readers parsed the same JSONL format: `SessionStore.loadConversation` (counts
+corrupt lines, warns) and `parseSpansJsonl` (skips silently).
+
+**Changed.** `observability/jsonl_file_sink.dart` — one `JsonlFileSink(logsDir,
+prefix, {include})`, used for `spans-*` and `http-*`; both old files deleted.
+`core/jsonl.dart` — `parseJsonlObjects` returns `(records, skipped)`, so the
+transcript reader can warn and the span reader can stay quiet on the same
+parser. `SessionStore.loadConversation` now reads the file once and reuses the
+shared policy instead of hand-rolling the loop.
+
+**Verification.** 7 new parser tests (torn tail, non-object JSON, CRLF, blank
+lines, nesting) plus the migrated sink tests in both packages.
+
+---
+
 ## Round 18 — `ApprovalState` owns the approval mode
 
 **Scope.** The last pass-through "service" in the surface.

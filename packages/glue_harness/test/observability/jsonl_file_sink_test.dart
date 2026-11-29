@@ -4,7 +4,7 @@ import 'package:glue_harness/glue_harness.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('FileSink', () {
+  group('JsonlFileSink', () {
     late Directory tempDir;
 
     setUp(() {
@@ -16,7 +16,7 @@ void main() {
     });
 
     test('onSpan after close does not throw', () async {
-      final sink = FileSink(logsDir: tempDir.path);
+      final sink = JsonlFileSink(logsDir: tempDir.path, prefix: 'spans');
       await sink.close();
 
       final span = ObservabilitySpan(name: 'late.span', kind: 'internal')
@@ -26,7 +26,7 @@ void main() {
     });
 
     test('flush after close does not throw', () async {
-      final sink = FileSink(logsDir: tempDir.path);
+      final sink = JsonlFileSink(logsDir: tempDir.path, prefix: 'spans');
       await sink.close();
 
       expect(sink.flush, returnsNormally);
@@ -36,7 +36,7 @@ void main() {
       'reproduces shutdown ordering crash: endSpan after Observability.close',
       () async {
         final obs = Observability(debugController: DebugController());
-        obs.addSink(FileSink(logsDir: tempDir.path));
+        obs.addSink(JsonlFileSink(logsDir: tempDir.path, prefix: 'spans'));
 
         await obs.close();
 

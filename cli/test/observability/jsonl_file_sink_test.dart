@@ -18,7 +18,7 @@ void main() {
   });
 
   test('writes JSONL to file on onSpan', () async {
-    final sink = FileSink(logsDir: tempDir.path);
+    final sink = JsonlFileSink(logsDir: tempDir.path, prefix: 'spans');
     final span = ObservabilitySpan(name: 'test-span', kind: 'internal');
     span.end();
     sink.onSpan(span);
@@ -42,7 +42,7 @@ void main() {
   });
 
   test('file is created with date-based name', () async {
-    final sink = FileSink(logsDir: tempDir.path);
+    final sink = JsonlFileSink(logsDir: tempDir.path, prefix: 'spans');
     final span = ObservabilitySpan(name: 'test', kind: 'internal');
     span.end();
     sink.onSpan(span);
@@ -58,7 +58,7 @@ void main() {
   });
 
   test('multiple spans written as separate lines', () async {
-    final sink = FileSink(logsDir: tempDir.path);
+    final sink = JsonlFileSink(logsDir: tempDir.path, prefix: 'spans');
 
     final span1 = ObservabilitySpan(name: 'span-1', kind: 'internal');
     span1.end();
@@ -87,7 +87,7 @@ void main() {
 
   test('creates directory if it does not exist', () async {
     final nestedDir = '${tempDir.path}/nested/logs';
-    final sink = FileSink(logsDir: nestedDir);
+    final sink = JsonlFileSink(logsDir: nestedDir, prefix: 'spans');
     final span = ObservabilitySpan(name: 'test', kind: 'internal');
     span.end();
     sink.onSpan(span);
@@ -99,7 +99,7 @@ void main() {
   });
 
   test('close flushes and closes the sink', () async {
-    final sink = FileSink(logsDir: tempDir.path);
+    final sink = JsonlFileSink(logsDir: tempDir.path, prefix: 'spans');
     final span = ObservabilitySpan(name: 'test', kind: 'internal');
     span.end();
     sink.onSpan(span);

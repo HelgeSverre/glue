@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:glue_harness/src/core/jsonl.dart';
+
 /// Converts a stream of serialized span maps — the JSONL shape produced by
-/// `ObservabilitySpan.toMap` (and written by `FileSink`) — into a JSON string
+/// `ObservabilitySpan.toMap` (and written by `JsonlFileSink`) — into a JSON string
 /// in [Chrome Trace Event Format](https://docs.google.com/document/d/1CvAClvFfyA5R-PhYUmn5OOQtYMH4h6I0nSsKchNAySU/preview),
 /// which [Firefox Profiler](https://profiler.firefox.com) imports natively
 /// via `src/profile-logic/import/chrome.ts`.
@@ -136,19 +138,11 @@ Iterable<Map<String, dynamic>> _spanToEvents(
   }
 }
 
-/// Reads a list of newline-delimited JSON span records from [jsonl] — the
-/// shape produced by `FileSink` and stored in `$GLUE_HOME/logs/spans-*.jsonl`.
-/// Malformed or empty lines are silently skipped, matching how
-/// `SessionStore.loadConversation` reads its sibling JSONL file.
-List<Map<String, dynamic>> parseSpansJsonl(String jsonl) {
-  final spans = <Map<String, dynamic>>[];
-  for (final line in const LineSplitter().convert(jsonl)) {
-    if (line.trim().isEmpty) continue;
-    try {
-      spans.add(jsonDecode(line) as Map<String, dynamic>);
-    } catch (_) {
-      // Tolerate corrupt lines — same policy as the conversation reader.
-    }
-  }
-  return spans;
-}
+/// Reads newline-delimited JSON span records — the shape produced by
+/// [JsonlFileSink] in `$GLUE_HOME/logs/spans-*.jsonl`.
+///
+/// Malformed lines are skipped silently: spans are diagnostic, so a torn tail
+/// from a crash is not worth a warning. Shares its parser with the session
+/// transcript reader.
+List<Map<String, dynamic>> parseSpansJsonl(String jsonl) =>
+    parseJsonlObjects(jsonl).records;

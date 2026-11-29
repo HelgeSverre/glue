@@ -179,7 +179,7 @@ export 'package:glue_harness/glue_harness.dart'
         DebugController,
         EditFileTool,
         Environment,
-        FileSink,
+        JsonlFileSink,
         ForwardingTool,
         GlueConfig,
         JobError,
