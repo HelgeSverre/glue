@@ -792,6 +792,14 @@ Small, evidence-driven fixes after PR #62 landed:
   202 and still fails on every other status. `SearchApiException` is exported
   from the strategies barrel, because a public provider throwing a type
   callers cannot name is an API gap.
+- **CLI surface smoke-tested end to end** with an isolated `GLUE_HOME`:
+  `--version`, `--help`, `--where`, `config path`, `catalog show`,
+  `session list`, `mcp list`, `setup`, `doctor` all render, and the exit codes
+  are right — 0 on success, 1 for "session not found"/"server not in config",
+  64 for an unknown subcommand. That exercises the formatter merges
+  (`formatColumns`), the exit-code constants and the `/runtime` change through
+  the real binary rather than unit tests. It also caught a stale example in
+  `CLAUDE.md` (`config show` does not exist; the subcommand is `path`).
 
 ## State after this pass
 

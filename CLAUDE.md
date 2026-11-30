@@ -15,7 +15,7 @@ Monorepo with three components:
 When adding user-facing commands, prefer these surfaces consistently:
 
 - **Top-level CLI subcommands** (`glue <noun> <verb>`) for non-interactive, scriptable, setup, diagnostic, and filesystem-oriented workflows.
-  - Existing: `glue completions install`, `glue config init|show`, `glue doctor`
+  - Existing: `glue completions install`, `glue config init|path|validate`, `glue catalog show`, `glue doctor`
 - **Slash commands** (`/command`) for interactive TUI actions inside a running Glue session.
   - Examples: `/model`, `/resume`, `/provider`, `/config`
 - **Global flags** on the root `glue` command for cross-cutting concerns: `--version`, `--where` (paths report), `--print`/`-p`, `--json`, `--model`, `--resume`/`-r`, `--continue`, `--debug`.
