@@ -216,8 +216,8 @@ const _fileLineBudgets = <String, int>{
   // Session lifecycle + titles + stats (replay was extracted to
   // session_replay.dart).
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,
-  // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
-  'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
+  // OAuth discovery: RFC 9728/8414 metadata + WWW-Authenticate parsing.
+  'packages/glue_strategies/lib/src/mcp_client/oauth_discovery.dart': 452,
   // Installation/config checks for every subsystem.
   'cli/lib/src/doctor/doctor.dart': 711,
 };

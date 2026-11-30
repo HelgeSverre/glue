@@ -1,4 +1,4 @@
-import 'package:glue_strategies/src/mcp_client/oauth.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_discovery.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
