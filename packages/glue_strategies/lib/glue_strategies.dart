@@ -80,5 +80,9 @@ export 'package:glue_strategies/src/web/search/providers/duckduckgo_provider.dar
 export 'package:glue_strategies/src/web/search/providers/firecrawl_provider.dart';
 export 'package:glue_strategies/src/web/search/providers/tavily_provider.dart';
 export 'package:glue_strategies/src/web/search/search_router.dart';
+// Thrown by every HTTP-backed provider, so callers need the type to
+// distinguish an API failure from a parse/lookup failure.
+export 'package:glue_strategies/src/web/search/providers/http_search_provider.dart'
+    show SearchApiException;
 export 'package:glue_strategies/src/web/ssrf_guard.dart';
 export 'package:glue_strategies/src/web/web_config.dart';

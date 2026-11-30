@@ -189,8 +189,7 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
         return 0;
       }
 
-      await _runApp(topLevelResults);
-      return 0;
+      return _runApp(topLevelResults);
     }
 
     return super.runCommand(topLevelResults);
@@ -200,7 +199,8 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
     stdout.write(buildWhereReport(Environment.detect()));
   }
 
-  Future<void> _runApp(ArgResults topLevelResults) async {
+  /// Runs one invocation and returns its process exit code.
+  Future<int> _runApp(ArgResults topLevelResults) async {
     final model = topLevelResults.option('model');
     final reasoning = topLevelResults.option('reasoning');
     final jsonMode = topLevelResults.flag('json');
@@ -235,11 +235,13 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
     // guard below. (Installing the global SIGINT handler here would just be a
     // benign no-op that confuses the cancellation chain.)
     if (printMode) {
-      await app.run();
-      return;
+      // Headless: the code comes from the run itself (agent/tool failure,
+      // cancellation, config refusal) — see App.run.
+      return app.run();
     }
 
     await _runInteractive(app);
+    return 0;
   }
 
   /// Runs the interactive TUI wrapped in a terminal-restore safety net (H6).

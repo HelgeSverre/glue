@@ -25,6 +25,7 @@ import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
 import 'package:glue/src/app/print_runner.dart';
+import 'package:glue/src/app/print_session_prep.dart';
 import 'package:glue/src/app/bash_runner.dart';
 import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/app/transcript_model.dart';
@@ -494,10 +495,15 @@ class App {
   }
 
   /// Run the application event loop.
-  Future<void> run() async {
+  ///
+  /// Returns the process exit code. Interactive sessions always return 0 (a
+  /// signal-driven exit happens through `exit()`); a headless run returns
+  /// whatever [PrintRunner] decided, so a failed `--print` is observable to
+  /// the caller's shell. The code is also mirrored into `dart:io`'s global
+  /// `exitCode` for callers that read it in-process.
+  Future<int> run() async {
     if (_printMode) {
-      await _runPrintMode();
-      return;
+      return _runPrintMode();
     }
 
     terminal.enableRawMode();
@@ -604,6 +610,7 @@ class App {
       }
       terminal.dispose();
     }
+    return 0;
   }
 
   /// Cleanly shut down the application.
@@ -1847,7 +1854,7 @@ class App {
 
   /// Headless run: hand the request to [PrintRunner] and set the process
   /// exit code. All of the loop, envelope and teardown logic lives there.
-  Future<void> _runPrintMode() async {
+  Future<int> _runPrintMode() async {
     final runner = PrintRunner(
       PrintRunRequest(
         agent: agent,
@@ -1861,52 +1868,21 @@ class App {
         closeRuntime: _runtimeClose,
       ),
     );
-    exitCode = await runner.run();
+    final code = await runner.run();
+    exitCode = code;
+    return code;
   }
 
-  /// Resumes (`--resume <id>`) or continues (`--continue`) the session for a
-  /// headless run. Returns a user-facing refusal message, or null on success.
-  Future<String?> _preparePrintSession() async {
-    if (_resumeSessionId != null) {
-      if (_resumeSessionId.isEmpty) {
-        return 'Error: --print does not support bare --resume; '
-            'pass a session ID.';
-      }
-      final match = _sessionManager
-          .listSessions()
-          .where((s) => s.id.value == _resumeSessionId)
-          .toList();
-      if (match.isEmpty) return 'Session $_resumeSessionId not found.';
-      final resumed = _resumeWithSettings(match.first);
-      for (final warning in resumed.warnings) {
-        stderr.writeln('Warning: $warning');
-      }
-      if (resumed.sessionResult.status == SessionResumeStatus.locked) {
-        return resumed.sessionResult.message;
-      }
-      return null;
-    }
-
-    if (_startupContinue) {
-      final sessions = _sessionManager.listSessions();
-      if (sessions.isEmpty) {
-        stderr.writeln('No sessions to continue; starting fresh.');
-        return null;
-      }
-      final resumed = _resumeWithSettings(sessions.first);
-      for (final warning in resumed.warnings) {
-        stderr.writeln('Warning: $warning');
-      }
-      if (resumed.sessionResult.status == SessionResumeStatus.locked) {
-        return resumed.sessionResult.message;
-      }
-      stderr.writeln(
-        'Continuing session ${sessions.first.id} '
-        '(${sessions.first.modelRef}).',
-      );
-    }
-    return null;
-  }
+  /// Session selection for a headless run lives in
+  /// [preparePrintSession]; the surface only supplies its resume operation
+  /// and the stderr sink.
+  Future<String?> _preparePrintSession() => preparePrintSession(
+    session: _sessionManager,
+    resumeSessionId: _resumeSessionId,
+    continueSession: _startupContinue,
+    resume: _resumeWithSettings,
+    warn: stderr.writeln,
+  );
 
   void _generateTitle(String userMessage) {
     final llmClient = _createTitleLlmClient();

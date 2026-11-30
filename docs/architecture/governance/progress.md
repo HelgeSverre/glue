@@ -763,6 +763,63 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 
 ---
 
+## Post-merge follow-ups (2026-11-30)
+
+Small, evidence-driven fixes after PR #62 landed:
+
+- **`CLAUDE.md` corrected.** Three module paths pointed at directories that no
+  longer exist (`llm/`, `providers/`, `web/` and `credentials/` moved to
+  `glue_strategies` in the package extraction), the ACP line still described
+  the deleted `SessionEvent` mapping, and the guardrail section still called
+  the empty-catch rule a budget. It is the first file an agent reads.
+- **Both checkers now have tests.** `cli/test/tool/check_architecture_test.dart`
+  (7 cases) and `cli/test/tool/check_layers_test.dart` (6 cases) drive them as
+  subprocesses against throwaway trees. A gate that silently passes everything
+  is worse than no gate, and these are load-bearing now.
+- **Those tests found a hole in the checker.** The single-owner rule for the
+  Glue home directory only matched `$home/.glue` and `p.join(home, '.glue')`;
+  `${env['HOME']}/.glue` slipped through. The rule now keys on the *receiver*
+  (a line joining `HOME`/`home` to `.glue`), so project-local `cwd/.glue`
+  stays legal while every home join is caught. Verified no false positives on
+  the real tree.
+- **The re-enabled e2e is not re-enabled.** The nightly workflow is switched
+  off (`if: false`, schedule commented out), so `just cli::e2e` is the only
+  path. Its one always-failing assertion (a stale path) is fixed; re-enabling
+  is a CI-budget decision, not a code one.
+- **Integration test honesty.** The DuckDuckGo case failed permanently with
+  HTTP 202 (anti-bot challenge) for anyone outside a residential IP, which is
+  how a real regression would go unnoticed. It now skips with that reason on a
+  202 and still fails on every other status. `SearchApiException` is exported
+  from the strategies barrel, because a public provider throwing a type
+  callers cannot name is an API gap.
+- **A real exit-code bug, found by the smoke test.** `glue -p` exited **0**
+  on every failure. `App.run()` returned `void` and set `dart:io`'s global
+  `exitCode`; `bin/glue.dart`'s `runCommand` then did `await _runApp(...);
+  return 0`, so `exit(0)` discarded it. The M17/M18 unit tests only asserted
+  the global, which nothing consumed — green tests, broken contract, since
+  `ad70420` (2026-02). `App.run()` now returns the code, `_runApp` threads it,
+  and `runCommand` returns it. Verified against the real binary: a failed run
+  exits 1 (plain and `--json`), a missing prompt exits 64, and two
+  process-level tests in `test/bin/glue_startup_test.dart` pin it.
+- **The gates were inert on Windows.** CI caught it: `check_layers` reported
+  "no layer violations" on a tree that has violations the linter is meant to
+  see. Both tools derived relative paths with
+  `file.path.replaceFirst('${root.path}/', '')`, which never matches when
+  `File.path` uses `\\`. On Windows the layer checker therefore scanned no
+  units at all, and `check_architecture`'s per-file budgets never matched a
+  budget key (its content-based rules still fired, which is why only the
+  layer tests went red). Both now normalise through `package:path` to POSIX
+  separators, so the rules — which are written with `/` — behave identically
+  on every platform.
+- **CLI surface smoke-tested end to end** with an isolated `GLUE_HOME`:
+  `--version`, `--help`, `--where`, `config path`, `catalog show`,
+  `session list`, `mcp list`, `setup`, `doctor` all render, and the exit codes
+  are right — 0 on success, 1 for "session not found"/"server not in config",
+  64 for an unknown subcommand. That exercises the formatter merges
+  (`formatColumns`), the exit-code constants and the `/runtime` change through
+  the real binary rather than unit tests. It also caught a stale example in
+  `CLAUDE.md` (`config show` does not exist; the subcommand is `path`).
+
 ## State after this pass
 
 **Verified gate** (from the repo root, Dart 3.12.0):
