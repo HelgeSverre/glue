@@ -44,7 +44,7 @@ build/run/release workflows.
 
 ```sh
 # Quality gate (run before committing)
-just check                                 # format + gen-check + analyze + test + layers + site
+just check                                 # format + gen-check + analyze + test + layers + architecture + site
 just analyze                               # dart analyze --fatal-infos, whole workspace
 just format                                # dart format . + prettier on website/generated
 just test                                  # unit tests for every package
@@ -81,24 +81,24 @@ Glue is a terminal-native coding agent. The codebase is a Dart monorepo:
 - `packages/glue_strategies/` — strategy interfaces and built-in implementations (`CommandExecutor` + `HostExecutor` + `DockerExecutor`, `Workspace` + `LocalWorkspace`, `RuntimeFactory` + `RuntimeSession`, web search/browser providers).
 - `packages/glue_runtimes/` — cloud runtime adapters (`daytona/`, `sprites/`, `modal/`) registered with `RuntimeFactory` from the cli surface. Shared bootstrap + FS transport live under `src/common/`.
 - `packages/glue_harness/` — agent loop and supporting machinery: `AgentCore`/`AgentRunner`/`AgentManager`, `LlmClient` impls (`anthropic/`, `openai/`, `ollama/`) + `LlmFactory`, provider adapters (`AnthropicAdapter`, `OpenAiCompatibleAdapter`, `CopilotAdapter`), model catalog, tool implementations, `ServiceLocator`, MCP client, observability.
-- `packages/glue_server/` — ACP server + `event_mapping` from `SessionEvent` to ACP updates.
+- `packages/glue_server/` — ACP server (JSON-RPC framing, stdio/WS transport) + `agent_event_mapping` from `AgentEvent` to ACP updates.
 - `cli/` — the user-facing binary (`bin/glue.dart`) and surface-only code: `lib/src/app.dart` (App controller), `lib/src/terminal/` + `lib/src/rendering/` + `lib/src/ui/` (TUI), `lib/src/input/` (LineEditor, file-ref expansion), `lib/src/commands/` (subcommands + slash registry), `lib/src/doctor/`, `lib/src/conversation/`.
 
 Cross-cutting layers:
 
-**Agent loop** (`glue_harness/agent/`): `AgentCore` runs the LLM↔tool ReAct loop, streaming `AgentEvent`s (sealed class — use switch/case pattern matching). `AgentRunner` executes agents headlessly. `AgentManager` spawns subagents.
+**Agent loop** (`glue_harness/agent/`): `AgentCore` runs the LLM↔tool ReAct loop, streaming `AgentEvent`s (sealed class — use switch/case pattern matching). `AgentRunner` executes agents headlessly. `AgentManager` spawns subagents. Every surface builds its file/shell tools from `buildCoreTools` in `agent/tool_registry.dart` — do not hand-list them.
 
-**App controller** (`cli/lib/src/app.dart`): Event-driven architecture merging terminal input and agent events into a single stream. 60fps async rendering with scroll regions. Never blocks.
+**App controller** (`cli/lib/src/app.dart`): Event-driven architecture merging terminal input and agent events into a single stream. 60fps async rendering with scroll regions. Never blocks. It is orchestration only — the state it drives lives in dedicated modules under `cli/lib/src/app/`: `transcript_model.dart` (laid-out transcript, selection, scroll), `transcript_projection.dart` (blocks → rows), `tool_call_ui.dart` (tool-call lifecycle), `bash_runner.dart` (`! command` execution), `print_runner.dart` (headless `--print`/`--json`).
 
-**LLM clients** (`glue_harness/llm/`): `LlmClient` interface with implementations for Anthropic (SSE), OpenAI/Mistral (SSE), and Ollama (NDJSON). `LlmFactory` creates clients from config. `MessageMapper` bridges Glue's internal message shape to each provider wire format.
+**LLM clients** (`glue_strategies/lib/src/llm/`): `LlmClient` interface with implementations for Anthropic (SSE), OpenAI/Mistral (SSE), and Ollama (NDJSON). `LlmFactory` creates clients from config. `MessageMapper` bridges Glue's internal message shape to each provider wire format.
 
-**Provider adapters** (`glue_harness/providers/`): Higher-level provider abstraction layered on top of `llm/`. Handles auth (API key, OAuth device code for Copilot), model resolution, and compatibility quirks per provider.
+**Provider adapters** (`glue_strategies/lib/src/providers/`): Higher-level provider abstraction layered on top of `llm/`. Handles auth (API key, OAuth device code for Copilot), model resolution, and compatibility quirks per provider.
 
 **Model catalog** (`glue_harness/catalog/`): Parses `docs/reference/models.yaml` into an in-memory catalog. `models_generated.dart` is the bundled snapshot regenerated via `just gen` (checked by `just gen-check`).
 
 **Runtimes** (`glue_strategies/shell/` + `glue_strategies/fs/` + `glue_strategies/runtime/` + `glue_runtimes/`): `CommandExecutor` + `Workspace` + `RuntimeSession` contracts in `glue_strategies`; built-in `host`/`docker` adapters there; `daytona`/`sprites`/`modal` adapters in `glue_runtimes` registered at startup from `cli/bin/glue.dart` via `register*Runtime()`. `RuntimeFactory.create` resolves the active runtime per session.
 
-**Config & storage** (`glue_harness/config/`, `storage/`, `credentials/`, `session/`, `core/`): `GlueConfig` resolves CLI args → env vars → `~/.glue/config.yaml` → defaults. `CredentialStore` holds API keys/tokens. `SessionStore`/`SessionManager` persist conversation sessions. `core/environment.dart` centralizes GLUE_HOME path resolution.
+**Config & storage** (`glue_harness/config/`, `storage/`, `session/`, `core/`, and `glue_strategies/credentials/`): `GlueConfig` resolves CLI args → env vars → `~/.glue/config.yaml` → defaults. `CredentialStore` holds API keys/tokens. `SessionStore`/`SessionManager` persist conversation sessions. `core/environment.dart` centralizes GLUE_HOME path resolution.
 
 **Rendering** (`cli/lib/src/terminal/` + `rendering/` + `ui/`): Raw terminal I/O and ANSI rendering; layout with output/overlay/status/input zones; markdown renderer. `ui/` holds higher-level interactive components — modals, docked panels, autocomplete overlays, responsive tables, theme tokens/recipes.
 
@@ -108,7 +108,7 @@ Cross-cutting layers:
 
 **Orchestration** (`glue_harness/orchestrator/`): Permission gating for tool execution (approval modes, allow/deny lists).
 
-**Web** (`glue_harness/web/`): Split into `web/search/` (providers: Brave, DuckDuckGo, Firecrawl, Tavily) and `web/browser/` (local + remote providers: Anchor, Browserbase, Browserless, Docker, Hyperbrowser, Steel) plus `web/fetch/` (HTML→markdown, Jina reader, PDF/OCR, truncation).
+**Web** (`glue_strategies/lib/src/web/`): Split into `web/search/` (providers: Brave, DuckDuckGo, Firecrawl, Tavily) and `web/browser/` (local + remote providers: Anchor, Browserbase, Browserless, Docker, Hyperbrowser, Steel) plus `web/fetch/` (HTML→markdown, Jina reader, PDF/OCR, truncation).
 
 **Doctor** (`cli/lib/src/doctor/`): Installation and config health checks surfaced by `glue doctor`, including a per-runtime block (host / docker / daytona / sprites / modal).
 
@@ -122,8 +122,10 @@ errors, not suggestions:
 - `cli/tool/check_layers.dart` — a package may import only from lower-rank
   packages (`core 0 → strategies 10 → harness 20 → adapter 25 → surface 30`).
 - `cli/tool/check_architecture.dart` — deletes-stay-deleted (`session_event.dart`
-  and friends), single-owner rules (the Glue home directory, atomic writes),
-  and **ratchets**: empty-catch count, files reading `Platform.environment`,
+  and friends), single-owner rules (the Glue home directory, atomic writes), a
+  **hard rule** that a `catch (_)` body may not be empty (use
+  `bestEffort`/`bestEffortSync` from `glue_core` for cleanup, or put the reason
+  inside the braces), and **ratchets**: files reading `Platform.environment`,
   non-command console writers, and per-file line budgets for the known god
   objects.
 
