@@ -811,6 +811,14 @@ Small, evidence-driven fixes after PR #62 landed:
   layer tests went red). Both now normalise through `package:path` to POSIX
   separators, so the rules — which are written with `/` — behave identically
   on every platform.
+- **The headless resume path verified end to end.** `print_session_prep.dart`
+  (extracted so the god-object ratchet could be paid honestly) is exercised
+  through the real binary with an isolated `GLUE_HOME`: a failing run creates a
+  session (exit 1), `--resume <id>` finds it and runs (exit 1, no "not found"),
+  `--continue` announces `Continuing session <id> (model).`, and bare
+  `--resume` refuses. Refusals now carry their own code, so a bad invocation
+  exits **64** while a missing or locked session exits **1** — the distinction
+  scripts actually need.
 - **CLI surface smoke-tested end to end** with an isolated `GLUE_HOME`:
   `--version`, `--help`, `--where`, `config path`, `catalog show`,
   `session list`, `mcp list`, `setup`, `doctor` all render, and the exit codes
