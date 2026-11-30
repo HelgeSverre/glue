@@ -828,6 +828,29 @@ Small, evidence-driven fixes after PR #62 landed:
   the real binary rather than unit tests. It also caught a stale example in
   `CLAUDE.md` (`config show` does not exist; the subcommand is `path`).
 
+## Round 28 — Split the `glue mcp` command family
+
+`mcp_command.dart` (777 lines) held eleven command classes for one noun. The
+formatting was already extracted; what remained was one file per *concern*
+smeared together. It is now one file per responsibility:
+
+| File | Holds | Lines |
+|---|---|---|
+| `mcp_command.dart` | the `mcp` parent + registration | 42 |
+| `mcp_add_command.dart` | building an `McpServerSpec` from flags | 274 |
+| `mcp_server_commands.dart` | `remove` / `enable` / `disable` | 112 |
+| `mcp_inspect_commands.dart` | `list` / `tools` | 142 |
+| `mcp_auth_commands.dart` | `auth status/set/login/logout` | 236 |
+| `mcp_credentials.dart` | `McpCredentialKeys` + `clearMcpCredentials` | 31 |
+
+`McpCredentialKeys` and `clearMcpCredentials` moved to `mcp_credentials.dart`
+because both the mutation and auth files need them — the alternative was an
+import cycle between two command files. `McpCommand` re-exports the keys so the
+existing slash-command imports keep working.
+
+`mcp_command.dart` dropped out of the god-object budget entirely. 42 command
+tests pass unchanged.
+
 ## Round 27 — Session replay out of `SessionManager`
 
 `session_manager.dart` was the largest remaining god object (871 lines) and

@@ -218,8 +218,6 @@ const _fileLineBudgets = <String, int>{
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,
   // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
   'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
-  // One command file holding add/remove/tools/auth/list formatting.
-  'cli/lib/src/commands/mcp_command.dart': 777,
   // Installation/config checks for every subsystem.
   'cli/lib/src/doctor/doctor.dart': 711,
 };
