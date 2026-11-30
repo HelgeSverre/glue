@@ -828,6 +828,25 @@ Small, evidence-driven fixes after PR #62 landed:
   the real binary rather than unit tests. It also caught a stale example in
   `CLAUDE.md` (`config show` does not exist; the subcommand is `path`).
 
+## Round 27 — Session replay out of `SessionManager`
+
+`session_manager.dart` was the largest remaining god object (871 lines) and
+mixed four responsibilities: session lifecycle/locking, title generation,
+usage recording and transcript replay. Replay was the only one that is a pure
+function, so it moved:
+
+- `session/session_replay.dart` — `SessionReplay` (the surface log) and
+  `replayEventsIntoAgent(events, agent)`, which rebuilds the LLM conversation
+  from persisted JSONL and returns the replay.
+- `SessionManager` keeps lifecycle, locking, titles and usage; its two resume
+  paths call the extracted function.
+
+`session_manager.dart` 871 → **726**; budget lowered to match. 9 new tests pin
+the rules that were previously only reachable through `resumeSession`: turn
+ordering, tool-only turns (H1), dangling `tool_use` repair (H2), raw vs summary
+tool text, subagents staying out of the conversation, usage aggregation, and
+the empty transcript.
+
 ## State after this pass
 
 **Verified gate** (from the repo root, Dart 3.12.0):

@@ -7,37 +7,9 @@ import 'package:glue_harness/src/agent/agent_core.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/redaction.dart';
-import 'package:glue_harness/src/session/session_event_normalizer.dart';
+import 'package:glue_harness/src/session/session_replay.dart';
 import 'package:glue_harness/src/storage/session_store.dart';
 import 'package:path/path.dart' as p;
-
-class SessionReplay {
-  final List<NormalizedSessionEvent> entries;
-  final int userCount;
-  final int assistantCount;
-  final String? firstUserMessage;
-  final String? latestUserMessage;
-  final String? firstAssistantMessage;
-  final String? latestAssistantMessage;
-  final List<String> toolNames;
-
-  /// Per-role token totals aggregated from persisted `usage` JSONL rows.
-  /// Always non-null but may have an empty `rows` list when no usage was
-  /// ever recorded (Ollama session, very old session predating recordUsage).
-  final UsageReport totalUsage;
-
-  const SessionReplay({
-    required this.entries,
-    required this.userCount,
-    required this.assistantCount,
-    required this.totalUsage,
-    this.firstUserMessage,
-    this.latestUserMessage,
-    this.firstAssistantMessage,
-    this.latestAssistantMessage,
-    this.toolNames = const [],
-  });
-}
 
 enum SessionResumeStatus { resumed, empty, locked }
 
@@ -574,7 +546,7 @@ class SessionManager {
         return result;
       }
 
-      final replay = _replayEventsIntoAgent(events, agent);
+      final replay = replayEventsIntoAgent(events, agent);
 
       final currentStore = _store;
       if (currentStore != null) {
@@ -666,7 +638,7 @@ class SessionManager {
 
       _store = newStore;
       agent.clearConversation();
-      final replay = _replayEventsIntoAgent(truncatedEvents, agent);
+      final replay = replayEventsIntoAgent(truncatedEvents, agent);
       final oldIdStr = oldSessionId.value;
       final shortId = oldIdStr.length > 8 ? oldIdStr.substring(0, 8) : oldIdStr;
       final result = SessionForkResult(
@@ -688,123 +660,6 @@ class SessionManager {
       _endSpanError(span, e, st);
       rethrow;
     }
-  }
-
-  static SessionReplay _replayEventsIntoAgent(
-    List<Map<String, dynamic>> events,
-    AgentCore agent,
-  ) {
-    // One normalisation pass feeds both the LLM conversation rebuild below
-    // and the surface replay log, so the two cannot drift.
-    final normalized = normalizeSessionEvents(events).toList();
-    var userCount = 0;
-    var assistantCount = 0;
-    String? firstUserMessage;
-    String? latestUserMessage;
-    String? firstAssistantMessage;
-    String? latestAssistantMessage;
-    final toolNames = <String>[];
-
-    String? pendingAssistantText;
-    var pendingToolCalls = <ToolCall>[];
-    var pendingToolResults = <Message>[];
-
-    void flushPending() {
-      // Emit the pending assistant turn when it produced *either* visible
-      // text *or* tool calls. A turn where the model went straight to tools
-      // (no assistant text — H1) still owns an assistant message carrying the
-      // tool_use blocks; dropping it would strip the calls + their results
-      // from the replayed conversation. All provider mappers accept a
-      // tool-use-only assistant message (null/empty text).
-      final hasText = pendingAssistantText != null;
-      final hasToolCalls = pendingToolCalls.isNotEmpty;
-      if (hasText || hasToolCalls) {
-        agent.addMessage(
-          Message.assistant(
-            text: pendingAssistantText,
-            toolCalls: pendingToolCalls,
-          ),
-        );
-        // Only surface a replay entry / bump the count for visible assistant
-        // text — a tool-only turn already contributes its own toolCall
-        // entries and would otherwise render as an empty assistant block.
-        if (hasText) assistantCount++;
-        for (final tr in pendingToolResults) {
-          agent.addMessage(tr);
-        }
-      }
-      pendingAssistantText = null;
-      pendingToolCalls = [];
-      pendingToolResults = [];
-    }
-
-    for (final event in normalized) {
-      switch (event.kind) {
-        case NormalizedSessionEventKind.user:
-          flushPending();
-          firstUserMessage ??= event.visibleText;
-          latestUserMessage = event.visibleText;
-          agent.addMessage(Message.user(event.text));
-          userCount++;
-
-        case NormalizedSessionEventKind.assistant:
-          flushPending();
-          firstAssistantMessage ??= event.visibleText;
-          latestAssistantMessage = event.visibleText;
-          pendingAssistantText = event.text;
-
-        case NormalizedSessionEventKind.toolCall:
-          final name = event.toolName!;
-          final id = ToolCallId(
-            event.toolCallId ?? 'replay_${pendingToolCalls.length}',
-          );
-          final args = event.toolArguments ?? const <String, dynamic>{};
-          pendingToolCalls.add(ToolCall(id: id, name: name, arguments: args));
-          toolNames.add(name);
-
-        case NormalizedSessionEventKind.toolResult:
-          final callId = event.toolCallId;
-          if (callId != null) {
-            pendingToolResults.add(
-              Message.toolResult(
-                callId: ToolCallId(callId),
-                content: event.text,
-              ),
-            );
-          }
-
-        case NormalizedSessionEventKind.subagentSpawned:
-          // Subagent activity is a side channel — it does not enter the
-          // parent's conversation history. Surface it as a replay entry so
-          // the CLI can rebuild its `_SubagentGroup` blocks.
-          flushPending();
-
-        case NormalizedSessionEventKind.subagentEvent:
-        case NormalizedSessionEventKind.subagentCompleted:
-          // Subagent activity is a side channel — it does not enter the
-          // parent's conversation history.
-          flushPending();
-      }
-    }
-    flushPending();
-
-    // A session that crashed mid-tool leaves a dangling `tool_use` block with
-    // no matching `tool_result`, which every provider rejects (400) on the
-    // next request. Repair the replayed history the same way the cancel path
-    // does before we hand it back to the model (H2).
-    agent.ensureToolResultsComplete();
-
-    return SessionReplay(
-      entries: normalized,
-      userCount: userCount,
-      assistantCount: assistantCount,
-      firstUserMessage: firstUserMessage,
-      latestUserMessage: latestUserMessage,
-      firstAssistantMessage: firstAssistantMessage,
-      latestAssistantMessage: latestAssistantMessage,
-      toolNames: toolNames,
-      totalUsage: buildUsageReport(usageEvents: events),
-    );
   }
 
   bool _shouldReplaceTitle({
