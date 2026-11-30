@@ -801,6 +801,16 @@ Small, evidence-driven fixes after PR #62 landed:
   and `runCommand` returns it. Verified against the real binary: a failed run
   exits 1 (plain and `--json`), a missing prompt exits 64, and two
   process-level tests in `test/bin/glue_startup_test.dart` pin it.
+- **The gates were inert on Windows.** CI caught it: `check_layers` reported
+  "no layer violations" on a tree that has violations the linter is meant to
+  see. Both tools derived relative paths with
+  `file.path.replaceFirst('${root.path}/', '')`, which never matches when
+  `File.path` uses `\\`. On Windows the layer checker therefore scanned no
+  units at all, and `check_architecture`'s per-file budgets never matched a
+  budget key (its content-based rules still fired, which is why only the
+  layer tests went red). Both now normalise through `package:path` to POSIX
+  separators, so the rules — which are written with `/` — behave identically
+  on every platform.
 - **CLI surface smoke-tested end to end** with an isolated `GLUE_HOME`:
   `--version`, `--help`, `--where`, `config path`, `catalog show`,
   `session list`, `mcp list`, `setup`, `doctor` all render, and the exit codes

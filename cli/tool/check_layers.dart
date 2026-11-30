@@ -27,6 +27,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 /// Ranks are spaced by ten so an intermediate layer can be inserted
 /// without renumbering. Higher rank = further up the stack.
 const _cliSubsystemLayers = <String, _Layer>{
@@ -223,8 +225,10 @@ Directory? _repoRoot() {
   return null;
 }
 
+/// Path of [file] relative to [root], always with POSIX separators, so the
+/// unit lookup below (which splits on `/`) behaves the same on Windows.
 String _rel(Directory root, File file) =>
-    file.path.replaceFirst('${root.path}/', '');
+    p.posix.joinAll(p.split(p.relative(file.path, from: root.path)));
 
 void _printHumanReport(
   List<_Violation> violations,

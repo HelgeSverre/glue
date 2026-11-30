@@ -18,6 +18,8 @@ library;
 
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 void main(List<String> args) {
   final strict = args.contains('--strict');
   final root = Directory.current;
@@ -210,7 +212,7 @@ void _checkNoSilentCatches(Directory root, List<String> failures) {
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 2365,
+  'cli/lib/src/app.dart': 2341,
   // Session lifecycle + replay + titles + stats in one class (task #24-adjacent).
   'packages/glue_harness/lib/src/session/session_manager.dart': 871,
   // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
@@ -359,5 +361,12 @@ Iterable<File> _dartFiles(Directory dir) {
       .where((f) => !f.path.endsWith('_generated.dart'));
 }
 
+/// Path of [file] relative to [root], always with POSIX separators.
+///
+/// Every rule below is written with `/` (allowlists, budget keys, banned
+/// paths). On Windows `File.path` uses `\`, so a raw `replaceFirst` would
+/// leave the absolute path in place and make every rule silently miss — the
+/// checker would pass everything. Normalising here keeps the rules
+/// platform-neutral.
 String _rel(Directory root, File file) =>
-    file.path.replaceFirst('${root.path}/', '');
+    p.posix.joinAll(p.split(p.relative(file.path, from: root.path)));
