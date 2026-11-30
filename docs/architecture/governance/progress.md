@@ -763,6 +763,36 @@ new `session_event.dart`/`session_command.dart` reappears anywhere in
 
 ---
 
+## Post-merge follow-ups (2026-11-30)
+
+Small, evidence-driven fixes after PR #62 landed:
+
+- **`CLAUDE.md` corrected.** Three module paths pointed at directories that no
+  longer exist (`llm/`, `providers/`, `web/` and `credentials/` moved to
+  `glue_strategies` in the package extraction), the ACP line still described
+  the deleted `SessionEvent` mapping, and the guardrail section still called
+  the empty-catch rule a budget. It is the first file an agent reads.
+- **Both checkers now have tests.** `cli/test/tool/check_architecture_test.dart`
+  (7 cases) and `cli/test/tool/check_layers_test.dart` (6 cases) drive them as
+  subprocesses against throwaway trees. A gate that silently passes everything
+  is worse than no gate, and these are load-bearing now.
+- **Those tests found a hole in the checker.** The single-owner rule for the
+  Glue home directory only matched `$home/.glue` and `p.join(home, '.glue')`;
+  `${env['HOME']}/.glue` slipped through. The rule now keys on the *receiver*
+  (a line joining `HOME`/`home` to `.glue`), so project-local `cwd/.glue`
+  stays legal while every home join is caught. Verified no false positives on
+  the real tree.
+- **The re-enabled e2e is not re-enabled.** The nightly workflow is switched
+  off (`if: false`, schedule commented out), so `just cli::e2e` is the only
+  path. Its one always-failing assertion (a stale path) is fixed; re-enabling
+  is a CI-budget decision, not a code one.
+- **Integration test honesty.** The DuckDuckGo case failed permanently with
+  HTTP 202 (anti-bot challenge) for anyone outside a residential IP, which is
+  how a real regression would go unnoticed. It now skips with that reason on a
+  202 and still fails on every other status. `SearchApiException` is exported
+  from the strategies barrel, because a public provider throwing a type
+  callers cannot name is an API gap.
+
 ## State after this pass
 
 **Verified gate** (from the repo root, Dart 3.12.0):

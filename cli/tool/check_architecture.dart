@@ -112,10 +112,13 @@ void _checkSingleSourceRules(Directory root, List<String> failures) {
   );
 
   // A home-anchored `~/.glue` path literal is the same duplication in
-  // disguise. Project-local `cwd/.glue` is a different concept.
+  // disguise. Project-local `cwd/.glue` is a different concept, so the
+  // discriminator is the *receiver*: anything joining HOME/home to `.glue`.
   _forbidPattern(
     root,
-    pattern: RegExp(r"""\$(?:home|HOME)/\.glue|p\.join\(home, ['"]\.glue"""),
+    pattern: RegExp(
+      r"""\$(?:home|HOME)/\.glue|p\.join\(home, ['"]\.glue|(?:\bHOME\b|\bhome\b)[^\n]{0,60}\.glue""",
+    ),
     owner: 'packages/glue_core/lib/src/glue_home.dart',
     why: 'build glue paths with resolveGlueDir, not a hand-rolled home join',
     allowed: const {},

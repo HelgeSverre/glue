@@ -4,6 +4,11 @@ on:
   # Nightly schedule disabled — run manually via workflow_dispatch.
   # schedule:
   #   - cron: "0 6 * * *"
+  #
+  # Why it is off: it needs Ollama plus a 1.4 GB model pull, allows 180 min,
+  # and until 2026-11-29 one assertion (a stale `AgentCore` path) failed on
+  # every run, so the red signal was meaningless. That is fixed; re-enabling
+  # is a CI-budget decision. The equivalent local loop is `just cli::e2e`.
   workflow_dispatch:
 
 jobs:
