@@ -63,6 +63,7 @@ export 'package:glue_harness/src/observability/redaction.dart';
 export 'package:glue_harness/src/orchestrator/permission_gate.dart';
 export 'package:glue_harness/src/orchestrator/tool_permissions.dart';
 export 'package:glue_harness/src/session/session_event_normalizer.dart';
+export 'package:glue_harness/src/session/session_replay.dart';
 export 'package:glue_harness/src/session/session_manager.dart';
 export 'package:glue_harness/src/share/gist_publisher.dart';
 export 'package:glue_harness/src/share/html/share_html_assets_loader.dart';

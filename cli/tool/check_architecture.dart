@@ -213,8 +213,9 @@ const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
   'cli/lib/src/app.dart': 2341,
-  // Session lifecycle + replay + titles + stats in one class (task #24-adjacent).
-  'packages/glue_harness/lib/src/session/session_manager.dart': 871,
+  // Session lifecycle + titles + stats (replay was extracted to
+  // session_replay.dart).
+  'packages/glue_harness/lib/src/session/session_manager.dart': 726,
   // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
   'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
   // One command file holding add/remove/tools/auth/list formatting.
