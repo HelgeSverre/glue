@@ -35,15 +35,17 @@ typedef Osc52Writer = void Function(String payload);
 const int osc52MaxBytes = 74 * 1024;
 
 /// Encode [text] as an OSC52 set-clipboard escape sequence. When inside
-/// tmux (detected by the `TMUX` env var), wrap the sequence in tmux's
-/// passthrough DCS so it reaches the outer terminal. Returns `null` if
+/// tmux (detected from [environment]'s `TMUX` var), wrap the sequence in
+/// tmux's passthrough DCS so it reaches the outer terminal. Returns `null` if
 /// the payload exceeds [osc52MaxBytes] — caller falls back.
-String? encodeOsc52(String text, {Map<String, String>? env}) {
+///
+/// [environment] is required so clipboard behaviour is a function of an
+/// explicit snapshot rather than whatever the process happens to have.
+String? encodeOsc52(String text, {required Map<String, String> environment}) {
   final bytes = utf8.encode(text);
   if (bytes.length > osc52MaxBytes) return null;
   final b64 = base64.encode(bytes);
   final raw = '\x1b]52;c;$b64\x1b\\';
-  final environment = env ?? Platform.environment;
   if (environment['TMUX'] != null) {
     // tmux passthrough: \ePtmux;\e<original-with-each-\e-doubled>\e\\
     final escaped = raw.replaceAll('\x1b', '\x1b\x1b');
@@ -66,29 +68,35 @@ String? encodeOsc52(String text, {Map<String, String>? env}) {
 /// only if every candidate failed.
 Future<bool> copyToClipboard(
   String text, {
+  required Map<String, String> environment,
   ClipboardRunner? runner,
   Osc52Writer? osc52Writer,
 }) async {
-  final env = Platform.environment;
   final preferOsc52 =
-      env['TMUX'] != null ||
-      env['SSH_CONNECTION'] != null ||
-      env['SSH_TTY'] != null;
+      environment['TMUX'] != null ||
+      environment['SSH_CONNECTION'] != null ||
+      environment['SSH_TTY'] != null;
 
-  if (preferOsc52 && _tryOsc52(text, writer: osc52Writer)) {
+  if (preferOsc52 &&
+      _tryOsc52(text, environment: environment, writer: osc52Writer)) {
     return true;
   }
   if (await _tryHostCommands(text, runner: runner)) {
     return true;
   }
-  if (!preferOsc52 && _tryOsc52(text, writer: osc52Writer)) {
+  if (!preferOsc52 &&
+      _tryOsc52(text, environment: environment, writer: osc52Writer)) {
     return true;
   }
   return false;
 }
 
-bool _tryOsc52(String text, {Osc52Writer? writer}) {
-  final payload = encodeOsc52(text);
+bool _tryOsc52(
+  String text, {
+  required Map<String, String> environment,
+  Osc52Writer? writer,
+}) {
+  final payload = encodeOsc52(text, environment: environment);
   if (payload == null) return false;
   try {
     (writer ?? stdout.write).call(payload);

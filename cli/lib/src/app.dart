@@ -1096,7 +1096,7 @@ class App {
   Future<void> copySelectionToClipboard() async {
     final text = _transcript.selectedText();
     if (text.isEmpty) return;
-    final ok = await copyToClipboard(text);
+    final ok = await copyToClipboard(text, environment: _environment.vars);
     if (!ok) {
       _toast.show('Clipboard unavailable', kind: ToastKind.error);
       return;

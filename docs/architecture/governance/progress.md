@@ -828,6 +828,32 @@ Small, evidence-driven fixes after PR #62 landed:
   the real binary rather than unit tests. It also caught a stale example in
   `CLAUDE.md` (`config show` does not exist; the subcommand is `path`).
 
+## Round 29 — One process-environment snapshot
+
+The `env-readers` ratchet counted 18 library files that read
+`Platform.environment` directly. Some own their variables legitimately (the
+config resolvers, `Environment` itself, provider credentials, runtime adapters,
+the MCP child-env scrub). Six did not — they re-read the process environment to
+answer a question `Environment` already answers:
+
+| Deleted read | Now |
+|---|---|
+| `copyToClipboard` / `encodeOsc52` (tmux/SSH detection) | take `environment` — the App, slash commands and device-code panel pass `Environment.vars` |
+| `skill_paths` (HOME/USERPROFILE) | `environment` is required (the only caller already passed it) + `homeFromVars` |
+| `mcp remove` (credential store env) | the `Environment` already in scope |
+| `completions` ×6 (shell, HOME, glue dir) | `Environment.detect()` |
+| `catalog` (EDITOR) | `Environment.detect().vars['EDITOR']` |
+| `setup` (glue dir) | `Environment.detect().vars` |
+
+Ratchet: **18 → 12**, budget lowered. The remaining twelve each own a variable
+namespace; the ratchet now stops a *new* ambient read rather than tolerating
+the old ones.
+
+The clipboard change is the one worth noting: its behaviour (OSC52 under
+tmux/SSH vs host commands) is now a function of an explicit snapshot rather
+than ambient state, which also makes it testable in both modes without
+mutating the process environment.
+
 ## Round 28 — Split the `glue mcp` command family
 
 `mcp_command.dart` (777 lines) held eleven command classes for one noun. The

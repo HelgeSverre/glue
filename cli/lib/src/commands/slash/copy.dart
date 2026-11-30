@@ -24,7 +24,7 @@ class CopyCommand extends SlashCommand {
       return '';
     }
     final qualifier = partial ? 'partial in-flight response' : 'last response';
-    copyToClipboard(text).then((ok) {
+    copyToClipboard(text, environment: ctx.environment.vars).then((ok) {
       ctx.conversation.notify(
         ok
             ? 'Copied $qualifier to clipboard (${text.length} chars).'

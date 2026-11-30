@@ -10,7 +10,7 @@ void main() {
 
   group('encodeOsc52', () {
     test('emits the base OSC52 set-clipboard sequence with no TMUX', () {
-      final out = encodeOsc52('hi', env: const {});
+      final out = encodeOsc52('hi', environment: const {});
       expect(out, isNotNull);
       // \e]52;c;<base64-of-hi>\e\\
       expect(
@@ -20,7 +20,7 @@ void main() {
     });
 
     test('wraps the sequence in tmux passthrough when TMUX is set', () {
-      final out = encodeOsc52('hi', env: const {'TMUX': '/tmp/tmux'});
+      final out = encodeOsc52('hi', environment: const {'TMUX': '/tmp/tmux'});
       expect(out, isNotNull);
       // Outer envelope must be \ePtmux;…\e\\ and every inner ESC doubled.
       expect(out, startsWith('\x1bPtmux;'));
@@ -33,12 +33,12 @@ void main() {
     test('returns null for payloads larger than the size cap', () {
       // osc52MaxBytes worth of UTF-8 + 1 extra byte = over the cap.
       final big = 'a' * (osc52MaxBytes + 1);
-      expect(encodeOsc52(big, env: const {}), isNull);
+      expect(encodeOsc52(big, environment: const {}), isNull);
     });
 
     test('UTF-8 multibyte content is encoded faithfully', () {
       const source = '漢字 😀';
-      final out = encodeOsc52(source, env: const {})!;
+      final out = encodeOsc52(source, environment: const {})!;
       const marker = '\x1b]52;c;';
       final start = out.indexOf(marker) + marker.length;
       final end = out.indexOf('\x1b\\', start);
@@ -54,6 +54,7 @@ void main() {
       final emitted = <String>[];
       final ok = await copyToClipboard(
         'fallback',
+        environment: const {},
         osc52Writer: emitted.add,
         runner: (exe, args) async {
           // Simulate every host command failing with a non-zero exit.
@@ -73,6 +74,7 @@ void main() {
     test('returns false if every transport fails', () async {
       final ok = await copyToClipboard(
         'a' * (osc52MaxBytes + 1), // payload too large for OSC52
+        environment: const {},
         osc52Writer: (_) {},
         runner: (exe, args) async => ClipboardProcess(
           stdin: IOSink(_NoopSink()),

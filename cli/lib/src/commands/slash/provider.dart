@@ -361,6 +361,7 @@ class ProviderCommand extends SlashCommand {
   ) async {
     final panel = DeviceCodePanel(
       flow: flow,
+      environment: ctx.environment,
       onNeedsRender: ctx.conversation.render,
     );
     ctx.panels.push(panel);

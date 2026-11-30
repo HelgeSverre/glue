@@ -51,7 +51,7 @@ class McpRemoveCommand extends Command<int> {
     if (!results.flag('keep-credentials')) {
       final credentials = CredentialStore(
         path: env.credentialsPath,
-        env: Platform.environment,
+        env: env.vars,
       );
       clearMcpCredentials(id, credentials);
       stdout.writeln('Credentials cleared.');

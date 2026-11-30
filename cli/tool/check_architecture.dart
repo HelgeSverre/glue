@@ -262,7 +262,7 @@ void _checkFileSizes(
 /// Entropy budgets. Growth fails; shrinkage is reported so it can be banked.
 const _ratchets = <String, _Ratchet>{
   'env-readers': _Ratchet(
-    budget: 18,
+    budget: 12,
     description: 'library files that read `Platform.environment` directly',
   ),
   'console-writers': _Ratchet(

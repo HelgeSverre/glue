@@ -38,7 +38,7 @@ class SessionCommand extends SlashCommand {
   String _copyId() {
     final id = ctx.session.currentSessionId;
     if (id == null) return 'No active session yet — nothing to copy.';
-    copyToClipboard(id.value).then((ok) {
+    copyToClipboard(id.value, environment: ctx.environment.vars).then((ok) {
       ctx.conversation.notify(
         ok
             ? 'Session ID copied to clipboard.\n  ${id.value}'

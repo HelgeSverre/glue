@@ -354,7 +354,10 @@ class McpSlashCommand extends SlashCommand {
         case _McpAction.viewTools:
           _openToolsPanel(server);
         case _McpAction.copyId:
-          final ok = await copyToClipboard(server.id);
+          final ok = await copyToClipboard(
+            server.id,
+            environment: ctx.environment.vars,
+          );
           ctx.conversation.notify(
             ok
                 ? 'Copied "${server.id}" to clipboard.'

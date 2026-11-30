@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:path/path.dart' as p;
 
@@ -9,13 +10,13 @@ import 'package:path/path.dart' as p;
 /// 1. `GLUE_BUNDLED_SKILLS_DIR` env var (if present)
 /// 2. Paths derived from the running script location
 List<String> discoverBundledSkillPaths({
-  Map<String, String>? environment,
+  required Map<String, String> environment,
   String? scriptPath,
 }) {
-  final env = environment ?? Platform.environment;
+  final env = environment;
   final found = <String>{};
 
-  final home = env['HOME'] ?? env['USERPROFILE'];
+  final home = homeFromVars(env);
   void addIfDir(String? path) {
     if (path == null || path.isEmpty) return;
     final expanded = expandUserPath(path, home: home);

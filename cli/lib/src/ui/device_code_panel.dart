@@ -17,6 +17,7 @@ import 'package:glue/src/ui/panel_modal.dart';
 class DeviceCodePanel implements PanelOverlay {
   DeviceCodePanel({
     required this.flow,
+    required this.environment,
     this.onNeedsRender,
     PanelSize? width,
     PanelSize? height,
@@ -52,6 +53,10 @@ class DeviceCodePanel implements PanelOverlay {
 
   final DeviceCodeFlow flow;
 
+  /// The process environment snapshot, used to decide whether the clipboard
+  /// needs OSC52 (tmux/SSH) or can use a host command.
+  final Environment environment;
+
   /// Called when the panel's render state has changed outside the normal
   /// event-driven render cycle (async clipboard completion, stream events).
   /// Supplied by [ModalSurface] so the frame refreshes without a keypress.
@@ -67,7 +72,10 @@ class DeviceCodePanel implements PanelOverlay {
   bool _copied = false;
 
   Future<void> _copyUserCode() async {
-    final ok = await copyToClipboard(flow.userCode);
+    final ok = await copyToClipboard(
+      flow.userCode,
+      environment: environment.vars,
+    );
     _copied = ok;
     // Surface the "(copied to clipboard)" hint on the next frame.
     if (ok) onNeedsRender?.call();
