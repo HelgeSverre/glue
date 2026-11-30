@@ -828,6 +828,36 @@ Small, evidence-driven fixes after PR #62 landed:
   the real binary rather than unit tests. It also caught a stale example in
   `CLAUDE.md` (`config show` does not exist; the subcommand is `path`).
 
+## Round 30 — Split `doctor` and the `session` command family
+
+Two more single-noun files that had grown by accumulation rather than design.
+
+**`doctor.dart` (711 → four files).** `runDoctor` is now an orchestrator over
+three check families, each with its own file:
+
+| File | Lines | Checks |
+|---|---|---|
+| `doctor.dart` | 260 | findings/report types, shared primitives, renderer, orchestrator |
+| `doctor_config_checks.dart` | 241 | config.yaml, preferences, credentials, catalog, model wiring, observability |
+| `doctor_runtime_checks.dart` | 118 | runtime diagnostics + host git for cloud |
+| `doctor_session_checks.dart` | 124 | store layout, `meta.json`, conversation log, temp files |
+
+The split forced four shared helpers to the surface
+(`addFinding`, `checkPath`, `parseJsonObject`, `checkJsonObject`,
+`latestLogFile`) — they were private only because everything lived in one file.
+
+**`session_command.dart` (589 → four files).**
+
+| File | Lines | Holds |
+|---|---|---|
+| `session_command.dart` | 117 | parent, `SessionSummary`, `listSessions`, shared lookup |
+| `session_view_commands.dart` | 135 | `list`, `show`, `diff` |
+| `session_patch_commands.dart` | 257 | `SessionApplyResult`, `applySessionPatch`, `apply`, `export` |
+| `session_validate_command.dart` | 126 | `validate` + directory schema walk |
+
+`session_command.dart` re-exports the three modules, so `bin/glue.dart` and the
+tests keep importing one path.
+
 ## Round 29 — One process-environment snapshot
 
 The `env-readers` ratchet counted 18 library files that read

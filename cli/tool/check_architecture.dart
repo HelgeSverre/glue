@@ -140,8 +140,8 @@ void _checkSingleSourceRules(Directory root, List<String> failures) {
       // atomicWrite does for the temp file but not for an existing target
       // with looser mode; it keeps its own secure sequence.
       'packages/glue_strategies/lib/src/credentials/credential_store.dart',
-      // The doctor scans for leftover `.tmp` files by name.
-      'cli/lib/src/doctor/doctor.dart',
+      // The doctor scans *for* leftover `.tmp` files by name.
+      'cli/lib/src/doctor/doctor_session_checks.dart',
     },
     failures: failures,
   );
@@ -218,8 +218,8 @@ const _fileLineBudgets = <String, int>{
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,
   // OAuth discovery: RFC 9728/8414 metadata + WWW-Authenticate parsing.
   'packages/glue_strategies/lib/src/mcp_client/oauth_discovery.dart': 452,
-  // Installation/config checks for every subsystem.
-  'cli/lib/src/doctor/doctor.dart': 711,
+  // The doctor orchestrator; check families live in doctor_*_checks.dart.
+  'cli/lib/src/doctor/doctor.dart': 260,
 };
 
 /// Any file outside [_fileLineBudgets] that grows past this is a new god
