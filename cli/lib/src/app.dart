@@ -1876,7 +1876,7 @@ class App {
   /// Session selection for a headless run lives in
   /// [preparePrintSession]; the surface only supplies its resume operation
   /// and the stderr sink.
-  Future<String?> _preparePrintSession() => preparePrintSession(
+  Future<PrintPrepRefusal?> _preparePrintSession() => preparePrintSession(
     session: _sessionManager,
     resumeSessionId: _resumeSessionId,
     continueSession: _startupContinue,

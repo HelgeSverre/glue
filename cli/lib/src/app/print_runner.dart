@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:glue/src/app/print_session_prep.dart';
 import 'package:glue/src/input/file_expander.dart';
 import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_core/glue_core.dart';
@@ -39,9 +40,9 @@ class PrintRunRequest {
   /// Shapes stdout: streamed text vs a single JSON envelope.
   final bool jsonMode;
 
-  /// Resumes or continues the requested session. Returns a user-facing
-  /// refusal message on failure, or `null` to proceed.
-  final Future<String?> Function() prepare;
+  /// Resumes or continues the requested session. Returns a refusal (message
+  /// plus exit code) when the run must stop, or `null` to proceed.
+  final Future<PrintPrepRefusal?> Function() prepare;
 
   /// Creates the session store if it does not exist yet. Idempotent.
   final void Function() ensureSession;
@@ -155,8 +156,8 @@ class PrintRunner {
     try {
       final refusal = await request.prepare();
       if (refusal != null) {
-        stderr.writeln(refusal);
-        return ExitCodes.failure;
+        stderr.writeln(refusal.message);
+        return refusal.exitCode;
       }
 
       String? stdinContent;

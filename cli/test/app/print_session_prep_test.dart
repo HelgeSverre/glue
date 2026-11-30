@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:glue/src/app/print_session_prep.dart';
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
@@ -61,7 +62,7 @@ void main() {
     store.logEvent('user_message', {'text': 'hi'});
   }
 
-  Future<String?> prepare({
+  Future<PrintPrepRefusal?> prepare({
     String? resumeSessionId,
     bool continueSession = false,
     SessionResumeStatus status = SessionResumeStatus.resumed,
@@ -93,12 +94,16 @@ void main() {
 
   group('--resume', () {
     test('bare --resume is refused with a hint', () async {
-      expect(await prepare(resumeSessionId: ''), contains('bare --resume'));
+      final refusal = await prepare(resumeSessionId: '');
+      expect(refusal!.message, contains('bare --resume'));
+      expect(refusal.exitCode, ExitCodes.usage);
       expect(resumed, isEmpty);
     });
 
     test('an unknown id is refused', () async {
-      expect(await prepare(resumeSessionId: 'nope'), 'Session nope not found.');
+      final refusal = await prepare(resumeSessionId: 'nope');
+      expect(refusal!.message, 'Session nope not found.');
+      expect(refusal.exitCode, ExitCodes.failure);
       expect(resumed, isEmpty);
     });
 
@@ -110,14 +115,13 @@ void main() {
 
     test('a locked session refuses with the lock message', () async {
       writeSession('s1');
-      expect(
-        await prepare(
-          resumeSessionId: 's1',
-          status: SessionResumeStatus.locked,
-          message: 'Session s1 is in use by another process.',
-        ),
-        'Session s1 is in use by another process.',
+      final refusal = await prepare(
+        resumeSessionId: 's1',
+        status: SessionResumeStatus.locked,
+        message: 'Session s1 is in use by another process.',
       );
+      expect(refusal!.message, 'Session s1 is in use by another process.');
+      expect(refusal.exitCode, ExitCodes.failure);
     });
 
     test('resume warnings are forwarded to stderr', () async {
@@ -144,14 +148,13 @@ void main() {
 
     test('a locked newest session refuses', () async {
       writeSession('s1');
-      expect(
-        await prepare(
-          continueSession: true,
-          status: SessionResumeStatus.locked,
-          message: 'locked',
-        ),
-        'locked',
+      final refusal = await prepare(
+        continueSession: true,
+        status: SessionResumeStatus.locked,
+        message: 'locked',
       );
+      expect(refusal!.message, 'locked');
+      expect(refusal.exitCode, ExitCodes.failure);
       expect(
         warnings.any((w) => w.startsWith('Continuing session')),
         isFalse,
