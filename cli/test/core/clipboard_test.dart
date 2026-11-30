@@ -63,6 +63,7 @@ void main() {
       var calls = 0;
       final ok = await copyToClipboard(
         'ABCD-1234',
+        environment: const {},
         runner: (exe, args) async {
           calls++;
           return _proc(exit: 0);
@@ -78,6 +79,7 @@ void main() {
         _FakeStdin? capturedStdin;
         await copyToClipboard(
           'hello',
+          environment: const {},
           runner: (exe, args) async {
             final stdin = _FakeStdin();
             capturedStdin = stdin;
@@ -94,6 +96,7 @@ void main() {
       var calls = 0;
       final ok = await copyToClipboard(
         'X',
+        environment: const {},
         runner: (exe, args) async {
           calls++;
           return _proc(exit: calls == 1 ? 1 : 0);
@@ -108,6 +111,7 @@ void main() {
       () async {
         final ok = await copyToClipboard(
           'X',
+          environment: const {},
           osc52Writer: (_) => throw StateError('osc52 disabled in this test'),
           runner: (_, _) async => throw const ProcessException('nope', []),
         );
@@ -120,6 +124,7 @@ void main() {
       () async {
         final ok = await copyToClipboard(
           'X',
+          environment: const {},
           osc52Writer: (_) => throw StateError('osc52 disabled in this test'),
           runner: (_, _) async => _proc(exit: 1),
         );

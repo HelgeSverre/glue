@@ -216,10 +216,8 @@ const _fileLineBudgets = <String, int>{
   // Session lifecycle + titles + stats (replay was extracted to
   // session_replay.dart).
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,
-  // OAuth discovery/registration/PKCE flow state machine (task pool: MCP).
-  'packages/glue_strategies/lib/src/mcp_client/oauth.dart': 867,
-  // One command file holding add/remove/tools/auth/list formatting.
-  'cli/lib/src/commands/mcp_command.dart': 777,
+  // OAuth discovery: RFC 9728/8414 metadata + WWW-Authenticate parsing.
+  'packages/glue_strategies/lib/src/mcp_client/oauth_discovery.dart': 452,
   // Installation/config checks for every subsystem.
   'cli/lib/src/doctor/doctor.dart': 711,
 };
@@ -264,7 +262,7 @@ void _checkFileSizes(
 /// Entropy budgets. Growth fails; shrinkage is reported so it can be banked.
 const _ratchets = <String, _Ratchet>{
   'env-readers': _Ratchet(
-    budget: 18,
+    budget: 12,
     description: 'library files that read `Platform.environment` directly',
   ),
   'console-writers': _Ratchet(

@@ -511,7 +511,7 @@ class CatalogEditCommand extends Command<int> {
       return 1;
     }
 
-    final editor = Platform.environment['EDITOR']?.trim();
+    final editor = Environment.detect().vars['EDITOR']?.trim();
     if (editor == null || editor.isEmpty) {
       stderr.writeln(
         '$brandDot ${styledOrPlain('Edit catalog', (s) => s.bold)}',

@@ -18,7 +18,10 @@ import 'package:http/http.dart' as http;
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/src/credentials/credential_store.dart';
-import 'package:glue_strategies/src/mcp_client/oauth.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_discovery.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_flow.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_registration.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_tokens.dart';
 
 sealed class McpAuthFlowState {
   const McpAuthFlowState();

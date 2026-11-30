@@ -4,6 +4,7 @@ import 'package:args/command_runner.dart';
 import 'package:cli_completion/cli_completion.dart';
 import 'package:cli_completion/installer.dart';
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
 import 'package:path/path.dart' as p;
 import 'package:glue/src/commands/exit_codes.dart';
 
@@ -47,7 +48,7 @@ abstract class _CompletionsLeafCommand extends Command<int> {
   CompletionShell resolveShell() {
     final shellValue = argResults!.option('shell');
     final shell = shellValue == null
-        ? _detectShell(Platform.environment)
+        ? _detectShell(Environment.detect().vars)
         : _parseShell(shellValue);
     if (shell == null) {
       usageException(
@@ -210,7 +211,7 @@ void _installCliCompletion(
   final completionInstallation = CompletionInstallation.fromSystemShell(
     systemShell: systemShell,
     logger: runner.completionInstallationLogger,
-    environmentOverride: Platform.environment,
+    environmentOverride: Environment.detect().vars,
   );
   completionInstallation.install(runner.executableName, force: true);
 }
@@ -222,7 +223,7 @@ void _uninstallCliCompletion(
   final completionInstallation = CompletionInstallation.fromSystemShell(
     systemShell: systemShell,
     logger: runner.completionInstallationLogger,
-    environmentOverride: Platform.environment,
+    environmentOverride: Environment.detect().vars,
   );
   completionInstallation.uninstall(runner.executableName);
 }
@@ -335,7 +336,7 @@ void _uninstallFishCompletion(String executableName) {
 
 void _installPowerShellCompletion(String executableName) {
   final completionDir = Directory(
-    p.join(resolveGlueDir(vars: Platform.environment), 'completions'),
+    p.join(resolveGlueDir(vars: Environment.detect().vars), 'completions'),
   );
   completionDir.createSync(recursive: true);
 
@@ -361,7 +362,7 @@ void _installPowerShellCompletion(String executableName) {
 void _uninstallPowerShellCompletion(String executableName) {
   final scriptFile = File(
     p.join(
-      resolveGlueDir(vars: Platform.environment),
+      resolveGlueDir(vars: Environment.detect().vars),
       'completions',
       '$executableName.ps1',
     ),
@@ -381,9 +382,8 @@ void _uninstallPowerShellCompletion(String executableName) {
 }
 
 String _homeDirectory() {
-  final home =
-      Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
-  if (home == null || home.isEmpty) {
+  final home = Environment.detect().home;
+  if (home.isEmpty) {
     throw StateError('Could not resolve HOME/USERPROFILE.');
   }
   return home;

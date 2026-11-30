@@ -1,6 +1,8 @@
 import 'dart:io';
 
-import 'package:glue_strategies/src/mcp_client/oauth.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_discovery.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_flow.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_registration.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 

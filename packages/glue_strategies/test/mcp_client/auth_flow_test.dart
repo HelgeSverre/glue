@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:glue_strategies/src/credentials/credential_store.dart';
 import 'package:glue_strategies/src/mcp_client/auth_flow.dart';
-import 'package:glue_strategies/src/mcp_client/oauth.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_flow.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 

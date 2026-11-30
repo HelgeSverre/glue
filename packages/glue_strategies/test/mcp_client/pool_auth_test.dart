@@ -6,7 +6,7 @@ import 'package:glue_strategies/src/credentials/credential_store.dart';
 import 'package:glue_strategies/src/mcp_client/client.dart';
 import 'package:glue_strategies/src/mcp_client/config.dart';
 import 'package:glue_strategies/src/mcp_client/connection_state.dart';
-import 'package:glue_strategies/src/mcp_client/oauth.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_flow.dart';
 import 'package:glue_strategies/src/mcp_client/pool.dart';
 import 'package:glue_strategies/src/mcp_client/protocol.dart';
 import 'package:glue_strategies/src/mcp_client/transport/http_sse.dart';

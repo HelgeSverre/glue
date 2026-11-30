@@ -131,7 +131,9 @@ class HistoryCommand extends SlashCommand {
         case 0:
           _fork(entry.userMessageIndex, entry.text);
         case 1:
-          copyToClipboard(entry.text).then((ok) {
+          copyToClipboard(entry.text, environment: ctx.environment.vars).then((
+            ok,
+          ) {
             ctx.conversation.notify(
               ok
                   ? 'Copied to clipboard.'

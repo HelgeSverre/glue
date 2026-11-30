@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:glue_strategies/src/credentials/credential_store.dart';
-import 'package:glue_strategies/src/mcp_client/oauth.dart';
+import 'package:glue_strategies/src/mcp_client/oauth_tokens.dart';
 import 'package:test/test.dart';
 
 CredentialStore _store() => CredentialStore(
