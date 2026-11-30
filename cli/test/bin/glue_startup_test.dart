@@ -61,4 +61,37 @@ void main() {
       expect(r.stderr.toString(), isNot(contains('Unhandled exception')));
     }, timeout: const Timeout(Duration(minutes: 2)));
   });
+
+  // Regression: `--print` used to exit 0 on every failure. App.run() returned
+  // void and bin/glue.dart returned a hard-coded 0, so the exit code the
+  // headless runner computed was discarded — a failed run looked successful to
+  // `$?`. The in-process tests only observed dart:io's global `exitCode`, which
+  // nothing then used. This exercises the real process.
+  group('bin/glue.dart --print exit codes', () {
+    test('a failing model run exits non-zero', () async {
+      // An unresolvable-to-a-live-daemon model: with no Ollama server this is
+      // connection-refused, with one it is a 404 — both are LLM failures.
+      final r = await _runGlue([
+        '-p',
+        '--model',
+        'ollama/glue-nonexistent-model',
+        'hi',
+      ]);
+      expect(
+        r.exitCode,
+        isNot(0),
+        reason: 'a failed --print run must be visible to the shell',
+      );
+      expect(r.exitCode, isNot(64), reason: 'the prompt was valid');
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test(
+      'a valid prompt with no model provider still exits non-zero',
+      () async {
+        final r = await _runGlue(['-p', '--model', 'madeup/foo', 'hi']);
+        expect(r.exitCode, 78, reason: 'config errors keep their own code');
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  });
 }

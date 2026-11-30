@@ -792,6 +792,15 @@ Small, evidence-driven fixes after PR #62 landed:
   202 and still fails on every other status. `SearchApiException` is exported
   from the strategies barrel, because a public provider throwing a type
   callers cannot name is an API gap.
+- **A real exit-code bug, found by the smoke test.** `glue -p` exited **0**
+  on every failure. `App.run()` returned `void` and set `dart:io`'s global
+  `exitCode`; `bin/glue.dart`'s `runCommand` then did `await _runApp(...);
+  return 0`, so `exit(0)` discarded it. The M17/M18 unit tests only asserted
+  the global, which nothing consumed — green tests, broken contract, since
+  `ad70420` (2026-02). `App.run()` now returns the code, `_runApp` threads it,
+  and `runCommand` returns it. Verified against the real binary: a failed run
+  exits 1 (plain and `--json`), a missing prompt exits 64, and two
+  process-level tests in `test/bin/glue_startup_test.dart` pin it.
 - **CLI surface smoke-tested end to end** with an isolated `GLUE_HOME`:
   `--version`, `--help`, `--where`, `config path`, `catalog show`,
   `session list`, `mcp list`, `setup`, `doctor` all render, and the exit codes

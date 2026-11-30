@@ -494,10 +494,15 @@ class App {
   }
 
   /// Run the application event loop.
-  Future<void> run() async {
+  ///
+  /// Returns the process exit code. Interactive sessions always return 0 (a
+  /// signal-driven exit happens through `exit()`); a headless run returns
+  /// whatever [PrintRunner] decided, so a failed `--print` is observable to
+  /// the caller's shell. The code is also mirrored into `dart:io`'s global
+  /// `exitCode` for callers that read it in-process.
+  Future<int> run() async {
     if (_printMode) {
-      await _runPrintMode();
-      return;
+      return _runPrintMode();
     }
 
     terminal.enableRawMode();
@@ -604,6 +609,7 @@ class App {
       }
       terminal.dispose();
     }
+    return 0;
   }
 
   /// Cleanly shut down the application.
@@ -1847,7 +1853,7 @@ class App {
 
   /// Headless run: hand the request to [PrintRunner] and set the process
   /// exit code. All of the loop, envelope and teardown logic lives there.
-  Future<void> _runPrintMode() async {
+  Future<int> _runPrintMode() async {
     final runner = PrintRunner(
       PrintRunRequest(
         agent: agent,
@@ -1861,7 +1867,9 @@ class App {
         closeRuntime: _runtimeClose,
       ),
     );
-    exitCode = await runner.run();
+    final code = await runner.run();
+    exitCode = code;
+    return code;
   }
 
   /// Resumes (`--resume <id>`) or continues (`--continue`) the session for a
