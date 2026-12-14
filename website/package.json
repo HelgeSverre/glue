@@ -11,7 +11,7 @@
     "badges": "node scripts/badges/generate.mjs"
   },
   "devDependencies": {
-    "@fontsource/inter": "^5.3.0",
+    "@fontsource/inter": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^26.6.6",
