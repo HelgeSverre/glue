@@ -25,6 +25,8 @@ import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_server/glue_server.dart';
 import 'package:path/path.dart' as p;
 
+part 'web_session_actions.dart';
+
 /// Stateful workspace controller driving one or more attached Web UI tabs.
 class WebSessionBridge implements WebServerDelegate {
   WebSessionBridge({
@@ -74,6 +76,7 @@ class WebSessionBridge implements WebServerDelegate {
       usageStatsGetter: () => _sessionUsage,
       usagePayloadBuilder: _usagePayload,
       contextBreakdownBuilder: _contextBreakdownPayload,
+      checkpointsPayloadBuilder: _checkpointsPayload,
       ensureSessionStore: _ensureSessionStore,
       onInitialPrompt: (text) {
         if (!_sessionManager.titleInitialRequested &&
@@ -98,6 +101,7 @@ class WebSessionBridge implements WebServerDelegate {
       ensureSessionStore: _ensureSessionStore,
       listSkills: listSkills,
       activateSkill: activateSkill,
+      rewindTurn: rewindTurn,
       broadcast: _broadcast,
     );
   }
@@ -209,15 +213,17 @@ class WebSessionBridge implements WebServerDelegate {
   ) async {
     return switch (method) {
       WebMethod.bootstrap => _handleBootstrap(),
-      WebMethod.sessionList => _handleSessionList(),
+      WebMethod.sessionList => _handleSessionList(params),
       WebMethod.sessionCreate => await _handleSessionCreate(),
       WebMethod.sessionLoad => _handleSessionLoad(params),
       WebMethod.sessionDelete => await _handleSessionDelete(params),
       WebMethod.sessionRename => await _handleSessionRename(params),
+      WebMethod.sessionFork => _handleSessionFork(params),
       WebMethod.turnSend => _turnRunner.startTurn(params),
       WebMethod.turnCancel => {
         'cancelled': await _turnRunner.cancel(broadcastDone: true),
       },
+      WebMethod.turnRewind => await _handleTurnRewind(params),
       WebMethod.permissionReply => _turnRunner.replyPermission(params),
       WebMethod.commandRun => await _slashCommands.run(params),
       WebMethod.filesSearch => await _handleFilesSearch(params),
@@ -261,6 +267,7 @@ class WebSessionBridge implements WebServerDelegate {
       'sessions': _serializedSessions(),
       'usage': _usagePayload(),
       'contextBreakdown': _contextBreakdownPayload(),
+      'checkpoints': _checkpointsPayload(),
       'activeSessionId': _sessionManager.currentSessionId?.value,
       'messages': List<Map<String, Object?>>.from(_liveMessages),
       'touchedFiles': List<String>.from(_touchedFiles),
@@ -334,6 +341,7 @@ class WebSessionBridge implements WebServerDelegate {
     final sessions = _serializedSessions();
     final usage = _usagePayload();
     final contextBreakdown = _contextBreakdownPayload();
+    final checkpoints = _checkpointsPayload();
     final sessionId = _sessionManager.currentSessionId?.value;
     _broadcast(WebNotification.turnNotice, {
       'message': message,
@@ -344,6 +352,7 @@ class WebSessionBridge implements WebServerDelegate {
       'sessions': sessions,
       'usage': usage,
       'contextBreakdown': contextBreakdown,
+      'checkpoints': checkpoints,
     });
 
     return {
@@ -359,9 +368,17 @@ class WebSessionBridge implements WebServerDelegate {
     };
   }
 
-  Map<String, Object?> _handleSessionList() => {
-    'sessions': _serializedSessions(),
-  };
+  Map<String, Object?> _handleSessionList(Map<String, Object?> params) {
+    final query = (params['query'] as String? ?? '').trim();
+    return {
+      if (query.isNotEmpty) 'query': query,
+      'sessions': serializeSessionList(
+        _sessionManager.listSessions(),
+        sessionsDir: services.environment.sessionsDir,
+        query: query,
+      ),
+    };
+  }
 
   Future<Map<String, Object?>> _handleSessionCreate() async {
     if (_turnRunner.isBusy) {
@@ -380,16 +397,19 @@ class WebSessionBridge implements WebServerDelegate {
     final sessions = _serializedSessions();
     final usage = _usagePayload();
     final contextBreakdown = _contextBreakdownPayload();
+    final checkpoints = _checkpointsPayload();
     _broadcast(WebNotification.sessionUpdated, {
       'sessionId': null,
       'sessions': sessions,
       'usage': usage,
       'contextBreakdown': contextBreakdown,
+      'checkpoints': checkpoints,
     });
     return {
       'sessionId': null,
       'usage': usage,
       'contextBreakdown': contextBreakdown,
+      'checkpoints': checkpoints,
       'sessions': sessions,
     };
   }
@@ -473,167 +493,14 @@ class WebSessionBridge implements WebServerDelegate {
       'messages': List<Map<String, Object?>>.from(_liveMessages),
       'usage': _usagePayload(),
       'contextBreakdown': _contextBreakdownPayload(),
+      'checkpoints': _checkpointsPayload(),
       'touchedFiles': List<String>.from(_touchedFiles),
     };
   }
 
-  Future<Map<String, Object?>> _handleSessionDelete(
-    Map<String, Object?> params,
-  ) async {
-    if (_turnRunner.isBusy) {
-      throw const WebRpcException(
-        JsonRpcErrorCode.invalidRequest,
-        'Cannot delete a session while a turn is running.',
-      );
-    }
-    final sessionId = (params['sessionId'] as String? ?? '').trim();
-    if (sessionId.isEmpty) {
-      throw const WebRpcException(
-        JsonRpcErrorCode.invalidParams,
-        'sessionId is required',
-      );
-    }
-    if (_sessionManager.currentSessionId?.value == sessionId) {
-      await _resetSessionManager();
-      services.agent.clearConversation();
-      _liveMessages.clear();
-      _touchedFiles.clear();
-      _sessionUsage = UsageStats();
-    }
-    final dir = Directory(
-      services.environment.sessionDir(SessionId(sessionId)),
-    );
-    if (dir.existsSync()) {
-      dir.deleteSync(recursive: true);
-    }
-    final sessions = _serializedSessions();
-    final contextBreakdown = _contextBreakdownPayload();
-    _broadcast(WebNotification.sessionUpdated, {
-      'sessions': sessions,
-      'usage': _usagePayload(),
-      'contextBreakdown': contextBreakdown,
-    });
-    return {
-      'deleted': true,
-      'sessions': sessions,
-      'contextBreakdown': contextBreakdown,
-    };
-  }
-
-  Future<Map<String, Object?>> _handleSessionRename(
-    Map<String, Object?> params,
-  ) async {
-    final title = (params['title'] as String? ?? '').trim();
-    if (title.isEmpty) {
-      throw const WebRpcException(
-        JsonRpcErrorCode.invalidParams,
-        'title cannot be empty',
-      );
-    }
-    final requestedId = (params['sessionId'] as String? ?? '').trim();
-    final activeId = _sessionManager.currentSessionId?.value;
-    final targetId = requestedId.isNotEmpty ? requestedId : activeId;
-    if (targetId == null || targetId.isEmpty) {
-      throw const WebRpcException(
-        JsonRpcErrorCode.invalidRequest,
-        'No active session to rename yet.',
-      );
-    }
-
-    if (targetId == activeId && _sessionManager.currentStore != null) {
-      _sessionManager.markManuallyRenamed();
-      await _sessionManager.renameTitle(title);
-    } else {
-      final meta = SessionStore.findSession(
-        services.environment.sessionsDir,
-        targetId,
-      );
-      if (meta == null) {
-        throw WebRpcException(
-          JsonRpcErrorCode.invalidParams,
-          'Session "$targetId" not found.',
-        );
-      }
-      final store = SessionStore(
-        sessionDir: services.environment.sessionDir(meta.id),
-        meta: meta,
-      );
-      store.setTitle(
-        title,
-        source: SessionTitleSource.user,
-        state: SessionTitleState.stable,
-        renamedAt: DateTime.now().toUtc(),
-      );
-    }
-
-    final sessions = _serializedSessions();
-    _broadcast(WebNotification.sessionUpdated, {'sessions': sessions});
-    return {'sessionId': targetId, 'title': title, 'sessions': sessions};
-  }
-
-  List<Map<String, Object?>> _serializedSessions() => serializeSessionList(
-    _sessionManager.listSessions(),
-    sessionsDir: services.environment.sessionsDir,
-  );
-
-  Future<Map<String, Object?>> _handleFilesSearch(
-    Map<String, Object?> params,
-  ) async {
-    final query = (params['query'] as String? ?? '').trim();
-    final files = await searchWorkspaceFiles(
-      services.environment.cwd,
-      query: query,
-    );
-    return {'files': files};
-  }
-
-  void _ensureSessionStore() {
-    _sessionManager.ensureSessionStore(
-      cwd: services.environment.cwd,
-      modelRef: _config.activeModel.toString(),
-    );
-    _sessionManager.updateSessionReasoning(
-      effort: _config.reasoning.effort,
-      showThoughts: _config.reasoning.showThoughts,
-    );
-  }
-
-  Map<String, Object?> _usagePayload() => serializeUsageSnapshot(
-    usage: _sessionUsage,
-    agent: services.agent,
-    config: _config,
-  );
-
-  Map<String, Object?> _contextBreakdownPayload() =>
-      serializeContextBreakdown(services: services, config: _config);
-}
-
-/// Thin per-WebSocket adapter that attaches and detaches one client notifier
-/// against the shared [WebSessionBridge] without tearing down the live session.
-class _WebConnectionAdapter implements WebServerDelegate {
-  _WebConnectionAdapter(this._bridge);
-
-  final WebSessionBridge _bridge;
-  WebNotifyFn? _notifier;
-
-  @override
-  void attachNotifier(WebNotifyFn notify) {
-    _notifier = notify;
-    _bridge._addNotifier(notify);
-  }
-
-  @override
-  Future<Map<String, Object?>> handleRequest(
-    String method,
-    Map<String, Object?> params,
-  ) => _bridge.handleRequest(method, params);
-
-  @override
-  Future<void> dispose() async {
-    final fn = _notifier;
-    if (fn != null) {
-      _bridge._removeNotifier(fn);
-      _notifier = null;
-    }
-  }
+  /// Rewinds workspace file edits back to [checkpointId] (or the most recent
+  /// checkpoint when omitted), broadcasting a `turn.notice` summary and updated
+  /// `checkpoints` list to all connected tabs.
+  Future<Map<String, Object?>> rewindTurn({int? checkpointId}) =>
+      _rewindTurnImpl(checkpointId: checkpointId);
 }

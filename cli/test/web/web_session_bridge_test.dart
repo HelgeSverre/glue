@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue/src/web/web_diff.dart';
@@ -12,9 +13,11 @@ import 'package:test/test.dart';
 
 class _QueuedLlmClient extends LlmClient {
   final List<List<LlmChunk>> responses = [];
+  final List<List<Message>> capturedMessages = [];
 
   @override
   Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) async* {
+    capturedMessages.add(List<Message>.from(messages));
     if (responses.isEmpty) return;
     for (final chunk in responses.removeAt(0)) {
       yield chunk;
@@ -882,6 +885,487 @@ Body.
       expect(replayedCall['targetName'], 'demo__deploy');
       expect(replayedCall['targetSummary'], 'deploy prod');
       expect(replayedCall['arg'], 'demo__deploy · deploy prod');
+    });
+
+    test('turn.send decodes multimodal base64 images into ImageParts, stores lightweight metadata, and rejects invalid/oversized payloads', () async {
+      final (services, tempDir) = await _createTestServices(
+        envVars: const {'ANTHROPIC_API_KEY': 'sk-ant-test'},
+      );
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final llm = _QueuedLlmClient()
+        ..responses.add([
+          TextDelta('I see a 1x1 PNG screenshot.'),
+          UsageInfo(inputTokens: 90, outputTokens: 15),
+        ]);
+      services.agent.llm = llm;
+
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      final doneCompleter = Completer<Map<String, Object?>>();
+      bridge.attachNotifier((method, params) {
+        if (method == WebNotification.turnDone && !doneCompleter.isCompleted) {
+          doneCompleter.complete(params);
+        }
+      });
+
+      // 1. Reject unsupported MIME type cleanly.
+      await expectLater(
+        bridge.handleRequest(WebMethod.turnSend, {
+          'text': 'Check this file',
+          'images': [
+            {
+              'mimeType': 'image/svg+xml',
+              'data': base64Encode(utf8.encode('<svg/>')),
+              'name': 'bad.svg',
+            },
+          ],
+        }),
+        throwsA(
+          isA<WebRpcException>().having(
+            (e) => e.message,
+            'message',
+            contains('Unsupported image MIME type'),
+          ),
+        ),
+      );
+
+      // 2. Reject >4 images cleanly.
+      final tinyPng = <int>[137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0];
+      final tinyPngB64 = base64Encode(tinyPng);
+      await expectLater(
+        bridge.handleRequest(WebMethod.turnSend, {
+          'text': 'Too many images',
+          'images': [
+            for (var i = 0; i < 5; i++)
+              {'mimeType': 'image/png', 'data': tinyPngB64, 'name': '$i.png'},
+          ],
+        }),
+        throwsA(
+          isA<WebRpcException>().having(
+            (e) => e.message,
+            'message',
+            contains('At most 4 images'),
+          ),
+        ),
+      );
+
+      // 3. Reject oversized (>10 MB) image payload cleanly.
+      final oversizedB64 = 'A' * (((10 * 1024 * 1024 + 2) ~/ 3) * 4 + 256);
+      await expectLater(
+        bridge.handleRequest(WebMethod.turnSend, {
+          'text': 'Huge image',
+          'images': [
+            {'mimeType': 'image/png', 'data': oversizedB64, 'name': 'huge.png'},
+          ],
+        }),
+        throwsA(
+          isA<WebRpcException>().having(
+            (e) => e.message,
+            'message',
+            contains('10 MB'),
+          ),
+        ),
+      );
+
+      // 4. Valid multimodal turn forwards [TextPart, ImagePart] to AgentCore
+      // and records lightweight metadata (without raw base64) in JSONL + live state.
+      final sendRes = await bridge.handleRequest(WebMethod.turnSend, {
+        'text': 'Describe this mockup',
+        'images': [
+          {'mimeType': 'image/png', 'data': tinyPngB64, 'name': 'mockup.png'},
+        ],
+      });
+      expect(sendRes['accepted'], isTrue);
+      expect(sendRes['userMessageIndex'], 0);
+      final sessionId = sendRes['sessionId']! as String;
+
+      await doneCompleter.future.timeout(const Duration(seconds: 5));
+
+      expect(llm.capturedMessages, isNotEmpty);
+      final sentUserMsg = llm.capturedMessages.first.firstWhere(
+        (m) => m.role == Role.user,
+      );
+      expect(sentUserMsg.contentParts, isNotNull);
+      expect(sentUserMsg.contentParts!.length, 2);
+      expect(sentUserMsg.contentParts![0], isA<TextPart>());
+      expect(
+        (sentUserMsg.contentParts![0] as TextPart).text,
+        'Describe this mockup',
+      );
+      expect(sentUserMsg.contentParts![1], isA<ImagePart>());
+      final imgPart = sentUserMsg.contentParts![1] as ImagePart;
+      expect(imgPart.mimeType, 'image/png');
+      expect(imgPart.bytes, tinyPng);
+
+      // Persisted JSONL has lightweight metadata only (no raw base64 blob).
+      final rawEvents = SessionStore.loadConversation(
+        services.environment.sessionDir(SessionId(sessionId)),
+      );
+      final userEvent = rawEvents.firstWhere(
+        (e) => e['type'] == 'user_message',
+      );
+      final persistedImages = (userEvent['images']! as List)
+          .cast<Map<String, dynamic>>();
+      expect(persistedImages.single['name'], 'mockup.png');
+      expect(persistedImages.single['mimeType'], 'image/png');
+      expect(persistedImages.single['bytes'], tinyPng.length);
+      expect(persistedImages.single.containsKey('data'), isFalse);
+
+      // Bootstrap and reloaded transcript both preserve image metadata + userMessageIndex.
+      final boot = await bridge.handleRequest(WebMethod.bootstrap, const {});
+      final bootUser = (boot['messages']! as List)
+          .cast<Map<String, Object?>>()
+          .firstWhere((m) => m['role'] == 'user');
+      expect(bootUser['userMessageIndex'], 0);
+      expect((bootUser['images']! as List).length, 1);
+
+      await bridge.handleRequest(WebMethod.sessionCreate, const {});
+      final reloaded = await bridge.handleRequest(WebMethod.sessionLoad, {
+        'sessionId': sessionId,
+      });
+      final reloadedUser = (reloaded['messages']! as List)
+          .cast<Map<String, Object?>>()
+          .firstWhere((m) => m['role'] == 'user');
+      expect(reloadedUser['userMessageIndex'], 0);
+      final reloadedImgs = (reloadedUser['images']! as List)
+          .cast<Map<String, Object?>>();
+      expect(reloadedImgs.single['name'], 'mockup.png');
+      expect(reloadedImgs.single['bytes'], tinyPng.length);
+    });
+
+    test('session.fork branches at userMessageIndex, updates state, and preserves source session', () async {
+      final (services, tempDir) = await _createTestServices(
+        envVars: const {'ANTHROPIC_API_KEY': 'sk-ant-test'},
+      );
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final llm = _QueuedLlmClient()
+        ..responses.add([
+          TextDelta('First reply.'),
+          UsageInfo(inputTokens: 50, outputTokens: 10),
+        ])
+        ..responses.add([
+          TextDelta('Second reply.'),
+          UsageInfo(inputTokens: 80, outputTokens: 12),
+        ]);
+      services.agent.llm = llm;
+
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      Completer<Map<String, Object?>> doneCompleter = Completer();
+      final sessionUpdates = <Map<String, Object?>>[];
+      bridge.attachNotifier((method, params) {
+        if (method == WebNotification.turnDone && !doneCompleter.isCompleted) {
+          doneCompleter.complete(params);
+        }
+        if (method == WebNotification.sessionUpdated) {
+          sessionUpdates.add(params);
+        }
+      });
+
+      // Turn 0
+      final firstSend = await bridge.handleRequest(WebMethod.turnSend, {
+        'text': 'First question',
+      });
+      final origSessionId = firstSend['sessionId']! as String;
+      await doneCompleter.future.timeout(const Duration(seconds: 5));
+
+      // Turn 1
+      doneCompleter = Completer();
+      await bridge.handleRequest(WebMethod.turnSend, {
+        'text': 'Second question to branch from',
+      });
+      await doneCompleter.future.timeout(const Duration(seconds: 5));
+
+      // Fork from userMessageIndex 1 (keeps turn 0, returns turn 1 as draftText).
+      sessionUpdates.clear();
+      final forked = await bridge.handleRequest(WebMethod.sessionFork, {
+        'userMessageIndex': 1,
+      });
+      final forkedId = forked['sessionId']! as String;
+      expect(forkedId, isNot(origSessionId));
+      expect(forked['forkedFrom'], origSessionId);
+      expect(forked['draftText'], 'Second question to branch from');
+      expect((forked['session']! as Map)['id'], forkedId);
+      expect(forked['checkpoints'], isA<List<Object?>>());
+      expect(forked['contextBreakdown'], isA<Map<String, Object?>>());
+
+      final forkedMsgs = (forked['messages']! as List)
+          .cast<Map<String, Object?>>();
+      final userMsgs = forkedMsgs.where((m) => m['role'] == 'user').toList();
+      expect(userMsgs.length, 1);
+      expect(userMsgs.single['text'], 'First question');
+      expect(userMsgs.single['userMessageIndex'], 0);
+      expect(
+        forkedMsgs.any(
+          (m) => m['role'] == 'assistant' && m['text'] == 'First reply.',
+        ),
+        isTrue,
+      );
+      expect(forkedMsgs.any((m) => m['text'] == 'Second reply.'), isFalse);
+
+      // Broadcast session.updated included the forked session and sessions list.
+      expect(sessionUpdates.any((u) => u['sessionId'] == forkedId), isTrue);
+
+      // Original session remains untouched on disk with both turns.
+      final origEvents = SessionStore.loadConversation(
+        services.environment.sessionDir(SessionId(origSessionId)),
+      );
+      expect(origEvents.where((e) => e['type'] == 'user_message').length, 2);
+
+      // Out-of-range userMessageIndex fails cleanly.
+      await expectLater(
+        bridge.handleRequest(WebMethod.sessionFork, {'userMessageIndex': 9}),
+        throwsA(isA<WebRpcException>()),
+      );
+    });
+
+    test('session.list with query matches persisted transcript text and returns matchSnippet', () async {
+      final (services, tempDir) = await _createTestServices();
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      const s1Id = SessionId('1798517100001-1111-find01');
+      final s1 = SessionStore(
+        sessionDir: services.environment.sessionDir(s1Id),
+        meta: SessionMeta(
+          id: s1Id,
+          cwd: services.environment.cwd,
+          modelRef: 'anthropic/claude-sonnet-5-6',
+          title: 'Database Migration Notes',
+          startTime: DateTime.utc(2026, 12, 29, 5, 0),
+        ),
+      );
+      s1.logEvent('user_message', {
+        'text': 'How do we handle connection pooling?',
+      });
+      s1.logEvent('assistant_message', {
+        'text': 'Enable PgBouncer transaction pooling with statement_cache_size set to zero.',
+      });
+
+      const s2Id = SessionId('1798517100002-2222-find02');
+      final s2 = SessionStore(
+        sessionDir: services.environment.sessionDir(s2Id),
+        meta: SessionMeta(
+          id: s2Id,
+          cwd: services.environment.cwd,
+          modelRef: 'anthropic/claude-sonnet-5-6',
+          title: 'CSS Layout Polish',
+          startTime: DateTime.utc(2026, 12, 29, 6, 0),
+        ),
+      );
+      s2.logEvent('user_message', {'text': 'Tighten sidebar spacing'});
+      s2.logEvent('assistant_message', {'text': 'Updated padding tokens.'});
+
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => _QueuedLlmClient(),
+      );
+      addTearDown(bridge.shutdown);
+
+      // Search for phrase appearing ONLY inside assistant_message of s1.
+      final res = await bridge.handleRequest(WebMethod.sessionList, {
+        'query': 'pgbouncer',
+      });
+      final matches = (res['sessions']! as List).cast<Map<String, Object?>>();
+      expect(matches.length, 1);
+      expect(matches.single['id'], s1Id.value);
+      expect(
+        matches.single['matchSnippet'],
+        contains('PgBouncer transaction pooling'),
+      );
+
+      // Metadata match by title still works without reading unrelated sessions.
+      final metaRes = await bridge.handleRequest(WebMethod.sessionList, {
+        'query': 'CSS Layout',
+      });
+      final metaMatches = (metaRes['sessions']! as List)
+          .cast<Map<String, Object?>>();
+      expect(metaMatches.map((m) => m['id']), [s2Id.value]);
+    });
+
+    test('turn.rewind and /rewind restore workspace files via TurnCheckpointTracker and update checkpoints', () async {
+      final (services, tempDir) = await _createTestServices(
+        envVars: const {'ANTHROPIC_API_KEY': 'sk-ant-test'},
+      );
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final mainPath = p.join(services.environment.cwd, 'lib_main.dart');
+      final createdPath = p.join(services.environment.cwd, 'created.txt');
+
+      final llm = _QueuedLlmClient()
+        // Turn 1: edit lib_main.dart ("old" -> "v1")
+        ..responses.add([
+          ToolCallComplete(
+            ToolCall(
+              id: const ToolCallId('tc-cp-1'),
+              name: 'edit_file',
+              arguments: {
+                'path': mainPath,
+                'old_string': 'print("old");',
+                'new_string': 'print("v1");',
+              },
+            ),
+          ),
+          UsageInfo(inputTokens: 100, outputTokens: 20),
+        ])
+        ..responses.add([
+          TextDelta('Applied v1 edit.'),
+          UsageInfo(inputTokens: 120, outputTokens: 10),
+        ])
+        // Turn 2: edit lib_main.dart ("v1" -> "v2") and create created.txt
+        ..responses.add([
+          ToolCallComplete(
+            ToolCall(
+              id: const ToolCallId('tc-cp-2'),
+              name: 'edit_file',
+              arguments: {
+                'path': mainPath,
+                'old_string': 'print("v1");',
+                'new_string': 'print("v2");',
+              },
+            ),
+          ),
+          ToolCallComplete(
+            ToolCall(
+              id: const ToolCallId('tc-cp-3'),
+              name: 'write_file',
+              arguments: {'path': createdPath, 'content': 'fresh file\n'},
+            ),
+          ),
+          UsageInfo(inputTokens: 150, outputTokens: 25),
+        ])
+        ..responses.add([
+          TextDelta('Applied v2 and created file.'),
+          UsageInfo(inputTokens: 180, outputTokens: 10),
+        ]);
+      services.agent.llm = llm;
+
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      Completer<Map<String, Object?>> doneCompleter = Completer();
+      final notices = <Map<String, Object?>>[];
+      final sessionUpdates = <Map<String, Object?>>[];
+      bridge.attachNotifier((method, params) {
+        if (method == WebNotification.turnDone && !doneCompleter.isCompleted) {
+          doneCompleter.complete(params);
+        }
+        if (method == WebNotification.turnNotice) notices.add(params);
+        if (method == WebNotification.sessionUpdated) {
+          sessionUpdates.add(params);
+        }
+      });
+
+      // Execute Turn 1 (auto approval) -> checkpoint #1.
+      await bridge.handleRequest(WebMethod.turnSend, {
+        'text': 'Change to v1',
+        'approvalMode': 'auto',
+      });
+      final done1 = await doneCompleter.future.timeout(
+        const Duration(seconds: 5),
+      );
+      final cps1 = (done1['checkpoints']! as List).cast<Map<String, Object?>>();
+      expect(cps1.length, 1);
+      expect(cps1.single['id'], 1);
+      expect(File(mainPath).readAsStringSync(), contains('print("v1");'));
+
+      // Execute Turn 2 (auto approval) -> checkpoint #2.
+      doneCompleter = Completer();
+      await bridge.handleRequest(WebMethod.turnSend, {
+        'text': 'Change to v2 and add created.txt',
+        'approvalMode': 'auto',
+      });
+      final done2 = await doneCompleter.future.timeout(
+        const Duration(seconds: 5),
+      );
+      final cps2 = (done2['checkpoints']! as List).cast<Map<String, Object?>>();
+      expect(cps2.length, 2);
+      expect(File(mainPath).readAsStringSync(), contains('print("v2");'));
+      expect(File(createdPath).existsSync(), isTrue);
+
+      // `/rewind list` lists both checkpoints cleanly.
+      final listCmd = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/rewind list',
+      });
+      expect(listCmd['ok'], isTrue);
+      expect(listCmd['message']! as String, contains('#2'));
+      expect(listCmd['message']! as String, contains('#1'));
+
+      // `turn.rewind` without checkpointId rewinds latest (#2):
+      // restores lib_main.dart to v1 and deletes created.txt.
+      notices.clear();
+      sessionUpdates.clear();
+      final rewindLatest = await bridge.handleRequest(
+        WebMethod.turnRewind,
+        const {},
+      );
+      expect(rewindLatest['ok'], isTrue);
+      expect(rewindLatest['checkpointId'], 2);
+      expect(File(mainPath).readAsStringSync(), contains('print("v1");'));
+      expect(File(createdPath).existsSync(), isFalse);
+      final remainingAfterFirst = (rewindLatest['checkpoints']! as List)
+          .cast<Map<String, Object?>>();
+      expect(remainingAfterFirst.length, 1);
+      expect(remainingAfterFirst.single['id'], 1);
+      expect(
+        notices.any(
+          (n) => (n['message'] as String).contains('Rewound to checkpoint #2'),
+        ),
+        isTrue,
+      );
+      expect(
+        sessionUpdates.any((u) => (u['checkpoints'] as List?)?.length == 1),
+        isTrue,
+      );
+
+      // `/rewind 1` rewinds checkpoint #1 back to "old" and clears checkpoints.
+      final slashRewind = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/rewind 1',
+      });
+      expect(slashRewind['ok'], isTrue);
+      expect(File(mainPath).readAsStringSync(), contains('print("old");'));
+      expect(slashRewind['checkpoints']! as List, isEmpty);
+
+      // Bootstrap reflects empty checkpoints now.
+      final bootAfter = await bridge.handleRequest(
+        WebMethod.bootstrap,
+        const {},
+      );
+      expect(bootAfter['checkpoints']! as List, isEmpty);
+
+      // `/rewind` when empty returns a clean failure message.
+      final emptyRewind = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/rewind',
+      });
+      expect(emptyRewind['ok'], isFalse);
+      expect(
+        emptyRewind['message']! as String,
+        contains('No file-edit checkpoints'),
+      );
     });
   });
 }

@@ -7,6 +7,7 @@
     { cmd: '/skills',    desc: 'Browse skills, diagnostics, or activate one', argHint: '[name | diagnostics]' },
     { cmd: '/context',   desc: 'Show live context token breakdown', argHint: '' },
     { cmd: '/compact',   desc: 'Compact older context', argHint: '[focus]' },
+    { cmd: '/rewind',    desc: 'Undo file edits from recent turns', argHint: '[last | id]' },
     { cmd: '/rename',    desc: 'Rename current chat', argHint: '<title>' },
     { cmd: '/provider',  desc: 'Connect, test, or disconnect providers', argHint: 'list|add|remove|test' },
     { cmd: '/clear',     desc: 'Start a fresh session', argHint: '' },
@@ -17,6 +18,9 @@
 
   const META_LINE_RE = /^(\s*)(✓|✗|!|·) (.*)$/;
   const PROJECT_SKILL_SOURCES = new Set(['project', 'project-agents', 'project-claude']);
+  const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+  const MAX_ATTACH_IMAGES = 4;
+  const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
 
   const PAGE_LIMIT = 6;
   const PREF_WIDTH = 'glue.web.sidebarWidth';
@@ -70,7 +74,15 @@
     pendingApproval: null,
     usage: { input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0, ctxLimit: 0, thresholdPct: 85 },
     contextBreakdown: null,
+    checkpoints: [],
     touchedFiles: [],
+    pendingImages: [],
+    queuedPrompts: [],
+    queuePaused: false,
+    sessionSearchQuery: '',
+    sessionSearchResults: null,
+    sessionSearchTimer: null,
+    sessionSearchSeq: 0,
     acOpen: false,
     acItems: [],
     acIndex: 0,
@@ -84,6 +96,8 @@
   let reconnectDelay = 500;
   let activeAssistant = null;
   let suppressScrollSync = false;
+  let attachmentIdCounter = 0;
+  let queueIdCounter = 0;
   const STICKY_BOTTOM_EPSILON = 24;
 
   const $ = (id) => document.getElementById(id);
@@ -176,6 +190,7 @@
     state.sessions = boot.sessions || [];
     state.usage = { ...state.usage, ...(boot.usage || {}) };
     if (boot.contextBreakdown) state.contextBreakdown = boot.contextBreakdown;
+    state.checkpoints = Array.isArray(boot.checkpoints) ? boot.checkpoints : [];
     state.activeSessionId = boot.activeSessionId || null;
     if (!state.expandedInitialized) {
       state.expandedInitialized = true;
@@ -207,15 +222,20 @@
       const res = await rpc('session.delete', { sessionId });
       if (res.sessions) state.sessions = res.sessions;
       if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
+      if (Array.isArray(res.checkpoints)) state.checkpoints = res.checkpoints;
       if (wasActive) {
         state.activeSessionId = null;
         state.messages = [];
         state.touchedFiles = [];
+        state.checkpoints = [];
         state.pendingApproval = null;
+        state.queuedPrompts = [];
+        state.queuePaused = false;
         activeAssistant = null;
         state.usage = { ...state.usage, input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0 };
       }
       state.confirmDeleteId = null;
+      refreshSessionSearchIfActive();
       renderAll();
     } catch (err) {
       addNotice(`Could not delete session: ${err.message}`, true);
@@ -235,14 +255,73 @@
       state.messages = res.messages || [];
       state.usage = { ...state.usage, ...(res.usage || {}) };
       if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
+      state.checkpoints = Array.isArray(res.checkpoints) ? res.checkpoints : [];
       state.touchedFiles = res.touchedFiles || [];
       state.pendingApproval = null;
+      state.queuedPrompts = [];
+      state.queuePaused = false;
       activeAssistant = null;
       state.autoScroll = true;
       renderAll();
       scrollBottom();
     } catch (err) {
       addNotice(`Could not load session: ${err.message}`, true);
+    }
+  }
+
+  async function forkFromMessage(userMessageIndex) {
+    if (state.busy || !state.activeSessionId) return;
+    try {
+      const res = await rpc('session.fork', { userMessageIndex });
+      state.activeSessionId = res.sessionId || res.session?.id || state.activeSessionId;
+      state.activeModel = res.activeModel || state.activeModel;
+      state.activeEffort = res.reasoningEffort || state.activeEffort;
+      state.activeEfforts = res.supportedEfforts || state.activeEfforts;
+      state.providerConnected = res.providerConnected !== false;
+      state.providerId = state.activeModel.split('/')[0] || '';
+      if (res.sessions) state.sessions = res.sessions;
+      state.messages = res.messages || [];
+      state.usage = { ...state.usage, ...(res.usage || {}) };
+      if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
+      state.checkpoints = Array.isArray(res.checkpoints) ? res.checkpoints : [];
+      state.touchedFiles = res.touchedFiles || [];
+      state.pendingApproval = null;
+      state.queuedPrompts = [];
+      state.queuePaused = false;
+      activeAssistant = null;
+      state.autoScroll = true;
+
+      if (res.draftText) {
+        const inp = $('composerInput');
+        if (!inp.value.trim()) {
+          inp.value = res.draftText;
+          autoResize(inp);
+        }
+      }
+      state.messages.push({
+        role: 'notice',
+        text: `✓ Forked session from turn #${userMessageIndex + 1}`,
+        isError: false,
+      });
+      refreshSessionSearchIfActive();
+      renderAll();
+      scrollBottom();
+      $('composerInput').focus();
+    } catch (err) {
+      addNotice(`Could not fork session: ${err.message || err}`, true);
+    }
+  }
+
+  async function rewindLastCheckpoint(checkpointId = null) {
+    if (state.busy) return;
+    try {
+      const params = checkpointId != null ? { checkpointId } : {};
+      const res = await rpc('turn.rewind', params);
+      if (Array.isArray(res.checkpoints)) state.checkpoints = res.checkpoints;
+      if (res.message && !res.notified) addNotice(res.message, res.ok === false);
+      renderAll();
+    } catch (err) {
+      addNotice(`Could not rewind: ${err.message || err}`, true);
     }
   }
 
@@ -253,8 +332,11 @@
       state.activeSessionId = res.sessionId || null;
       state.messages = [];
       state.pendingApproval = null;
+      state.queuedPrompts = [];
+      state.queuePaused = false;
       activeAssistant = null;
       state.touchedFiles = [];
+      state.checkpoints = Array.isArray(res.checkpoints) ? res.checkpoints : [];
       state.usage = { ...state.usage, input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0, ...(res.usage || {}) };
       if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
       if (res.sessions) state.sessions = res.sessions;
@@ -366,6 +448,7 @@
         activeAssistant = null;
         state.busy = false;
         state.pendingApproval = null;
+        if (state.queuedPrompts.length > 0) state.queuePaused = true;
         addNotice(p.message || 'Turn failed', true);
         if (p.authRequired && p.providerId) {
           state.providerConnected = false;
@@ -381,9 +464,17 @@
         state.pendingApproval = null;
         if (p.usage) state.usage = { ...state.usage, ...p.usage };
         if (p.contextBreakdown) state.contextBreakdown = p.contextBreakdown;
+        if (Array.isArray(p.checkpoints)) state.checkpoints = p.checkpoints;
         if (p.sessions) state.sessions = p.sessions;
         if (p.sessionId) state.activeSessionId = p.sessionId;
+        if (p.cancelled) {
+          state.queuedPrompts = [];
+          state.queuePaused = false;
+        }
         renderAll();
+        if (!state.busy && !p.cancelled && !state.queuePaused && state.queuedPrompts.length > 0) {
+          drainNextQueuedPrompt();
+        }
         break;
       }
       case 'session.updated': {
@@ -399,6 +490,7 @@
         if (p.providers) state.providers = p.providers;
         if (p.usage) state.usage = { ...state.usage, ...p.usage };
         if (p.contextBreakdown) state.contextBreakdown = p.contextBreakdown;
+        if (Array.isArray(p.checkpoints)) state.checkpoints = p.checkpoints;
         renderAll();
         break;
       }
@@ -415,15 +507,196 @@
     renderTranscript();
   }
 
-  /* ─── Sending Prompts & Slash Commands ──────────────────────────────── */
-  async function submitComposer() {
-    if (state.busy) {
-      await cancelTurn();
+  /* ─── Image Attachments & Follow-Up Queue ───────────────────────────── */
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    if (bytes >= 1024) return (bytes / 1024).toFixed(bytes >= 10 * 1024 ? 0 : 1) + ' KB';
+    return `${bytes} B`;
+  }
+
+  function addImageFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    let remaining = MAX_ATTACH_IMAGES - state.pendingImages.length;
+    if (remaining <= 0) {
+      addNotice(`At most ${MAX_ATTACH_IMAGES} images can be attached per message.`, true);
       return;
     }
+
+    for (const file of files) {
+      if (remaining <= 0) {
+        addNotice(`At most ${MAX_ATTACH_IMAGES} images can be attached per message.`, true);
+        break;
+      }
+      const mimeType = (file.type || '').toLowerCase();
+      if (!ALLOWED_IMAGE_MIME.has(mimeType)) {
+        addNotice(`Unsupported image "${file.name || mimeType || 'file'}". Allowed: PNG, JPEG, WebP, GIF.`, true);
+        continue;
+      }
+      if (file.size > MAX_ATTACH_BYTES) {
+        addNotice(`Image "${file.name || 'image'}" exceeds the 10 MB limit.`, true);
+        continue;
+      }
+      remaining--;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        const commaIdx = dataUrl.indexOf(',');
+        if (commaIdx < 0) return;
+        const data = dataUrl.slice(commaIdx + 1);
+        const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'img';
+        const name = (file.name && file.name.trim()) ? file.name.trim() : `pasted-image-${++attachmentIdCounter}.${ext}`;
+        if (state.pendingImages.length >= MAX_ATTACH_IMAGES) return;
+        state.pendingImages.push({
+          id: ++attachmentIdCounter,
+          name,
+          mimeType,
+          bytes: file.size || Math.floor((data.length * 3) / 4),
+          data,
+          dataUrl,
+        });
+        renderAttachmentStrip();
+        updateSendButton();
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  function renderAttachmentStrip() {
+    const strip = $('attachmentStrip');
+    const attachBtn = $('attachImageBtn');
+    if (!strip) return;
+    const items = state.pendingImages;
+    strip.innerHTML = '';
+    strip.classList.toggle('hidden', items.length === 0);
+    if (attachBtn) attachBtn.classList.toggle('has-items', items.length > 0);
+    if (!items.length) return;
+
+    for (const img of items) {
+      const chip = document.createElement('div');
+      chip.className = 'attachment-chip';
+      chip.innerHTML = `
+        <img class="attachment-thumb" src="${escapeHtml(img.dataUrl)}" alt="${escapeHtml(img.name)}" />
+        <span class="attachment-info">
+          <span class="attachment-name" title="${escapeHtml(img.name)}">${escapeHtml(img.name)}</span>
+          <span class="attachment-size num">${escapeHtml(formatBytes(img.bytes))}</span>
+        </span>
+        <button type="button" class="attachment-remove" aria-label="Remove ${escapeHtml(img.name)}" title="Remove">×</button>
+      `;
+      chip.querySelector('.attachment-remove').addEventListener('click', () => {
+        state.pendingImages = state.pendingImages.filter((x) => x.id !== img.id);
+        renderAttachmentStrip();
+        updateSendButton();
+      });
+      strip.appendChild(chip);
+    }
+  }
+
+  function renderQueueStrip() {
+    const strip = $('queueStrip');
+    if (!strip) return;
+    const items = state.queuedPrompts;
+    strip.innerHTML = '';
+    strip.classList.toggle('hidden', items.length === 0);
+    if (!items.length) return;
+
+    const head = document.createElement('div');
+    head.className = 'queue-head';
+    head.innerHTML = `
+      <span class="queue-head-left">
+        <span class="queue-title num">Queued (${items.length})</span>
+        ${state.queuePaused ? '<span class="queue-paused">paused after error</span>' : '<span>auto-sends on turn end</span>'}
+      </span>
+      <span class="queue-head-actions">
+        ${state.queuePaused && !state.busy ? '<button type="button" class="mono link-btn" data-qact="resume">send next</button>' : ''}
+        <button type="button" class="mono link-btn" data-qact="clear">clear</button>
+      </span>
+    `;
+    head.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.qact === 'clear') {
+        state.queuedPrompts = [];
+        state.queuePaused = false;
+        renderQueueStrip();
+      } else if (btn.dataset.qact === 'resume') {
+        state.queuePaused = false;
+        drainNextQueuedPrompt();
+      }
+    });
+    strip.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'queue-items';
+    items.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'queue-item';
+      const imgCount = item.images?.length || 0;
+      const snippet = item.text
+        ? item.text.replace(/\s+/g, ' ').trim()
+        : (imgCount === 1 ? item.images[0].name : `${imgCount} images`);
+      row.innerHTML = `
+        <span class="queue-item-idx num">${idx + 1}.</span>
+        <span class="queue-item-text" title="${escapeHtml(snippet)}">${escapeHtml(snippet)}</span>
+        ${imgCount > 0 ? `<span class="queue-item-badge num">${imgCount} img</span>` : ''}
+        <button type="button" class="attachment-remove" aria-label="Remove queued message" title="Remove">×</button>
+      `;
+      row.querySelector('.attachment-remove').addEventListener('click', () => {
+        state.queuedPrompts = state.queuedPrompts.filter((q) => q.id !== item.id);
+        if (state.queuedPrompts.length === 0) state.queuePaused = false;
+        renderQueueStrip();
+      });
+      list.appendChild(row);
+    });
+    strip.appendChild(list);
+  }
+
+  function drainNextQueuedPrompt() {
+    if (state.busy || state.queuedPrompts.length === 0) return;
+    const next = state.queuedPrompts.shift();
+    state.queuePaused = false;
+    renderQueueStrip();
+    if (next) sendPromptNow(next);
+  }
+
+  /* ─── Sending Prompts & Slash Commands ──────────────────────────────── */
+  function hasDraftContent() {
+    const val = $('composerInput')?.value.trim() || '';
+    return (val.length > 0 && !val.startsWith('/')) || state.pendingImages.length > 0;
+  }
+
+  async function submitComposer(options = {}) {
     const input = $('composerInput');
     const raw = input.value.trim();
-    if (!raw) return;
+    const hasImages = state.pendingImages.length > 0;
+
+    if (state.busy) {
+      if (options.fromSendButton) {
+        await cancelTurn();
+        return;
+      }
+      if (raw.startsWith('/')) {
+        input.value = '';
+        autoResize(input);
+        closeAc();
+        await executeSlash(raw);
+        return;
+      }
+      if (!raw && !hasImages) return;
+      const images = state.pendingImages.splice(0);
+      state.queuedPrompts.push({ id: ++queueIdCounter, text: raw, images });
+      state.queuePaused = false;
+      input.value = '';
+      autoResize(input);
+      closeAc();
+      renderAttachmentStrip();
+      renderQueueStrip();
+      updateSendButton();
+      return;
+    }
+
+    if (!raw && !hasImages) return;
     input.value = '';
     autoResize(input);
     closeAc();
@@ -433,7 +706,29 @@
       return;
     }
 
-    state.messages.push({ role: 'user', text: raw });
+    const images = state.pendingImages.splice(0);
+    renderAttachmentStrip();
+    await sendPromptNow({ text: raw, images });
+  }
+
+  async function sendPromptNow({ text, images = [] }) {
+    const userMessageIndex = state.messages.filter((m) => m.role === 'user').length;
+    const userMsg = {
+      role: 'user',
+      text,
+      userMessageIndex,
+      ...(images.length
+        ? {
+            images: images.map(({ name, mimeType, bytes, dataUrl }) => ({
+              name,
+              mimeType,
+              bytes,
+              dataUrl,
+            })),
+          }
+        : {}),
+    };
+    state.messages.push(userMsg);
     state.busy = true;
     state.autoScroll = true;
     activeAssistant = null;
@@ -441,11 +736,23 @@
     scrollBottom();
 
     try {
-      await rpc('turn.send', {
+      const payload = {
         sessionId: state.activeSessionId,
-        text: raw,
+        text,
         approvalMode: state.approvalMode,
-      });
+      };
+      if (images.length) {
+        payload.images = images.map(({ name, mimeType, data }) => ({
+          name,
+          mimeType,
+          data,
+        }));
+      }
+      const res = await rpc('turn.send', payload);
+      if (typeof res?.userMessageIndex === 'number') {
+        userMsg.userMessageIndex = res.userMessageIndex;
+      }
+      if (res?.sessionId) state.activeSessionId = res.sessionId;
     } catch (err) {
       state.busy = false;
       if (activeAssistant) activeAssistant.streaming = false;
@@ -456,6 +763,9 @@
   }
 
   async function cancelTurn() {
+    state.queuedPrompts = [];
+    state.queuePaused = false;
+    renderQueueStrip();
     if (!state.busy) return;
     try {
       await rpc('turn.cancel', { sessionId: state.activeSessionId });
@@ -522,6 +832,7 @@
       if (res.sessionId) state.activeSessionId = res.sessionId;
       if (res.usage) state.usage = { ...state.usage, ...res.usage };
       if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
+      if (Array.isArray(res.checkpoints)) state.checkpoints = res.checkpoints;
       if (res.message && !res.notified) addNotice(res.message, res.ok === false);
       renderAll();
     } catch (err) {
@@ -1114,6 +1425,7 @@
       if (res.sessionId) state.activeSessionId = res.sessionId;
       if (res.usage) state.usage = { ...state.usage, ...res.usage };
       if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
+      if (Array.isArray(res.checkpoints)) state.checkpoints = res.checkpoints;
       if (res.message && !res.notified) addNotice(res.message, res.ok === false);
       renderAll();
       const dialog = $('skills-dialog');
@@ -1289,6 +1601,39 @@
     return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5z"/></svg>';
   }
 
+  function refreshSessionSearchIfActive() {
+    const raw = $('sessionFilter')?.value.trim() || '';
+    if (raw.length < 2) {
+      state.sessionSearchQuery = '';
+      state.sessionSearchResults = null;
+      return;
+    }
+    scheduleSessionSearch(raw);
+  }
+
+  function scheduleSessionSearch(rawQuery) {
+    clearTimeout(state.sessionSearchTimer);
+    const trimmed = (rawQuery || '').trim();
+    if (trimmed.length < 2) {
+      state.sessionSearchSeq++;
+      state.sessionSearchQuery = '';
+      state.sessionSearchResults = null;
+      return;
+    }
+    const seq = ++state.sessionSearchSeq;
+    state.sessionSearchTimer = setTimeout(async () => {
+      try {
+        const res = await rpc('session.list', { query: trimmed });
+        if (seq !== state.sessionSearchSeq) return;
+        state.sessionSearchQuery = trimmed;
+        state.sessionSearchResults = Array.isArray(res.sessions) ? res.sessions : [];
+        renderSidebar();
+      } catch (_) {
+        // Keep instant client-side metadata filtering on transient RPC failure.
+      }
+    }, 180);
+  }
+
   function renderSidebar() {
     const filter = $('sessionFilter').value.trim().toLowerCase();
     const mode = state.groupBy;
@@ -1296,7 +1641,29 @@
     const grouped = new Map();
     const daySortKey = new Map();
 
-    let ordered = [...state.sessions];
+    const useServerSearch =
+      filter.length >= 2 &&
+      Array.isArray(state.sessionSearchResults) &&
+      state.sessionSearchQuery.toLowerCase() === filter;
+
+    let candidates;
+    if (useServerSearch) {
+      const byId = new Map();
+      for (const s of state.sessionSearchResults) byId.set(s.id, s);
+      for (const s of state.sessions) {
+        if (byId.has(s.id)) continue;
+        const wsName = s.workspace || state.workspaceName;
+        const dt = displaySessionTitle(s);
+        const bucket = dayBucketFor(s.startTime);
+        const hay = `${dt.text} ${wsName} ${s.modelRef || ''} ${bucket.key} ${s.id}`.toLowerCase();
+        if (hay.includes(filter)) byId.set(s.id, s);
+      }
+      candidates = [...byId.values()];
+    } else {
+      candidates = [...state.sessions];
+    }
+
+    let ordered = candidates;
     if (mode === 'workspace') {
       ordered.sort((a, b) => {
         const aCur = (a.workspace || state.workspaceName) === state.workspaceName ? 0 : 1;
@@ -1313,8 +1680,10 @@
       const wsName = s.workspace || state.workspaceName;
       const dt = displaySessionTitle(s);
       const bucket = dayBucketFor(s.startTime);
-      const hay = `${dt.text} ${wsName} ${s.modelRef || ''} ${bucket.key} ${s.id}`.toLowerCase();
-      if (filter && !hay.includes(filter)) continue;
+      if (filter && !useServerSearch) {
+        const hay = `${dt.text} ${wsName} ${s.modelRef || ''} ${bucket.key} ${s.id}`.toLowerCase();
+        if (!hay.includes(filter)) continue;
+      }
       matchedCount++;
       const key = mode === 'workspace' ? wsName : bucket.key;
       if (!grouped.has(key)) {
@@ -1425,6 +1794,7 @@
         }
       };
       inp.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') { e.preventDefault(); finish(true); }
         if (e.key === 'Escape') { e.preventDefault(); finish(false); }
       });
@@ -1504,6 +1874,14 @@
     `;
     row.appendChild(sub);
 
+    if (s.matchSnippet && s.matchSnippet !== dt.text) {
+      const snip = document.createElement('div');
+      snip.className = 'tree-row-snippet';
+      snip.textContent = s.matchSnippet;
+      snip.title = s.matchSnippet;
+      row.appendChild(snip);
+    }
+
     row.addEventListener('click', () => {
       if (state.confirmDeleteId && state.confirmDeleteId !== s.id) {
         state.confirmDeleteId = null;
@@ -1552,6 +1930,22 @@
       const base = fp.split('/').pop();
       return `<div class="file-item"><span class="file-name" title="${escapeHtml(fp)}">${escapeHtml(base)}</span></div>`;
     }).join('') || '<div class="file-item" style="color:var(--text-muted)">none yet</div>';
+
+    const rewindSec = $('rewindSection');
+    if (rewindSec) {
+      const cps = state.checkpoints || [];
+      rewindSec.classList.toggle('hidden', cps.length === 0);
+      if (cps.length > 0) {
+        const latest = cps[cps.length - 1];
+        const fileCount = Array.isArray(latest.files) ? latest.files.length : 0;
+        $('statCheckpointCount').textContent = String(cps.length);
+        const latestText = `#${latest.id} · ${fileCount} ${fileCount === 1 ? 'file' : 'files'}${latest.label ? ` · ${latest.label}` : ''}`;
+        const latestEl = $('statCheckpointLatest');
+        latestEl.textContent = latestText;
+        latestEl.title = latestText;
+        $('quickRewindBtn').disabled = state.busy;
+      }
+    }
 
     $('statsCard').classList.toggle('hidden', state.statsCollapsed);
     $('statsPill').classList.toggle('hidden', !state.statsCollapsed);
@@ -1703,6 +2097,7 @@
       root.appendChild(empty);
     }
 
+    let userTurnIdx = 0;
     for (const m of state.messages) {
       if (m.role === 'notice') {
         const firstLine = String(m.text || '').split('\n')[0] || '';
@@ -1718,9 +2113,54 @@
       }
 
       if (m.role === 'user') {
+        const idx = typeof m.userMessageIndex === 'number' ? m.userMessageIndex : userTurnIdx;
+        userTurnIdx++;
         const el = document.createElement('div');
         el.className = 'msg-user';
-        el.innerHTML = `<div class="msg-user-label"><span class="prompt-glyph">›</span><span>you</span></div><div>${escapeHtml(m.text)}</div>`;
+
+        const label = document.createElement('div');
+        label.className = 'msg-user-label';
+        label.innerHTML = '<span class="prompt-glyph">›</span><span>you</span>';
+        if (!state.busy && state.activeSessionId) {
+          const forkBtn = document.createElement('button');
+          forkBtn.type = 'button';
+          forkBtn.className = 'msg-fork-btn';
+          forkBtn.title = `Fork session from turn #${idx + 1}`;
+          forkBtn.setAttribute('aria-label', `Fork session from turn ${idx + 1}`);
+          forkBtn.textContent = 'Fork';
+          forkBtn.addEventListener('click', () => forkFromMessage(idx));
+          label.appendChild(forkBtn);
+        }
+        el.appendChild(label);
+
+        if (m.text) {
+          const body = document.createElement('div');
+          body.textContent = m.text;
+          el.appendChild(body);
+        }
+
+        if (Array.isArray(m.images) && m.images.length) {
+          const attRow = document.createElement('div');
+          attRow.className = 'msg-attachments' + (m.text ? '' : ' only');
+          for (const img of m.images) {
+            const chip = document.createElement('div');
+            chip.className = 'msg-attachment-chip';
+            const sizeStr = typeof img.bytes === 'number' ? formatBytes(img.bytes) : '';
+            const visual = img.dataUrl
+              ? `<img class="msg-attachment-thumb" src="${escapeHtml(img.dataUrl)}" alt="${escapeHtml(img.name || 'image')}" />`
+              : '<span class="msg-attachment-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.2"/><circle cx="5.75" cy="6.5" r="1"/><path d="M14 10.5l-3-3-4 4-1.75-1.75L2 13"/></svg></span>';
+            chip.innerHTML = `
+              ${visual}
+              <span class="msg-attachment-meta">
+                <span class="msg-attachment-name" title="${escapeHtml(img.name || 'image')}">${escapeHtml(img.name || 'image')}</span>
+                ${sizeStr ? `<span class="msg-attachment-size num">${escapeHtml(sizeStr)}</span>` : ''}
+              </span>
+            `;
+            attRow.appendChild(chip);
+          }
+          el.appendChild(attRow);
+        }
+
         root.appendChild(el);
         continue;
       }
@@ -1837,12 +2277,25 @@
     btn.setAttribute('aria-label', state.busy ? 'Stop' : 'Send');
     $('sendIcon').classList.toggle('hidden', state.busy);
     $('stopIcon').classList.toggle('hidden', !state.busy);
+
+    const queueBtn = $('queueSubmitBtn');
+    if (queueBtn) {
+      queueBtn.classList.toggle('hidden', !(state.busy && hasDraftContent()));
+    }
+    const inp = $('composerInput');
+    if (inp) {
+      inp.placeholder = state.busy
+        ? 'Queue a follow-up message (Enter), or Esc to stop…'
+        : 'Ask Glue anything, / for commands, @ for files…';
+    }
   }
 
   function renderAll() {
     renderSidebar();
     renderTranscript();
     renderStats();
+    renderAttachmentStrip();
+    renderQueueStrip();
   }
 
   function scrollBottom() {
@@ -1956,6 +2409,38 @@
           : []),
       ];
       showAc('Skills', items);
+      return;
+    }
+
+    if (cmdName === 'rewind') {
+      const cps = [...(state.checkpoints || [])].reverse();
+      const latest = cps[0];
+      const items = [
+        {
+          label: 'last',
+          insert: '/rewind last',
+          desc: latest
+            ? `Undo #${latest.id} (${latest.files?.length || 0} files) · ${latest.label || ''}`
+            : 'Undo file edits from the latest turn',
+          tag: cps.length ? `${cps.length} saved` : '',
+          runDirect: true,
+        },
+        {
+          label: 'list',
+          insert: '/rewind list',
+          desc: 'List recorded file-edit checkpoints',
+          tag: '',
+          runDirect: true,
+        },
+        ...cps.slice(0, 15).map((cp) => ({
+          label: `#${cp.id}`,
+          insert: `/rewind ${cp.id}`,
+          desc: cp.label || 'Turn checkpoint',
+          tag: `${cp.files?.length || 0} file${(cp.files?.length || 0) === 1 ? '' : 's'}`,
+          runDirect: true,
+        })),
+      ].filter((x) => `${x.label} ${x.desc}`.toLowerCase().includes(argQuery));
+      showAc('Checkpoints', items);
       return;
     }
 
@@ -2130,6 +2615,7 @@
   $('crumbWorkspace').addEventListener('click', toggleSidebar);
   $('crumbTitleBtn').addEventListener('click', startBreadcrumbRename);
   $('crumbTitleInput').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') { e.preventDefault(); finishBreadcrumbRename(true); }
     if (e.key === 'Escape') { e.preventDefault(); finishBreadcrumbRename(false); }
   });
@@ -2205,7 +2691,12 @@
   $('toggleStats').addEventListener('click', toggleStats);
   $('collapseStatsBtn').addEventListener('click', toggleStats);
   $('statsPill').addEventListener('click', toggleStats);
-  $('sessionFilter').addEventListener('input', renderSidebar);
+  $('sessionFilter').addEventListener('input', (e) => {
+    renderSidebar();
+    scheduleSessionSearch(e.target.value);
+  });
+  $('quickRewindBtn')?.addEventListener('click', () => rewindLastCheckpoint());
+  $('listRewindBtn')?.addEventListener('click', () => executeSlash('/rewind list'));
   $('newSessionBtn').addEventListener('click', createNewSession);
   $('openProvidersBtn').addEventListener('click', () => openProvidersModal());
   $('openSkillsBtn').addEventListener('click', () => openSkillsModal());
@@ -2347,8 +2838,10 @@
   input.addEventListener('input', () => {
     autoResize(input);
     updateAutocomplete();
+    updateSendButton();
   });
   input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (state.acOpen) {
       if (e.key === 'ArrowDown') { e.preventDefault(); state.acIndex = (state.acIndex + 1) % state.acItems.length; return highlightAc(); }
       if (e.key === 'ArrowUp') { e.preventDefault(); state.acIndex = (state.acIndex - 1 + state.acItems.length) % state.acItems.length; return highlightAc(); }
@@ -2361,7 +2854,59 @@
       submitComposer();
     }
   });
-  $('sendBtn').addEventListener('click', submitComposer);
+  input.addEventListener('paste', (e) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const imageFiles = [];
+    if (dt.items) {
+      for (const item of dt.items) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+    } else if (dt.files) {
+      for (const f of dt.files) {
+        if (f.type.startsWith('image/')) imageFiles.push(f);
+      }
+    }
+    if (!imageFiles.length) return;
+    const hasPlainText = Boolean(dt.getData('text/plain'));
+    if (!hasPlainText) e.preventDefault();
+    addImageFiles(imageFiles);
+  });
+
+  const composerEl = $('composer');
+  let composerDragDepth = 0;
+  composerEl.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    composerDragDepth++;
+    composerEl.classList.add('drag-over');
+  });
+  composerEl.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  composerEl.addEventListener('dragleave', () => {
+    composerDragDepth = Math.max(0, composerDragDepth - 1);
+    if (composerDragDepth === 0) composerEl.classList.remove('drag-over');
+  });
+  composerEl.addEventListener('drop', (e) => {
+    composerDragDepth = 0;
+    composerEl.classList.remove('drag-over');
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    addImageFiles(e.dataTransfer.files);
+  });
+
+  $('attachImageBtn').addEventListener('click', () => $('imageFileInput').click());
+  $('imageFileInput').addEventListener('change', (e) => {
+    if (e.target.files?.length) addImageFiles(e.target.files);
+    e.target.value = '';
+  });
+  $('queueSubmitBtn').addEventListener('click', () => submitComposer());
+  $('sendBtn').addEventListener('click', () => submitComposer({ fromSendButton: true }));
 
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;

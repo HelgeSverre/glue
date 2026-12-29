@@ -14,8 +14,10 @@ abstract final class WebMethod {
   static const String sessionLoad = 'session.load';
   static const String sessionDelete = 'session.delete';
   static const String sessionRename = 'session.rename';
+  static const String sessionFork = 'session.fork';
   static const String turnSend = 'turn.send';
   static const String turnCancel = 'turn.cancel';
+  static const String turnRewind = 'turn.rewind';
   static const String permissionReply = 'permission.reply';
   static const String commandRun = 'command.run';
   static const String filesSearch = 'files.search';

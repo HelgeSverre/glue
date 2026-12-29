@@ -34,28 +34,153 @@ const Set<String> _ignoredFileSearchDirs = {
 /// `preview` snippet extracted from the first `user_message` in
 /// `conversation.jsonl` so the sidebar can show a readable fallback instead of
 /// a raw session id.
+///
+/// When [query] is non-empty, filters sessions against metadata (`title`, `id`,
+/// `cwd`, `workspace`, `modelRef`, `preview`) **and** persisted transcript
+/// `user_message` / `assistant_message` text (bounded safely per session).
+/// Matches discovered inside the transcript include a contextual `matchSnippet`.
 List<Map<String, Object?>> serializeSessionList(
   List<SessionMeta> sessions, {
   String? sessionsDir,
+  String? query,
   int limit = 120,
+  int maxTranscriptBytesPerSession = 256 * 1024,
+  int maxSearchScanSessions = 300,
 }) {
-  return [
-    for (final s in sessions.take(limit))
-      {
-        'id': s.id.value,
-        'title': s.title,
-        'preview': s.title == null && sessionsDir != null
-            ? _readFirstUserPreview(
-                p.join(sessionsDir, s.id.value, 'conversation.jsonl'),
-              )
-            : null,
-        'workspace': s.cwd.isEmpty ? 'workspace' : p.basename(s.cwd),
-        'cwd': s.cwd,
-        'modelRef': s.modelRef,
-        'relativeTime': s.startTime.timeAgo,
-        'startTime': s.startTime.toUtc().toIso8601String(),
-      },
-  ];
+  final needle = (query ?? '').trim().toLowerCase();
+  if (needle.isEmpty) {
+    return [
+      for (final s in sessions.take(limit))
+        _serializeSessionRow(
+          s,
+          preview: s.title == null && sessionsDir != null
+              ? _readFirstUserPreview(
+                  p.join(sessionsDir, s.id.value, 'conversation.jsonl'),
+                )
+              : null,
+        ),
+    ];
+  }
+
+  final results = <Map<String, Object?>>[];
+  for (final s in sessions.take(maxSearchScanSessions)) {
+    if (results.length >= limit) break;
+
+    final workspace = s.cwd.isEmpty ? 'workspace' : p.basename(s.cwd);
+    final preview = s.title == null && sessionsDir != null
+        ? _readFirstUserPreview(
+            p.join(sessionsDir, s.id.value, 'conversation.jsonl'),
+          )
+        : null;
+
+    final metadataMatch =
+        (s.title?.toLowerCase().contains(needle) ?? false) ||
+        s.id.value.toLowerCase().contains(needle) ||
+        s.cwd.toLowerCase().contains(needle) ||
+        workspace.toLowerCase().contains(needle) ||
+        s.modelRef.toLowerCase().contains(needle);
+
+    if (metadataMatch) {
+      results.add(_serializeSessionRow(s, preview: preview));
+      continue;
+    }
+
+    String? matchSnippet;
+    if (sessionsDir != null) {
+      matchSnippet = _searchTranscriptSnippet(
+        p.join(sessionsDir, s.id.value, 'conversation.jsonl'),
+        needle,
+        maxBytes: maxTranscriptBytesPerSession,
+      );
+    }
+
+    final previewMatch = preview?.toLowerCase().contains(needle) ?? false;
+    if (matchSnippet != null || previewMatch) {
+      results.add(
+        _serializeSessionRow(
+          s,
+          preview: preview,
+          matchSnippet: matchSnippet ?? preview,
+        ),
+      );
+    }
+  }
+  return results;
+}
+
+Map<String, Object?> _serializeSessionRow(
+  SessionMeta s, {
+  String? preview,
+  String? matchSnippet,
+}) => {
+  'id': s.id.value,
+  'title': s.title,
+  'preview': preview,
+  'matchSnippet': ?matchSnippet,
+  'workspace': s.cwd.isEmpty ? 'workspace' : p.basename(s.cwd),
+  'cwd': s.cwd,
+  'modelRef': s.modelRef,
+  'relativeTime': s.startTime.timeAgo,
+  'startTime': s.startTime.toUtc().toIso8601String(),
+};
+
+/// Scans at most [maxBytes] of `conversation.jsonl` for a case-insensitive
+/// substring match of [needle] in `user_message` or `assistant_message` text,
+/// returning a bounded contextual snippet on the first match.
+String? _searchTranscriptSnippet(
+  String conversationPath,
+  String needle, {
+  int maxBytes = 256 * 1024,
+}) {
+  final file = File(conversationPath);
+  if (!file.existsSync()) return null;
+  RandomAccessFile? raf;
+  try {
+    raf = file.openSync();
+    final bytes = raf.readSync(maxBytes);
+    if (bytes.isEmpty) return null;
+    final chunk = utf8.decode(bytes, allowMalformed: true);
+    for (final line in chunk.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || !trimmed.startsWith('{')) continue;
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is! Map) continue;
+        final type = decoded['type'];
+        if (type != 'user_message' && type != 'assistant_message') continue;
+        final rawText = decoded['text'];
+        if (rawText is! String || rawText.isEmpty) continue;
+        final collapsed = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (collapsed.isEmpty) continue;
+        final idx = collapsed.toLowerCase().indexOf(needle);
+        if (idx < 0) continue;
+        return _extractSnippetAround(collapsed, idx, needle.length);
+      } on FormatException {
+        // Ignore truncated trailing line at the bounded read boundary.
+      }
+    }
+  } on FileSystemException {
+    return null;
+  } finally {
+    raf?.closeSync();
+  }
+  return null;
+}
+
+String _extractSnippetAround(String text, int matchIndex, int matchLength) {
+  const maxLen = 92;
+  if (text.length <= maxLen) return text;
+  const leadContext = 28;
+  var start = matchIndex - leadContext;
+  if (start < 0) start = 0;
+  var end = start + maxLen;
+  if (end > text.length) {
+    end = text.length;
+    start = (end - maxLen).clamp(0, text.length);
+  }
+  final prefix = start > 0 ? '…' : '';
+  final suffix = end < text.length ? '…' : '';
+  return '$prefix${text.substring(start, end).trim()}$suffix';
 }
 
 /// Reads at most the first 16 KiB of a session transcript to extract a single
@@ -223,6 +348,7 @@ WebTranscriptProjection projectPersistedEvents(
 
   Map<String, Object?>? currentAssistant;
   final toolsById = <String, Map<String, Object?>>{};
+  var userMessageIndex = 0;
 
   Map<String, Object?> ensureAssistant() {
     if (currentAssistant != null) return currentAssistant!;
@@ -248,10 +374,17 @@ WebTranscriptProjection projectPersistedEvents(
     final type = event['type'] as String? ?? '';
     switch (type) {
       case 'user_message':
+        final idx = userMessageIndex++;
         final text = event['text'] as String? ?? '';
-        if (text.isEmpty) continue;
+        final images = _extractImageMetas(event['images']);
+        if (text.isEmpty && images.isEmpty) continue;
         currentAssistant = null;
-        messages.add({'role': 'user', 'text': text});
+        messages.add({
+          'role': 'user',
+          'text': text,
+          'userMessageIndex': idx,
+          if (images.isNotEmpty) 'images': images,
+        });
 
       case 'assistant_thinking':
         final text = event['text'] as String? ?? '';
@@ -364,6 +497,24 @@ WebTranscriptProjection projectPersistedEvents(
     messages: messages,
     touchedFiles: touchedFiles,
   );
+}
+
+List<Map<String, Object?>> _extractImageMetas(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <Map<String, Object?>>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final mimeType = (item['mimeType'] as String? ?? '').trim();
+    final name = (item['name'] as String? ?? '').trim();
+    final bytes = item['bytes'];
+    if (mimeType.isEmpty && name.isEmpty) continue;
+    out.add({
+      'name': name.isNotEmpty ? name : 'image',
+      'mimeType': mimeType,
+      if (bytes is int) 'bytes': bytes,
+    });
+  }
+  return out;
 }
 
 /// Bounded workspace file search for `@file` autocomplete.

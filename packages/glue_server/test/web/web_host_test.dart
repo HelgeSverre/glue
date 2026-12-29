@@ -45,6 +45,39 @@ class _EchoWebDelegate extends WebServerDelegate {
       });
       return {'ok': true, 'skillName': name, 'message': msg, 'notified': true};
     }
+    if (method == WebMethod.sessionFork) {
+      final idx = params['userMessageIndex'] as int? ?? 0;
+      const newId = 'forked-session-1';
+      _notify?.call(WebNotification.sessionUpdated, {
+        'sessionId': newId,
+        'checkpoints': const <Map<String, Object?>>[],
+      });
+      return {
+        'sessionId': newId,
+        'session': {'id': newId, 'title': null},
+        'userMessageIndex': idx,
+        'messages': const <Map<String, Object?>>[],
+        'checkpoints': const <Map<String, Object?>>[],
+      };
+    }
+    if (method == WebMethod.turnRewind) {
+      final cpId = params['checkpointId'] as int? ?? 1;
+      final msg = '✓ Rewound to checkpoint #$cpId (1 turn · 1 file restored)';
+      _notify?.call(WebNotification.turnNotice, {
+        'message': msg,
+        'kind': 'info',
+      });
+      _notify?.call(WebNotification.sessionUpdated, {
+        'checkpoints': const <Map<String, Object?>>[],
+      });
+      return {
+        'ok': true,
+        'checkpointId': cpId,
+        'message': msg,
+        'notified': true,
+        'checkpoints': const <Map<String, Object?>>[],
+      };
+    }
     throw WebRpcException(JsonRpcErrorCode.methodNotFound, 'unknown $method');
   }
 
@@ -247,6 +280,76 @@ void main() {
         );
       },
     );
+
+    test(
+      'dispatches session.fork and turn.rewind over WebSocket JSON-RPC',
+      () async {
+        final ws = await WebSocket.connect(
+          'ws://127.0.0.1:$port/ws',
+          headers: {
+            'Origin': 'http://127.0.0.1:$port',
+            'Cookie': 'glue_web_session=$token',
+          },
+        );
+        final incoming = <Map<String, dynamic>>[];
+        final forkDone = Completer<Map<String, dynamic>>();
+        final rewindDone = Completer<Map<String, dynamic>>();
+        final sub = ws.listen((raw) {
+          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+          incoming.add(msg);
+          if (msg['id'] == 20 && !forkDone.isCompleted) forkDone.complete(msg);
+          if (msg['id'] == 21 && !rewindDone.isCompleted) {
+            rewindDone.complete(msg);
+          }
+        });
+
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 20,
+            'method': WebMethod.sessionFork,
+            'params': {'userMessageIndex': 1},
+          }),
+        );
+        final forkResp = await forkDone.future.timeout(
+          const Duration(seconds: 5),
+        );
+        final forkResult = forkResp['result'] as Map<String, dynamic>;
+        expect(forkResult['sessionId'], 'forked-session-1');
+        expect(forkResult['userMessageIndex'], 1);
+
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 21,
+            'method': WebMethod.turnRewind,
+            'params': {'checkpointId': 2},
+          }),
+        );
+        final rewindResp = await rewindDone.future.timeout(
+          const Duration(seconds: 5),
+        );
+        await sub.cancel();
+        await ws.close();
+
+        final rewindResult = rewindResp['result'] as Map<String, dynamic>;
+        expect(rewindResult['ok'], isTrue);
+        expect(rewindResult['checkpointId'], 2);
+        expect(
+          rewindResult['message'],
+          '✓ Rewound to checkpoint #2 (1 turn · 1 file restored)',
+        );
+        expect(
+          incoming.any(
+            (m) =>
+                m['method'] == WebNotification.turnNotice &&
+                (m['params'] as Map)['message'] ==
+                    '✓ Rewound to checkpoint #2 (1 turn · 1 file restored)',
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 
   group('WebAssets.embedded skills UI & branding invariants', () {
@@ -315,6 +418,48 @@ void main() {
       expect(assets.appCss, contains('.ctx-breakdown-grid'));
       expect(assets.appCss, contains('.ctx-breakdown-note'));
       expect(assets.appCss, contains('.tool-badge'));
+
+      final yellowLeftBorder = RegExp(
+        r'border-(?:left|inline-start)\s*:[^;]*(?:--accent|#facc15)',
+        caseSensitive: false,
+      );
+      expect(yellowLeftBorder.hasMatch(assets.appCss), isFalse);
+    });
+
+    test('includes image attachments, queue strip, fork action, transcript search, and /rewind with zero yellow left-accent stripes', () {
+      const assets = WebAssets.embedded;
+
+      // Embedded HTML: attachment strip, hidden file input, attach button, queue strip, rewind section.
+      expect(assets.indexHtml, contains('id="attachmentStrip"'));
+      expect(assets.indexHtml, contains('id="imageFileInput"'));
+      expect(
+        assets.indexHtml,
+        contains('accept="image/png,image/jpeg,image/webp,image/gif"'),
+      );
+      expect(assets.indexHtml, contains('id="attachImageBtn"'));
+      expect(assets.indexHtml, contains('id="queueStrip"'));
+      expect(assets.indexHtml, contains('id="rewindSection"'));
+      expect(assets.indexHtml, contains('id="quickRewindBtn"'));
+
+      // Embedded JS: multimodal images, FIFO queue, session.fork, transcript search, /rewind & turn.rewind.
+      expect(assets.appJs, contains("'/rewind'"));
+      expect(assets.appJs, contains("'turn.rewind'"));
+      expect(assets.appJs, contains("'session.fork'"));
+      expect(assets.appJs, contains("'session.list'"));
+      expect(assets.appJs, contains('queuedPrompts'));
+      expect(assets.appJs, contains('drainNextQueuedPrompt'));
+      expect(assets.appJs, contains('addImageFiles'));
+      expect(assets.appJs, contains('forkFromMessage'));
+      expect(assets.appJs, contains('msg-fork-btn'));
+      expect(assets.appJs, contains('matchSnippet'));
+
+      // Embedded CSS: strips, fork button, drag-over, snippet, and zero yellow left-accent stripes.
+      expect(assets.appCss, contains('.attachment-strip'));
+      expect(assets.appCss, contains('.queue-strip'));
+      expect(assets.appCss, contains('.msg-fork-btn'));
+      expect(assets.appCss, contains('.composer.drag-over'));
+      expect(assets.appCss, contains('.tree-row-snippet'));
+      expect(assets.appCss, contains('.rewind-actions'));
 
       final yellowLeftBorder = RegExp(
         r'border-(?:left|inline-start)\s*:[^;]*(?:--accent|#facc15)',

@@ -67,7 +67,7 @@
         </button>
 
         <div class="search-row">
-          <input id="sessionFilter" class="sidebar-search" type="search" placeholder="Filter sessions…" aria-label="Filter sessions" autocomplete="off" />
+          <input id="sessionFilter" class="sidebar-search" type="search" placeholder="Search sessions &amp; chats…" aria-label="Search sessions and transcripts" autocomplete="off" />
 
           <div class="view-menu-wrap">
             <button id="viewMenuBtn" class="icon-btn sidebar-tool-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Group by &amp; row density" aria-label="View options">
@@ -242,6 +242,18 @@
             <div id="statFiles" class="file-list"></div>
           </div>
 
+          <div id="rewindSection" class="stats-section hidden">
+            <div class="stats-row">
+              <span class="stats-key">Checkpoints</span>
+              <span id="statCheckpointCount" class="stats-val dim num">0</span>
+            </div>
+            <div id="statCheckpointLatest" class="rewind-latest"></div>
+            <div class="rewind-actions">
+              <button id="quickRewindBtn" class="btn rewind-btn" type="button" title="Undo file edits from the latest turn (/rewind)">Rewind</button>
+              <button id="listRewindBtn" class="mono link-btn" type="button" title="List recorded checkpoints (/rewind list)">/rewind list</button>
+            </div>
+          </div>
+
           <div class="stats-section">
             <div class="stats-row"><span class="stats-key">Provider</span><span id="statProvider" class="stats-val dim">—</span></div>
             <div class="stats-row"><span class="stats-key">Reasoning</span><span id="statReasoning" class="stats-val dim">auto</span></div>
@@ -270,7 +282,10 @@
             <div id="acList" class="ac-list"></div>
           </div>
 
-          <div class="composer">
+          <div id="queueStrip" class="queue-strip hidden" aria-live="polite" aria-label="Queued follow-up messages"></div>
+
+          <div id="composer" class="composer">
+            <div id="attachmentStrip" class="attachment-strip hidden" aria-live="polite" aria-label="Attached images"></div>
             <div class="composer-input-row">
               <span class="composer-prompt" aria-hidden="true">›</span>
               <textarea id="composerInput" rows="1" placeholder="Ask Glue anything, / for commands, @ for files…"></textarea>
@@ -280,6 +295,15 @@
               <button id="pillEffort" class="composer-pill" type="button" title="Set reasoning effort (/reasoning)"></button>
               <button id="pillApproval" class="composer-pill" type="button" title="Toggle approval mode">confirm</button>
               <div class="composer-right">
+                <input id="imageFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+                <button id="attachImageBtn" class="composer-icon-btn" type="button" title="Attach image (paste or drop)" aria-label="Attach image">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="3" width="12" height="10" rx="1.2"/>
+                    <circle cx="5.75" cy="6.5" r="1"/>
+                    <path d="M14 10.5l-3-3-4 4-1.75-1.75L2 13"/>
+                  </svg>
+                </button>
+                <button id="queueSubmitBtn" class="queue-submit-btn hidden" type="button" title="Queue follow-up message (Enter)" aria-label="Queue follow-up message">Queue</button>
                 <button id="sendBtn" class="send-btn" type="button" title="Send" aria-label="Send">
                   <svg id="sendIcon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M8 12.5V3.5"/>

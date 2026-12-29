@@ -1,6 +1,6 @@
 /// Slash command dispatch (`/model`, `/reasoning`, `/skills`, `/context`,
-/// `/compact`, `/rename`, `/provider`) and background session title generation
-/// for the Glue Web UI.
+/// `/compact`, `/rewind`, `/rename`, `/provider`) and background session title
+/// generation for the Glue Web UI.
 library;
 
 import 'package:glue/src/services/conversation_settings_controller.dart';
@@ -27,6 +27,7 @@ class WebSlashCommandHandler {
     required this.ensureSessionStore,
     required this.listSkills,
     required this.activateSkill,
+    required this.rewindTurn,
     required this.broadcast,
   });
 
@@ -42,6 +43,7 @@ class WebSlashCommandHandler {
   final void Function() ensureSessionStore;
   final Map<String, Object?> Function() listSkills;
   final Future<Map<String, Object?>> Function(String name) activateSkill;
+  final Future<Map<String, Object?>> Function({int? checkpointId}) rewindTurn;
   final void Function(String method, Map<String, Object?> params) broadcast;
 
   Future<Map<String, Object?>> run(Map<String, Object?> params) async {
@@ -65,6 +67,8 @@ class WebSlashCommandHandler {
         return _runContext();
       case 'compact':
         return _runCompact(args);
+      case 'rewind':
+        return _runRewind(args);
       case 'provider':
         return _runProvider(args);
       case 'rename':
@@ -75,7 +79,7 @@ class WebSlashCommandHandler {
         return {
           'ok': false,
           'message':
-              'Unknown command "/$cmd". Try /model, /reasoning, /skills, /context, /compact, /rename, or /provider.',
+              'Unknown command "/$cmd". Try /model, /reasoning, /skills, /context, /compact, /rewind, /rename, or /provider.',
         };
     }
   }
@@ -300,6 +304,46 @@ class WebSlashCommandHandler {
       'usage': usagePayloadBuilder(),
       'contextBreakdown': _contextBreakdownPayload(),
     };
+  }
+
+  Future<Map<String, Object?>> _runRewind(List<String> args) async {
+    final arg = args.isEmpty ? '' : args.first.trim().toLowerCase();
+    if (arg == 'list' || arg == 'ls') {
+      final tracker =
+          services.agent.checkpointTracker ?? services.checkpointTracker;
+      final checkpoints = tracker?.checkpoints ?? const <TurnCheckpoint>[];
+      if (checkpoints.isEmpty) {
+        return {
+          'ok': true,
+          'message': '· No file-edit checkpoints recorded in this session.',
+          'checkpoints': const <Map<String, Object?>>[],
+        };
+      }
+      final lines = <String>[
+        '· File-edit checkpoints (${checkpoints.length})',
+        for (final cp in checkpoints.reversed)
+          '  · #${cp.id}  ${cp.fileCount} ${cp.fileCount == 1 ? 'file' : 'files'}  ${cp.label}',
+      ];
+      return {
+        'ok': true,
+        'message': lines.join('\n'),
+        'checkpoints': [for (final cp in checkpoints) cp.toJson()],
+      };
+    }
+
+    int? checkpointId;
+    if (arg.isNotEmpty && arg != 'last') {
+      checkpointId = int.tryParse(arg.replaceFirst('#', ''));
+      if (checkpointId == null) {
+        return {'ok': false, 'message': 'Usage: /rewind [last | list | <id>]'};
+      }
+    }
+
+    try {
+      return await rewindTurn(checkpointId: checkpointId);
+    } on WebRpcException catch (e) {
+      return {'ok': false, 'message': '! ${e.message}'};
+    }
   }
 
   Map<String, Object?> _runProvider(List<String> args) {

@@ -4,12 +4,27 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:glue/src/web/web_diff.dart';
 import 'package:glue/src/web/web_session_view.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_server/glue_server.dart';
+
+/// Allowed image MIME types for multimodal Web UI attachments.
+const Set<String> webAllowedImageMimeTypes = {
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+};
+
+/// Maximum number of images accepted per Web UI turn.
+const int webMaxTurnImages = 4;
+
+/// Maximum decoded byte size per attached image (10 MiB).
+const int webMaxImageBytes = 10 * 1024 * 1024;
 
 /// Drives live agent turns and tool approval prompts for [WebSessionBridge].
 class WebTurnRunner {
@@ -24,6 +39,7 @@ class WebTurnRunner {
     required this.usageStatsGetter,
     required this.usagePayloadBuilder,
     this.contextBreakdownBuilder,
+    this.checkpointsPayloadBuilder,
     required this.ensureSessionStore,
     required this.onInitialPrompt,
     required this.onTurnComplete,
@@ -40,6 +56,7 @@ class WebTurnRunner {
   final UsageStats Function() usageStatsGetter;
   final Map<String, Object?> Function() usagePayloadBuilder;
   final Map<String, Object?> Function()? contextBreakdownBuilder;
+  final List<Map<String, Object?>> Function()? checkpointsPayloadBuilder;
   final void Function() ensureSessionStore;
   final void Function(String userText) onInitialPrompt;
   final void Function() onTurnComplete;
@@ -48,6 +65,7 @@ class WebTurnRunner {
   bool _busy = false;
   bool get isBusy => _busy;
 
+  int _turnSeq = 0;
   StreamSubscription<AgentEvent>? _activeTurnSub;
   final Map<String, Completer<String>> _pendingPermissions = {};
   int _permissionCounter = 0;
@@ -70,7 +88,8 @@ class WebTurnRunner {
       );
     }
     final text = (params['text'] as String? ?? '').trim();
-    if (text.isEmpty) {
+    final (imageParts, imageMetas) = _decodeImages(params['images']);
+    if (text.isEmpty && imageParts.isEmpty) {
       throw const WebRpcException(
         JsonRpcErrorCode.invalidParams,
         'text cannot be empty',
@@ -83,31 +102,170 @@ class WebTurnRunner {
       approvalModeSetter(ApprovalMode.confirm);
     }
 
+    final effectivePrompt = text.isNotEmpty
+        ? text
+        : (imageMetas.length == 1
+              ? '[Image: ${imageMetas.first['name']}]'
+              : '[${imageMetas.length} images attached]');
+
+    final List<ContentPart>? userContentParts = imageParts.isEmpty
+        ? null
+        : <ContentPart>[if (text.isNotEmpty) TextPart(text), ...imageParts];
+
+    final userMessageIndex = liveMessages
+        .where((m) => m['role'] == 'user')
+        .length;
+
     ensureSessionStore();
     final sessionManager = sessionManagerGetter();
-    sessionManager.logEvent('user_message', {'text': text});
-    liveMessages.add({'role': 'user', 'text': text});
-    onInitialPrompt(text);
+    sessionManager.logEvent('user_message', {
+      'text': effectivePrompt,
+      if (imageMetas.isNotEmpty) 'images': imageMetas,
+    });
+    liveMessages.add({
+      'role': 'user',
+      'text': text,
+      'userMessageIndex': userMessageIndex,
+      if (imageMetas.isNotEmpty) 'images': imageMetas,
+    });
+    onInitialPrompt(effectivePrompt);
 
     _busy = true;
+    final turnSeq = ++_turnSeq;
+    var streamFinished = false;
     _activeAssistantMsg = null;
     _activeTools.clear();
     _turnText = StringBuffer();
     _turnThinking = StringBuffer();
 
-    final stream = services.agent.run(text);
+    final stream = services.agent.run(
+      effectivePrompt,
+      userContentParts: userContentParts,
+    );
     _activeTurnSub = stream.listen(
-      _onAgentEvent,
-      onError: _onAgentStreamError,
-      onDone: _onAgentStreamDone,
+      (event) {
+        if (turnSeq != _turnSeq || streamFinished) return;
+        if (event is AgentDone || event is AgentError) {
+          streamFinished = true;
+        }
+        _onAgentEvent(event, turnSeq);
+      },
+      onError: (Object error, StackTrace st) {
+        if (turnSeq != _turnSeq || streamFinished) return;
+        streamFinished = true;
+        _onAgentStreamError(error, st);
+      },
+      onDone: () {
+        if (turnSeq != _turnSeq || streamFinished) return;
+        streamFinished = true;
+        _onAgentStreamDone();
+      },
       cancelOnError: true,
     );
 
     return {
       'accepted': true,
       'sessionId': sessionManager.currentSessionId?.value,
+      'userMessageIndex': userMessageIndex,
+      if (imageMetas.isNotEmpty) 'images': imageMetas,
     };
   }
+
+  (List<ImagePart>, List<Map<String, Object?>>) _decodeImages(Object? raw) {
+    if (raw == null) return (const [], const []);
+    if (raw is! List) {
+      throw const WebRpcException(
+        JsonRpcErrorCode.invalidParams,
+        'images must be a list',
+      );
+    }
+    if (raw.length > webMaxTurnImages) {
+      throw const WebRpcException(
+        JsonRpcErrorCode.invalidParams,
+        'At most $webMaxTurnImages images may be attached per message.',
+      );
+    }
+
+    const maxEncodedChars = ((webMaxImageBytes + 2) ~/ 3) * 4 + 128;
+    final parts = <ImagePart>[];
+    final metas = <Map<String, Object?>>[];
+
+    for (var i = 0; i < raw.length; i++) {
+      final item = raw[i];
+      if (item is! Map) {
+        throw const WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Each image attachment must be an object.',
+        );
+      }
+      final mimeType = (item['mimeType'] as String? ?? '').trim().toLowerCase();
+      if (!webAllowedImageMimeTypes.contains(mimeType)) {
+        throw WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Unsupported image MIME type "$mimeType". '
+          'Allowed: PNG, JPEG, WebP, GIF.',
+        );
+      }
+      var data = (item['data'] as String? ?? '').trim();
+      final dataUrlPrefix = RegExp(
+        r'^data:[^;]+;base64,',
+        caseSensitive: false,
+      );
+      if (dataUrlPrefix.hasMatch(data)) {
+        data = data.replaceFirst(dataUrlPrefix, '');
+      }
+      if (data.isEmpty) {
+        throw const WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Image data cannot be empty.',
+        );
+      }
+      if (data.length > maxEncodedChars) {
+        throw const WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Image exceeds the 10 MB size limit.',
+        );
+      }
+
+      final List<int> bytes;
+      try {
+        bytes = base64Decode(data);
+      } on FormatException {
+        throw const WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Invalid base64 image payload.',
+        );
+      }
+      if (bytes.isEmpty) {
+        throw const WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Image data cannot be empty.',
+        );
+      }
+      if (bytes.length > webMaxImageBytes) {
+        throw const WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Image exceeds the 10 MB size limit.',
+        );
+      }
+
+      final rawName = (item['name'] as String? ?? '').trim();
+      final name = rawName.isNotEmpty
+          ? rawName
+          : 'image-${i + 1}.${_extForMime(mimeType)}';
+      parts.add(ImagePart(bytes: bytes, mimeType: mimeType));
+      metas.add({'name': name, 'mimeType': mimeType, 'bytes': bytes.length});
+    }
+    return (parts, metas);
+  }
+
+  static String _extForMime(String mimeType) => switch (mimeType) {
+    'image/png' => 'png',
+    'image/jpeg' => 'jpg',
+    'image/webp' => 'webp',
+    'image/gif' => 'gif',
+    _ => 'img',
+  };
 
   Map<String, Object?> replyPermission(Map<String, Object?> params) {
     final requestId = (params['requestId'] as String? ?? '').trim();
@@ -131,6 +289,7 @@ class WebTurnRunner {
       if (!c.isCompleted) c.complete('deny');
     }
     _pendingPermissions.clear();
+    _turnSeq++;
     services.agent.abort();
     await _activeTurnSub?.cancel();
     _activeTurnSub = null;
@@ -150,9 +309,12 @@ class WebTurnRunner {
       });
       broadcast(WebNotification.turnDone, {
         'sessionId': sessionManager.currentSessionId?.value,
+        'cancelled': true,
         'usage': usagePayloadBuilder(),
         if (contextBreakdownBuilder != null)
           'contextBreakdown': contextBreakdownBuilder!(),
+        if (checkpointsPayloadBuilder != null)
+          'checkpoints': checkpointsPayloadBuilder!(),
         'sessions': serializeSessionList(
           sessionManager.listSessions(),
           sessionsDir: services.environment.sessionsDir,
@@ -193,7 +355,7 @@ class WebTurnRunner {
     _turnText = StringBuffer();
   }
 
-  void _onAgentEvent(AgentEvent event) {
+  void _onAgentEvent(AgentEvent event, int turnSeq) {
     final sessionManager = sessionManagerGetter();
     switch (event) {
       case AgentThinkingDelta(:final delta):
@@ -290,7 +452,7 @@ class WebTurnRunner {
             'targetSummary': targetSummary,
           'filePath': ?filePath,
         });
-        unawaited(_resolveAndExecuteTool(call, summary));
+        unawaited(_resolveAndExecuteTool(call, summary, turnSeq));
 
       case AgentToolResult(:final result):
         final diffLines = buildToolDiffLines(result);
@@ -350,7 +512,11 @@ class WebTurnRunner {
     }
   }
 
-  Future<void> _resolveAndExecuteTool(ToolCall call, String summary) async {
+  Future<void> _resolveAndExecuteTool(
+    ToolCall call,
+    String summary,
+    int turnSeq,
+  ) async {
     final gate = PermissionGate(
       approvalMode: approvalModeGetter(),
       trustedTools: autoApprovedTools,
@@ -404,13 +570,15 @@ class WebTurnRunner {
       granted = false;
     }
 
-    if (!_busy) return;
+    if (!_busy || turnSeq != _turnSeq) return;
     try {
       final result = granted
           ? await services.agent.executeTool(call)
           : ToolResult.denied(call.id);
+      if (!_busy || turnSeq != _turnSeq) return;
       services.agent.completeToolCall(result.withCallId(call.id));
     } on Object catch (e) {
+      if (!_busy || turnSeq != _turnSeq) return;
       services.agent.completeToolCall(
         ToolResult(callId: call.id, success: false, content: 'Tool error: $e'),
       );
@@ -434,6 +602,8 @@ class WebTurnRunner {
       'usage': usagePayloadBuilder(),
       if (contextBreakdownBuilder != null)
         'contextBreakdown': contextBreakdownBuilder!(),
+      if (checkpointsPayloadBuilder != null)
+        'checkpoints': checkpointsPayloadBuilder!(),
       'sessions': serializeSessionList(
         sessionManager.listSessions(),
         sessionsDir: services.environment.sessionsDir,
