@@ -7,6 +7,7 @@ library;
 import 'dart:io';
 
 import 'package:glue/src/commands/catalog_command.dart';
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:test/test.dart';
 
@@ -212,5 +213,147 @@ void main() {
         endsWith('/docs/reference/models.yaml'),
       );
     });
+  });
+
+  group('formatCatalogTable (flat copy-pasteable layout)', () {
+    test('formatContextWindow formats binary, decimal, and null values', () {
+      expect(formatContextWindow(1048576), '1M');
+      expect(formatContextWindow(1000000), '1M');
+      expect(formatContextWindow(1050000), '1.05M');
+      expect(formatContextWindow(256000), '256K');
+      expect(formatContextWindow(131072), '128K');
+      expect(formatContextWindow(65536), '64K');
+      expect(formatContextWindow(null), '—');
+    });
+
+    test('formatReasoningEfforts collapses contiguous ranges cleanly', () {
+      expect(formatReasoningEfforts(null), '—');
+      expect(
+        formatReasoningEfforts(
+          const ModelReasoningDef(
+            efforts: {
+              ReasoningEffort.auto,
+              ReasoningEffort.low,
+              ReasoningEffort.medium,
+              ReasoningEffort.high,
+              ReasoningEffort.xhigh,
+              ReasoningEffort.max,
+            },
+          ),
+        ),
+        'low..max',
+      );
+      expect(
+        formatReasoningEfforts(
+          const ModelReasoningDef(
+            efforts: {
+              ReasoningEffort.auto,
+              ReasoningEffort.minimal,
+              ReasoningEffort.low,
+              ReasoningEffort.medium,
+              ReasoningEffort.high,
+              ReasoningEffort.xhigh,
+            },
+          ),
+        ),
+        'min..xhigh',
+      );
+      expect(
+        formatReasoningEfforts(
+          const ModelReasoningDef(
+            efforts: {
+              ReasoningEffort.auto,
+              ReasoningEffort.low,
+              ReasoningEffort.high,
+              ReasoningEffort.max,
+            },
+          ),
+        ),
+        'low/high/max',
+      );
+      expect(
+        formatReasoningEfforts(
+          const ModelReasoningDef(
+            efforts: {ReasoningEffort.auto, ReasoningEffort.off},
+          ),
+        ),
+        'off/auto',
+      );
+    });
+
+    test(
+      'aligns columns globally across providers with copy-pasteable refs',
+      () {
+        final catalog = parseCatalogYaml('''
+version: 1
+updated_at: 2026-12-29
+defaults:
+  model: anthropic/claude-sonnet-5-6
+  small_model: openai/gpt-6-luna
+providers:
+  anthropic:
+    name: Anthropic
+    adapter: anthropic
+    auth: {api_key: env:ANTHROPIC_API_KEY}
+    models:
+      claude-sonnet-5-6:
+        name: Claude Sonnet 5.6
+        default: true
+        recommended: true
+        context_window: 1000000
+        reasoning: {efforts: [low, medium, high, xhigh, max]}
+  opencode-go:
+    name: OpenCode Go
+    adapter: openai
+    base_url: https://opencode.ai/inference/go/openai/v1
+    auth: {api_key: env:OPENCODE_API_KEY}
+    models:
+      deepseek-v4.1-flash:
+        name: DeepSeek V4.1 Flash
+        default: true
+        recommended: true
+        context_window: 1000000
+        reasoning: {efforts: [low, high, max]}
+  openai:
+    name: OpenAI
+    adapter: openai
+    base_url: https://api.openai.com/v1
+    auth: {api_key: env:OPENAI_API_KEY}
+    models:
+      gpt-6-luna:
+        name: GPT-6 Luna
+        recommended: true
+        context_window: 1050000
+        reasoning: {efforts: [off, low, medium, high, xhigh, max]}
+''');
+
+        final rendered = formatCatalogTable(
+          catalog,
+          authStates: const {
+            'anthropic': CatalogAuthState.ready,
+            'openai': CatalogAuthState.apiKey,
+            'opencode-go': CatalogAuthState.apiKey,
+          },
+        );
+
+        final lines = rendered.split('\n');
+        final anthropicRow = lines.firstWhere(
+          (l) => l.contains('anthropic/claude-sonnet-5-6'),
+        );
+        final openAiRow = lines.firstWhere(
+          (l) => l.contains('openai/gpt-6-luna'),
+        );
+        final goRow = lines.firstWhere(
+          (l) => l.contains('opencode-go/deepseek-v4.1-flash'),
+        );
+
+        // Global alignment: CTX, REASONING, AUTH start at identical column indices.
+        expect(anthropicRow.indexOf('low..max'), openAiRow.indexOf('off..max'));
+        expect(anthropicRow.indexOf('low..max'), goRow.indexOf('low/high/max'));
+        expect(anthropicRow.indexOf('ready'), openAiRow.indexOf('api key'));
+        expect(anthropicRow, contains('default · recommended'));
+        expect(openAiRow, contains('small · recommended'));
+      },
+    );
   });
 }

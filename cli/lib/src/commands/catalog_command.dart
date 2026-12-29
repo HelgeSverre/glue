@@ -16,7 +16,6 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:glue/src/commands/command_helpers.dart';
-import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue_core/glue_core.dart';
@@ -239,6 +238,280 @@ Map<String, dynamic> _refreshJson(RefreshOutcome outcome, String cachePath) {
   };
 }
 
+/// Ordered reasoning scale used to collapse contiguous effort ranges into
+/// compact `low..max` notation for `glue catalog show`.
+const _reasoningOrder = <ReasoningEffort>[
+  ReasoningEffort.off,
+  ReasoningEffort.minimal,
+  ReasoningEffort.low,
+  ReasoningEffort.medium,
+  ReasoningEffort.high,
+  ReasoningEffort.xhigh,
+  ReasoningEffort.max,
+];
+
+String _shortEffort(ReasoningEffort effort) => switch (effort) {
+  ReasoningEffort.minimal => 'min',
+  _ => effort.name,
+};
+
+/// Formats a model's context window as a compact human label (`1M`, `1.05M`,
+/// `256K`, `64K`, or `—` when unknown).
+String formatContextWindow(int? tokens) {
+  if (tokens == null || tokens <= 0) return '—';
+  // Common binary sizes (1,048,576 = 1M; 131,072 = 128K; 65,536 = 64K; …).
+  if (tokens == 1048576) return '1M';
+  if (tokens >= 1000000) {
+    final millions = tokens / 1000000;
+    if (tokens % 1000000 == 0) return '${tokens ~/ 1000000}M';
+    final rounded = millions.toStringAsFixed(2);
+    return '${rounded.replaceFirst(RegExp(r'\.?0+$'), '')}M';
+  }
+  if (tokens >= 1000 && tokens % 1000 == 0) {
+    return '${tokens ~/ 1000}K';
+  }
+  if (tokens >= 1024 && tokens % 1024 == 0) {
+    return '${tokens ~/ 1024}K';
+  }
+  if (tokens >= 1000) {
+    return '${(tokens / 1000).round()}K';
+  }
+  return '$tokens';
+}
+
+/// Formats a model's reasoning efforts concisely (`low..max`, `min..xhigh`,
+/// `low/high/max`, `off/auto`, or `—` when non-reasoning).
+String formatReasoningEfforts(ModelReasoningDef? reasoning) {
+  if (reasoning == null) return '—';
+  final explicit = [
+    for (final effort in _reasoningOrder)
+      if (reasoning.efforts.contains(effort)) effort,
+  ];
+  if (explicit.isEmpty) return 'auto';
+  if (explicit.length == 1) {
+    return explicit.first == ReasoningEffort.off
+        ? 'off/auto'
+        : _shortEffort(explicit.first);
+  }
+  // Most providers skip `minimal` between `off` and `low`; treat a scale
+  // without `minimal` as contiguous so `off, low, medium, high, xhigh, max`
+  // compacts cleanly to `off..max`.
+  final scale = explicit.contains(ReasoningEffort.minimal)
+      ? _reasoningOrder
+      : _reasoningOrder
+            .where((effort) => effort != ReasoningEffort.minimal)
+            .toList();
+  final firstIdx = scale.indexOf(explicit.first);
+  final lastIdx = scale.indexOf(explicit.last);
+  final contiguous = lastIdx - firstIdx + 1 == explicit.length;
+  if (contiguous && explicit.length >= 3) {
+    return '${_shortEffort(explicit.first)}..${_shortEffort(explicit.last)}';
+  }
+  return explicit.map(_shortEffort).join('/');
+}
+
+/// Live connection state shown in the `AUTH` column of `glue catalog show`.
+enum CatalogAuthState {
+  ready('ready'),
+  local('local'),
+  apiKey('api key'),
+  oauth('oauth'),
+  disabled('disabled');
+
+  const CatalogAuthState(this.label);
+  final String label;
+}
+
+CatalogAuthState _providerAuthState(ProviderDef provider, GlueConfig config) {
+  if (!provider.enabled) return CatalogAuthState.disabled;
+  if (provider.auth.kind == AuthKind.none) return CatalogAuthState.local;
+  final adapter = config.adapters.lookup(provider.adapter);
+  if (adapter != null && adapter.isConnected(provider, config.credentials)) {
+    return CatalogAuthState.ready;
+  }
+  return switch (provider.auth.kind) {
+    AuthKind.oauth => CatalogAuthState.oauth,
+    AuthKind.apiKey => CatalogAuthState.apiKey,
+    AuthKind.none => CatalogAuthState.local,
+  };
+}
+
+/// Renders the flat, globally aligned, copy-pasteable catalog table for
+/// `glue catalog show`.
+///
+/// Every row begins with `<provider>/<model>` so entries can be copied
+/// directly into `glue -m <ref>` or piped through `grep`. Column widths are
+/// measured globally across every provider so columns never zig-zag.
+String formatCatalogTable(
+  ModelCatalog catalog, {
+  Map<String, CatalogAuthState> authStates = const {},
+}) {
+  final defaults = catalog.defaults;
+  final providers = _sortedById(catalog.providers, (p) => p.id);
+
+  final groups =
+      <
+        List<
+          ({
+            String providerId,
+            String modelId,
+            String ctx,
+            String reasoning,
+            CatalogAuthState auth,
+            List<({String text, String Function(String)? style})> roles,
+          })
+        >
+      >[];
+
+  for (final provider in providers) {
+    final models = provider.models.values.toList()
+      ..sort((a, b) {
+        if (a.isDefault != b.isDefault) return a.isDefault ? -1 : 1;
+        if (a.recommended != b.recommended) return a.recommended ? -1 : 1;
+        return a.id.compareTo(b.id);
+      });
+    if (models.isEmpty) continue;
+
+    final auth =
+        authStates[provider.id] ??
+        (!provider.enabled
+            ? CatalogAuthState.disabled
+            : provider.auth.kind == AuthKind.none
+            ? CatalogAuthState.local
+            : provider.auth.kind == AuthKind.oauth
+            ? CatalogAuthState.oauth
+            : CatalogAuthState.apiKey);
+
+    final rows =
+        <
+          ({
+            String providerId,
+            String modelId,
+            String ctx,
+            String reasoning,
+            CatalogAuthState auth,
+            List<({String text, String Function(String)? style})> roles,
+          })
+        >[];
+
+    for (final model in models) {
+      final ref = '${provider.id}/${model.id}';
+      final roles = <({String text, String Function(String)? style})>[];
+      if (model.isDefault || ref == defaults.model) {
+        roles.add((
+          text: 'default',
+          style: (s) => styledOrPlain(s, (st) => st.green),
+        ));
+      }
+      if (ref == defaults.smallModel) {
+        roles.add((
+          text: 'small',
+          style: (s) => styledOrPlain(s, (st) => st.gray),
+        ));
+      }
+      if (ref == defaults.localModel && !model.isDefault) {
+        roles.add((
+          text: 'local',
+          style: (s) => styledOrPlain(s, (st) => st.green),
+        ));
+      }
+      if (model.recommended) {
+        roles.add((
+          text: 'recommended',
+          style: (s) => styledOrPlain(s, (st) => st.gray),
+        ));
+      }
+      if (!model.enabled) {
+        roles.add((
+          text: 'disabled',
+          style: (s) => styledOrPlain(s, (st) => st.yellow),
+        ));
+      }
+
+      rows.add((
+        providerId: provider.id,
+        modelId: model.id,
+        ctx: formatContextWindow(model.contextWindow),
+        reasoning: formatReasoningEfforts(model.reasoning),
+        auth: auth,
+        roles: roles,
+      ));
+    }
+    groups.add(rows);
+  }
+
+  var modelW = 'MODEL'.length;
+  var ctxW = 'CTX'.length;
+  var reasoningW = 'REASONING'.length;
+  var authW = 'AUTH'.length;
+  var roleW = 'ROLE'.length;
+
+  for (final group in groups) {
+    for (final row in group) {
+      final refLen = row.providerId.length + 1 + row.modelId.length;
+      if (refLen > modelW) modelW = refLen;
+      if (row.ctx.length > ctxW) ctxW = row.ctx.length;
+      if (row.reasoning.length > reasoningW) reasoningW = row.reasoning.length;
+      if (row.auth.label.length > authW) authW = row.auth.label.length;
+      final rolePlain = row.roles.map((r) => r.text).join(' · ');
+      if (rolePlain.length > roleW) roleW = rolePlain.length;
+    }
+  }
+
+  final out = StringBuffer();
+  final meta = [
+    'v${catalog.version}',
+    if (catalog.updatedAt.isNotEmpty) catalog.updatedAt,
+  ].join(' · ');
+  out.writeln(
+    '$brandDot ${styledOrPlain('Glue Catalog', (s) => s.bold)}  '
+    '${styledOrPlain(meta, (s) => s.gray)}',
+  );
+  out.writeln();
+
+  final header =
+      '  ${'MODEL'.padRight(modelW)}  ${'CTX'.padLeft(ctxW)}  '
+      '${'REASONING'.padRight(reasoningW)}  ${'AUTH'.padRight(authW)}  ROLE';
+  out.writeln(styledOrPlain(header, (s) => s.dim));
+
+  final ruleWidth = modelW + ctxW + reasoningW + authW + roleW + 8;
+  out.writeln('  ${styledOrPlain('─' * ruleWidth, (s) => s.dim)}');
+
+  String styleAuth(CatalogAuthState state, String padded) => switch (state) {
+    CatalogAuthState.ready ||
+    CatalogAuthState.local => styledOrPlain(padded, (s) => s.green),
+    CatalogAuthState.disabled => styledOrPlain(padded, (s) => s.dim.red),
+    CatalogAuthState.apiKey ||
+    CatalogAuthState.oauth => styledOrPlain(padded, (s) => s.dim),
+  };
+
+  for (var i = 0; i < groups.length; i++) {
+    if (i > 0) out.writeln();
+    for (final row in groups[i]) {
+      final refLen = row.providerId.length + 1 + row.modelId.length;
+      final refPad = ' ' * (modelW - refLen);
+      final refStyled =
+          '${styledOrPlain('${row.providerId}/', (s) => s.gray)}${row.modelId}$refPad';
+      final ctxCell = row.ctx.padLeft(ctxW);
+      final reasoningCell = styledOrPlain(
+        row.reasoning.padRight(reasoningW),
+        (s) => s.dim,
+      );
+      final authCell = styleAuth(row.auth, row.auth.label.padRight(authW));
+      final roleCell = row.roles
+          .map((r) => r.style != null ? r.style!(r.text) : r.text)
+          .join(styledOrPlain(' · ', (s) => s.dim));
+
+      final line = roleCell.isEmpty
+          ? '  $refStyled  $ctxCell  $reasoningCell  $authCell'.trimRight()
+          : '  $refStyled  $ctxCell  $reasoningCell  $authCell  $roleCell';
+      out.writeln(line);
+    }
+  }
+
+  return out.toString().trimRight();
+}
+
 class CatalogShowCommand extends Command<int> {
   CatalogShowCommand() {
     argParser.addFlag(
@@ -269,60 +542,11 @@ class CatalogShowCommand extends Command<int> {
       return 0;
     }
 
-    final defaults = catalog.defaults;
-    stdout.writeln('$brandDot ${styledOrPlain('Glue Catalog', (s) => s.bold)}');
-    stdout.writeln(
-      '  ${styledOrPlain('version ${catalog.version}  ·  updated ${catalog.updatedAt}', (s) => s.gray)}',
-    );
-    stdout.writeln();
-
-    stdout.writeln(
-      '  ${styledOrPlain('default', (s) => s.gray)} ${defaults.model}',
-    );
-    if (defaults.smallModel != null) {
-      stdout.writeln(
-        '  ${styledOrPlain('small  ', (s) => s.gray)} ${defaults.smallModel}',
-      );
-    }
-    if (defaults.localModel != null) {
-      stdout.writeln(
-        '  ${styledOrPlain('local  ', (s) => s.gray)} ${defaults.localModel}',
-      );
-    }
-
-    final providers = _sortedById(catalog.providers, (p) => p.id);
-    for (final provider in providers) {
-      stdout.writeln();
-      final disabledTag = provider.enabled
-          ? ''
-          : '  ${styledOrPlain('(disabled)', (s) => s.dim.red)}';
-      stdout.writeln(
-        '${styledOrPlain(provider.id, (s) => s.bold)}  '
-        '${styledOrPlain(provider.name, (s) => s.gray)}$disabledTag',
-      );
-      final models = _sortedById(provider.models, (m) => m.id);
-      if (models.isNotEmpty) {
-        stdout.writeln(
-          formatColumns(
-            [
-              for (final model in models)
-                [
-                  model.id,
-                  model.name,
-                  [
-                    if (model.isDefault)
-                      '$markerOk ${styledOrPlain('default', (s) => s.green)}',
-                    if (model.recommended) '$markerInfo recommended',
-                    if (!model.enabled)
-                      '$markerWarn ${styledOrPlain('disabled', (s) => s.yellow)}',
-                  ].join('  '),
-                ],
-            ],
-            styles: [null, (value) => styledOrPlain(value, (s) => s.gray)],
-          ),
-        );
-      }
-    }
+    final authStates = <String, CatalogAuthState>{
+      for (final provider in catalog.providers.values)
+        provider.id: _providerAuthState(provider, config),
+    };
+    stdout.writeln(formatCatalogTable(catalog, authStates: authStates));
     return 0;
   }
 }
