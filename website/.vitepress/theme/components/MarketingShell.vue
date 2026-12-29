@@ -5,6 +5,7 @@ import { useData, useRoute } from "vitepress";
 const { frontmatter } = useData();
 const route = useRoute();
 const menuOpen = ref(false);
+const glueVersion = __GLUE_VERSION__;
 
 const isCustomPage = computed(
   () =>
@@ -13,21 +14,21 @@ const isCustomPage = computed(
 );
 
 const primaryNav = [
-  { idx: "1", label: "Docs", href: "/docs/getting-started/installation" },
-  { idx: "2", label: "Features", href: "/features" },
-  { idx: "3", label: "Models", href: "/models" },
-  { idx: "4", label: "Runtimes", href: "/runtimes" },
-  { idx: "5", label: "Web Tools", href: "/web" },
-  { idx: "6", label: "Sessions", href: "/sessions" },
-  { idx: "7", label: "Why", href: "/why" },
+  { slug: "docs", label: "Docs", href: "/docs/getting-started/installation" },
+  { slug: "features", label: "Features", href: "/features" },
+  { slug: "models", label: "Models", href: "/models" },
+  { slug: "runtimes", label: "Runtimes", href: "/runtimes" },
+  { slug: "web", label: "Web Tools", href: "/web" },
+  { slug: "sessions", label: "Sessions", href: "/sessions" },
+  { slug: "why", label: "Why", href: "/why" },
 ];
 
 const metaNav = [
-  { label: "Web UI", href: "/docs/using-glue/web-ui" },
-  { label: "Changelog", href: "/changelog" },
-  { label: "API", href: "/api/" },
-  { label: "Brand", href: "/brand" },
-  { label: "Badges", href: "/badges" },
+  { label: "web-ui", href: "/docs/using-glue/web-ui" },
+  { label: "changelog", href: "/changelog" },
+  { label: "api", href: "/api/" },
+  { label: "brand", href: "/brand" },
+  { label: "badges", href: "/badges" },
 ];
 
 function isActive(href: string): boolean {
@@ -52,7 +53,7 @@ watch(
     <!-- Mobile sticky header (< 960px) -->
     <header class="ms-mobile-bar">
       <a href="/" class="ms-brand" aria-label="Glue home">
-        <img src="/brand/symbol-yellow.svg" alt="" width="20" height="20" />
+        <img src="/brand/symbol-yellow.svg" alt="" width="18" height="18" />
         <span>glue</span>
       </a>
       <div class="ms-mobile-right">
@@ -74,7 +75,7 @@ watch(
           aria-controls="ms-mobile-drawer"
           @click="menuOpen = !menuOpen"
         >
-          {{ menuOpen ? "Close" : "Menu" }}
+          {{ menuOpen ? "close" : "/menu" }}
         </button>
       </div>
     </header>
@@ -89,33 +90,32 @@ watch(
         <li v-for="item in primaryNav" :key="item.href">
           <a
             :href="item.href"
-            class="ms-nav-link"
+            class="ms-cmd-link"
             :class="{ active: isActive(item.href) }"
           >
-            <span class="ms-idx">[{{ item.idx }}]</span>
-            <span>{{ item.label }}</span>
+            <span class="ms-arrow" aria-hidden="true">▸</span>
+            <span><span class="ms-slash">/</span>{{ item.slug }}</span>
           </a>
         </li>
       </ul>
-      <ul class="ms-nav-list ms-nav-meta">
+      <ul class="ms-meta-list">
         <li v-for="item in metaNav" :key="item.href">
           <a
             :href="item.href"
-            class="ms-nav-link"
+            class="ms-meta-link"
             :class="{ active: isActive(item.href) }"
           >
-            <span class="ms-idx">[ ]</span>
-            <span>{{ item.label }}</span>
+            {{ item.label }}
           </a>
         </li>
       </ul>
     </nav>
 
-    <!-- Desktop fixed left rail (>= 960px) -->
+    <!-- Desktop fixed slash-command rail (>= 960px) -->
     <aside class="ms-rail" aria-label="Site navigation">
       <div class="ms-rail-top">
         <a href="/" class="ms-brand" aria-label="Glue home">
-          <img src="/brand/symbol-yellow.svg" alt="" width="20" height="20" />
+          <img src="/brand/symbol-yellow.svg" alt="" width="18" height="18" />
           <span>glue</span>
         </a>
 
@@ -124,11 +124,11 @@ watch(
             <li v-for="item in primaryNav" :key="item.href">
               <a
                 :href="item.href"
-                class="ms-nav-link"
+                class="ms-cmd-link"
                 :class="{ active: isActive(item.href) }"
               >
-                <span class="ms-idx">[{{ item.idx }}]</span>
-                <span>{{ item.label }}</span>
+                <span class="ms-arrow" aria-hidden="true">▸</span>
+                <span><span class="ms-slash">/</span>{{ item.slug }}</span>
               </a>
             </li>
           </ul>
@@ -136,19 +136,19 @@ watch(
       </div>
 
       <div class="ms-rail-foot">
-        <ul class="ms-nav-list ms-nav-meta">
+        <ul class="ms-meta-list">
           <li v-for="item in metaNav" :key="item.href">
             <a
               :href="item.href"
-              class="ms-nav-link"
+              class="ms-meta-link"
               :class="{ active: isActive(item.href) }"
             >
-              <span class="ms-idx">[ ]</span>
-              <span>{{ item.label }}</span>
+              {{ item.label }}
             </a>
           </li>
         </ul>
-        <div class="ms-copy">© {{ new Date().getFullYear() }} Glue</div>
+
+        <a href="/changelog" class="ms-version">{{ glueVersion }}</a>
       </div>
     </aside>
 
@@ -185,31 +185,34 @@ watch(
   padding-block-start: var(--vp-layout-top-height, 3rem);
 }
 
-/* ── Desktop left rail ────────────────────────────────────────────────── */
+/* ── Desktop slash-command rail ───────────────────────────────────────── */
 .ms-rail {
   position: fixed;
   inset-block: var(--vp-layout-top-height, 3rem) 0;
   inset-inline-start: 0;
-  inline-size: 210px;
-  padding: 2rem 1.25rem 1.5rem 1.75rem;
+  inline-size: 216px;
+  padding: 1.75rem 0.9rem 1.35rem 1.15rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 2rem;
   overflow-y: auto;
   z-index: 20;
+  background: #0a0a0d;
+  border-inline-end: 1px solid var(--vp-c-divider);
 }
 
 .ms-rail-top {
   display: flex;
   flex-direction: column;
-  gap: 2.25rem;
+  gap: 1.85rem;
 }
 
 .ms-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.55rem;
+  padding-inline-start: 0.45rem;
   font-family: var(--vp-font-family-mono);
   font-size: 0.92rem;
   font-weight: 600;
@@ -222,64 +225,114 @@ watch(
   display: block;
 }
 
-.ms-nav-list {
+.ms-nav-list,
+.ms-meta-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.42rem;
 }
 
-.ms-nav-link {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.55rem;
+.ms-nav-list {
+  gap: 2px;
+}
+
+.ms-cmd-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem;
   font-family: var(--vp-font-family-mono);
-  font-size: 0.78rem;
-  line-height: 1.5;
+  font-size: 0.8rem;
+  line-height: 1.45;
   color: var(--vp-c-text-3);
   text-decoration: none;
-  transition: color 120ms ease;
+  transition:
+    color 110ms ease,
+    background-color 110ms ease;
 }
 
-.ms-nav-link:hover {
+.ms-cmd-link:hover {
+  color: var(--vp-c-text-2);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.ms-cmd-link.active {
   color: var(--vp-c-text-1);
+  background: #14141a;
 }
 
-.ms-nav-link.active {
-  color: var(--vp-c-text-1);
+.ms-arrow {
+  inline-size: 0.65rem;
+  font-size: 0.72rem;
+  color: transparent;
+  flex-shrink: 0;
 }
 
-.ms-nav-link.active .ms-idx {
+.ms-cmd-link.active .ms-arrow {
   color: var(--glue-accent);
 }
 
-.ms-idx {
+.ms-slash {
   color: var(--vp-c-text-3);
-  font-variant-numeric: tabular-nums;
 }
 
-.ms-nav-meta .ms-nav-link {
-  font-size: 0.74rem;
+.ms-cmd-link.active .ms-slash {
+  color: var(--vp-c-text-2);
 }
 
 .ms-rail-foot {
+  border-block-start: 1px solid var(--vp-c-divider);
+  padding-block-start: 0.9rem;
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: 0.85rem;
 }
 
-.ms-copy {
+.ms-meta-list {
+  gap: 0.2rem;
+}
+
+.ms-meta-link {
+  display: block;
+  padding: 0.16rem 0.55rem;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  color: var(--vp-c-text-3);
+  text-decoration: none;
+  transition: color 110ms ease;
+}
+
+.ms-meta-link:hover {
+  color: var(--vp-c-text-2);
+}
+
+.ms-meta-link.active {
+  color: var(--vp-c-text-1);
+}
+
+.ms-version {
+  display: inline-block;
+  padding-inline: 0.55rem;
   font-family: var(--vp-font-family-mono);
   font-size: 0.68rem;
   color: var(--vp-c-text-3);
   opacity: 0.75;
+  text-decoration: none;
+  transition:
+    color 110ms ease,
+    opacity 110ms ease;
+}
+
+.ms-version:hover {
+  color: var(--vp-c-text-1);
+  opacity: 1;
 }
 
 .ms-corner-gh {
   position: fixed;
-  inset-block-start: calc(var(--vp-layout-top-height, 3rem) + 1.85rem);
+  inset-block-start: calc(var(--vp-layout-top-height, 3rem) + 1.75rem);
   inset-inline-end: 2rem;
   color: var(--vp-c-text-2);
   display: inline-flex;
@@ -294,7 +347,7 @@ watch(
 
 /* ── Main column ──────────────────────────────────────────────────────── */
 .ms-main {
-  margin-inline-start: 210px;
+  margin-inline-start: 216px;
   padding-inline: clamp(1.5rem, 4vw, 3.5rem);
   padding-block: 1.75rem 5rem;
 }
@@ -303,7 +356,7 @@ watch(
   max-inline-size: 1080px;
 }
 
-/* Editorial typography for markdown custom pages (/features, /models, /why...) */
+/* Editorial typography for markdown custom pages (/features, /why, /brand...) */
 .ms-doc :deep(h1) {
   font-family: var(--vp-font-family-mono);
   font-size: clamp(2rem, 4vw, 3.15rem);
@@ -360,10 +413,14 @@ watch(
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.85rem 1.25rem;
+    padding: 0.8rem 1.25rem;
     background: color-mix(in srgb, var(--glue-canvas) 94%, transparent);
     backdrop-filter: blur(8px);
     border-block-end: 1px solid var(--vp-c-divider);
+  }
+
+  .ms-mobile-bar .ms-brand {
+    padding-inline-start: 0;
   }
 
   .ms-mobile-right {
@@ -390,9 +447,9 @@ watch(
   .ms-mobile-drawer {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.5rem;
-    padding: 1.25rem;
-    background: var(--glue-surface);
+    gap: 1.25rem;
+    padding: 1rem 1.25rem;
+    background: #0a0a0d;
     border-block-end: 1px solid var(--vp-c-divider);
   }
 

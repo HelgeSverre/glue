@@ -103,6 +103,9 @@ function slugify(input: string): string {
 }
 
 const changelogSidebar = buildChangelogSidebar();
+const latestGlueVersion =
+  changelogSidebar.find((v) => typeof v.text === "string" && /^v\d/.test(v.text))
+    ?.text ?? "v0.12.0";
 
 // ── Site-wide default OG/Twitter meta. Per-page title/description override
 // via the transformPageData hook below; per-page og:image is derived from
@@ -131,6 +134,11 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: false,
   appearance: "force-dark",
+  vite: {
+    define: {
+      __GLUE_VERSION__: JSON.stringify(latestGlueVersion),
+    },
+  },
 
   head: [
     ["link", { rel: "preconnect", href: "https://fonts.googleapis.com" }],
