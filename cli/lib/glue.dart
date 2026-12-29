@@ -104,7 +104,6 @@ export 'src/ui/panel_modal.dart'
         PanelFixed,
         PanelFluid;
 export 'src/ui/modal_surface.dart' show ModalSurface;
-export 'src/ui/split_panel_modal.dart' show SplitPanelModal;
 export 'src/ui/at_file_hint.dart' show AtFileHint;
 export 'src/ui/autocomplete_overlay.dart'
     show AutocompleteOverlay, AcceptResult;

@@ -68,6 +68,8 @@ const _bannedFiles = <String, String>{
   'packages/glue_server/lib/src/acp/event_mapping.dart':
       'ADR-0001: agent_event_mapping.dart is the only AgentEvent→ACP mapper.',
   'cli/lib/src/terminal/screen_buffer.dart': 'Dead pre-layout renderer; rendering lives in rendering/ + terminal/layout.dart.',
+  'cli/lib/src/ui/split_panel_modal.dart':
+      'Superseded by SkillsDockedPanel / bottom floating obsidian sheet.',
   'packages/glue_strategies/lib/src/custom_mappers.dart':
       'Unused dart_mappable mappers; MCP config has no generated mapping.',
   'packages/glue_strategies/lib/src/mcp_client/config.mapper.dart':
@@ -211,14 +213,14 @@ void _checkNoSilentCatches(Directory root, List<String> failures) {
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 2338,
+  'cli/lib/src/app.dart': 1941,
   // Session lifecycle + titles + stats (replay was extracted to
   // session_replay.dart).
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,
   // OAuth discovery: RFC 9728/8414 metadata + WWW-Authenticate parsing.
   'packages/glue_strategies/lib/src/mcp_client/oauth_discovery.dart': 452,
   // The doctor orchestrator; check families live in doctor_*_checks.dart.
-  'cli/lib/src/doctor/doctor.dart': 259,
+  'cli/lib/src/doctor/doctor.dart': 220,
 };
 
 /// Any file outside [_fileLineBudgets] that grows past this is a new god

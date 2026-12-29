@@ -1,8 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-
-import 'package:path/path.dart' as p;
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue/src/terminal/terminal.dart';
@@ -17,26 +14,22 @@ import 'package:glue/src/commands/mcp_auth_login.dart';
 import 'package:glue/src/commands/slash_command_context.dart';
 import 'package:glue/src/commands/slash_commands.dart';
 import 'package:glue/src/conversation/entry.dart';
-import 'package:glue/src/extensions/time_ago.dart';
-import 'package:glue/src/extensions/token_format.dart';
 import 'package:glue/src/services/approval_state.dart';
 import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
-import 'package:glue/src/app/model_display.dart';
+import 'package:glue/src/app/frame_painter.dart';
 import 'package:glue/src/app/print_runner.dart';
 import 'package:glue/src/app/print_session_prep.dart';
+import 'package:glue/src/app/session_lifecycle.dart';
 import 'package:glue/src/app/startup_banner.dart';
 import 'package:glue/src/app/bash_runner.dart';
 import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/app/transcript_model.dart';
-import 'package:glue/src/app/transcript_projection.dart';
-import 'package:glue/src/ui/status_bar.dart';
 import 'package:glue/src/app/transcript_selection.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/src/ui/model_panel_formatter.dart'
     show CatalogRow, ModelAvailability;
-import 'package:glue/src/rendering/block_renderer.dart';
 import 'package:glue/src/ui/modal.dart';
 import 'package:glue/src/ui/dock_manager.dart';
 import 'package:glue/src/ui/toast.dart';
@@ -151,7 +144,7 @@ class App {
   late final ModalSurface _panels;
   final DockManager _dockManager = DockManager();
   late final Toast _toast;
-  bool _renderedPanelLastFrame = false;
+  final AppFramePainter _framePainter = AppFramePainter();
   final Set<String> _autoApprovedTools = {
     ...ToolPermissions.defaultTrustedTools,
   };
@@ -396,99 +389,12 @@ class App {
   }
 
   /// Captures the cloud runtime's workspace diff before shutdown.
-  ///
-  /// Writes the patch and a `runtime.patch.meta.json` sidecar to the
-  /// session directory. Distinguishes three outcomes from the runtime:
-  /// success (write + breadcrumb), empty (silent — no changes), and
-  /// unavailable (write a single-line warning naming the reason so the
-  /// user knows the session didn't silently lose their work).
-  ///
-  /// Enforces [_runtimePatchSizeCapBytes] (Q2 default: 50 MB) to avoid
-  /// blowing up the session directory when an agent vendors deps or
-  /// commits generated assets. Truncated patches keep a `.truncated`
-  /// suffix so apply-tools won't try to use them as-is.
-  ///
-  /// Failures are swallowed so shutdown never blocks on diff capture.
-  Future<void> _captureRuntimePatch() async {
-    final diff = _runtimeDiff;
-    final sessionId = _sessionManager.currentSessionId;
-    if (diff == null || sessionId == null) return;
-    try {
-      final outcome = await diff();
-      switch (outcome) {
-        case RuntimeDiffOutcomeSuccess():
-          _writeRuntimePatch(
-            sessionId: sessionId,
-            patch: outcome.patch,
-            meta: outcome.meta,
-          );
-        case RuntimeDiffOutcomeEmpty():
-          // No agent changes inside the sandbox — silent is fine here,
-          // there's nothing for the user to act on.
-          break;
-        case RuntimeDiffOutcomeUnavailable():
-          // Don't fall back to silent null — surface why the diff
-          // couldn't be captured so the user can act on it. Skip
-          // notSupported (host/docker, by design).
-          if (outcome.reason != RuntimeDiffUnavailableReason.notSupported) {
-            stderr.writeln(
-              '\n\x1b[33m◆\x1b[0m Runtime workspace diff unavailable '
-              '(${outcome.reason.name})'
-              '${outcome.hint == null ? '' : ': ${outcome.hint}'}',
-            );
-          }
-      }
-    } catch (_) {
-      /* shutdown must not block on diff failure */
-    }
-  }
-
-  static const int _runtimePatchSizeCapBytes = 50 * 1024 * 1024;
-
-  void _writeRuntimePatch({
-    required SessionId sessionId,
-    required String patch,
-    required RuntimeDiffMeta meta,
-  }) {
-    final sessionDir = _environment.sessionDir(sessionId);
-    // Phase 1: capture is now format-patch mbox, not plain `git diff`,
-    // so save with the .mbox extension and recommend `git am --3way` for
-    // apply. The .meta.json sidecar tells host tools which format to
-    // expect.
-    final ext = meta.format == 'format-patch' ? 'mbox' : 'patch';
-    final patchPath = p.join(sessionDir, 'runtime.$ext');
-    final metaPath = p.join(sessionDir, 'runtime.$ext.meta.json');
-    final cappedPatch = patch.length > _runtimePatchSizeCapBytes
-        ? '${patch.substring(0, _runtimePatchSizeCapBytes)}\n'
-              '<<< truncated: original was ${patch.length} bytes, '
-              'cap is $_runtimePatchSizeCapBytes >>>\n'
-        : patch;
-    final truncated = patch.length > _runtimePatchSizeCapBytes;
-    File(truncated ? '$patchPath.truncated' : patchPath)
-        .writeAsStringSync(cappedPatch);
-    File(metaPath).writeAsStringSync(
-      '${jsonEncode({...meta.toJson(), 'truncated': truncated, 'truncation_cap_bytes': _runtimePatchSizeCapBytes})}\n',
-    );
-    // Phase 3: record the patch path + close time on the session
-    // meta so `glue session …` can find it without scanning the
-    // filesystem.
-    final store = _sessionManager.currentStore;
-    if (store != null) {
-      store.meta
-        ..runtimePatchPath = truncated ? '$patchPath.truncated' : patchPath
-        ..runtimeClosedAt = DateTime.now().toUtc();
-      store.updateMeta();
-    }
-    stderr.writeln(
-      formatRuntimePatchNotice(
-        patchPath: patchPath,
-        format: meta.format,
-        truncated: truncated,
-        originalBytes: patch.length,
-        capBytes: _runtimePatchSizeCapBytes,
-      ),
-    );
-  }
+  Future<void> _captureRuntimePatch() => captureRuntimePatch(
+    diff: _runtimeDiff,
+    sessionManager: _sessionManager,
+    environment: _environment,
+    onNotice: stderr.writeln,
+  );
 
   /// Run the application event loop.
   ///
@@ -599,10 +505,9 @@ class App {
       terminal.disableRawMode();
       final sessionId = _sessionManager.currentSessionId;
       if (sessionId != null) {
-        stdout.writeln(
-          '\n\x1b[33m◆\x1b[0m Holding it together till next time.',
-        );
-        stdout.writeln('  \x1b[90m\$ glue --resume $sessionId\x1b[0m');
+        for (final line in formatExitSummary(sessionId)) {
+          stdout.writeln(line);
+        }
       }
       terminal.dispose();
     }
@@ -856,156 +761,6 @@ class App {
       '_activeModal is ${_activeModal == null ? 'null' : 'set'} (M22)',
     );
 
-    terminal.hideCursor();
-
-    final panelActive = _panelStack.isNotEmpty;
-    if (_renderedPanelLastFrame && !panelActive) {
-      terminal.resetScrollRegion();
-      terminal.clearScreen();
-      layout.apply(force: true);
-    }
-
-    if (_blocks.length > AppConstants.maxConversationBlocks) {
-      _blocks.removeRange(
-        0,
-        _blocks.length - AppConstants.maxConversationBlocks,
-      );
-    }
-    final dockInsets = _dockManager.resolveInsets(
-      terminalColumns: terminal.columns,
-      terminalRows: terminal.rows,
-    );
-    layout.applyDockGutters(
-      left: dockInsets.left,
-      top: dockInsets.top,
-      right: dockInsets.right,
-      bottom: dockInsets.bottom,
-    );
-
-    final renderer = BlockRenderer(layout.outputWidth);
-
-    // 1. Build all output lines from blocks.
-    _transcript.beginFrame();
-
-    projectTranscript(
-      transcript: _transcript,
-      blocks: _blocks,
-      renderer: renderer,
-      resolveToolCallState: _toolCalls.renderStateFor,
-      streamingText: _streamingText,
-      streamingThinking: _streamingThinking,
-      bashMaxLines: _config?.bashMaxLines ?? 50,
-      spinnerChar: _spinnerFrames[_spinnerFrame],
-    );
-
-    if (_activeModal != null && !_activeModal!.isComplete) {
-      // Modal rows are not part of the selectable transcript.
-      _transcript.addSpacer();
-      _transcript.addUnselectableRows(_activeModal!.render(layout.outputWidth));
-    }
-
-    _transcript.addSpacer();
-
-    // Preserve sticky-scroll anchor against real painted height.
-    if (!panelActive) {
-      final overlayHeight = _shellComplete.active
-          ? _shellComplete.overlayHeight
-          : _autocomplete.active
-          ? _autocomplete.overlayHeight
-          : _atHint.overlayHeight;
-      layout.setOverlayHeight(overlayHeight);
-    }
-
-    _transcript.endFrame(
-      TranscriptViewport(
-        top: layout.outputTop,
-        bottom: layout.outputBottom,
-        left: layout.outputLeft,
-      ),
-    );
-    final outputLines = _transcript.ansiLines;
-
-    if (panelActive) {
-      _renderedPanelLastFrame = true;
-      var grid = outputLines;
-      for (final panel in _panelStack) {
-        grid = panel.render(terminal.columns, terminal.rows, grid);
-      }
-      terminal.hideCursor();
-      for (var i = 0; i < grid.length && i < terminal.rows; i++) {
-        terminal.moveTo(i + 1, 1);
-        terminal.clearLine();
-        terminal.write(grid[i]);
-      }
-      return;
-    }
-
-    _renderedPanelLastFrame = false;
-
-    // 3. Compute visible window.
-    final viewportHeight = layout.outputBottom - layout.outputTop + 1;
-    final totalLines = outputLines.length;
-    final firstLine = _transcript.firstVisibleLine();
-    final endLine = (firstLine + viewportHeight).clamp(0, totalLines);
-    final visibleLines = firstLine < endLine
-        ? outputLines.sublist(firstLine, endLine)
-        : <String>[];
-
-    _transcript.applyHighlight(visibleLines, firstLine);
-
-    layout.paintOutputViewport(visibleLines);
-
-    // 3b. Render docked panels over output after content paint.
-    final dockPlans = _dockManager.buildRenderPlans(
-      viewport: DockViewport(
-        outputTop: layout.outputTop,
-        outputBottom: layout.outputBottom,
-        outputLeft: layout.outputLeft,
-        outputRight: layout.outputRight,
-        overlayTop: layout.dividerRow,
-      ),
-      terminalColumns: terminal.columns,
-    );
-    for (final plan in dockPlans) {
-      layout.paintRect(
-        row: plan.rect.row,
-        col: plan.rect.col,
-        width: plan.rect.width,
-        height: plan.rect.height,
-        lines: plan.lines,
-      );
-    }
-
-    // 3c. Transient copy toast — narrow chip anchored top-right with a
-    // 2-cell gutter from the output's right edge. Painted as its own
-    // small rect so the underlying transcript stays visible around it.
-    if (_toast.visible) {
-      const gutter = 2;
-      final chipWidth = _toast.cellWidth;
-      final col = layout.outputRight - chipWidth - gutter + 1;
-      if (chipWidth > 0 && col >= layout.outputLeft) {
-        layout.paintRect(
-          row: layout.outputTop,
-          col: col,
-          width: chipWidth,
-          height: 1,
-          lines: [_toast.renderLine()],
-        );
-      }
-    }
-
-    // 4. Autocomplete / @file / shell overlay.
-    if (_shellComplete.active) {
-      layout.paintOverlay(_shellComplete.render(layout.outputWidth));
-    } else if (_autocomplete.active) {
-      layout.paintOverlay(_autocomplete.render(layout.outputWidth));
-    } else if (_atHint.active) {
-      layout.paintOverlay(_atHint.render(layout.outputWidth));
-    } else {
-      layout.paintOverlay([]);
-    }
-
-    // 5. Status bar.
     final spin = _spinnerFrames[_spinnerFrame];
     final modeIndicator = switch (_mode) {
       AppMode.idle => 'Ready',
@@ -1014,64 +769,37 @@ class App {
       AppMode.confirming => '? Approve',
       AppMode.bashRunning => '$spin Running',
     };
-    // Context-occupancy gauge: last-turn billed input over the resolved
-    // window. Denominator = catalog window, falling back to a window-aware
-    // client (Ollama daemon-resolved). Hidden when unknown or pre-first-turn.
-    final activeModel = _config?.activeModel;
-    final llm = agent.llm;
-    final contextWindow =
-        (activeModel != null
-            ? _config?.resolveModel(activeModel).def.contextWindow
-            : null) ??
-        (llm is ContextWindowAware
-            ? (llm as ContextWindowAware).contextWindow
-            : null);
-    final status = StatusLine.compose(
-      modeLabel: modeIndicator,
+
+    _framePainter.paint(
+      terminal: terminal,
+      layout: layout,
+      editor: editor,
+      transcript: _transcript,
+      blocks: _blocks,
+      resolveToolCallState: _toolCalls.renderStateFor,
+      streamingText: _streamingText,
+      streamingThinking: _streamingThinking,
+      activeModal: _activeModal,
+      panelStack: _panelStack,
+      dockManager: _dockManager,
+      toast: _toast,
+      shellComplete: _shellComplete,
+      slashComplete: _autocomplete,
+      atHint: _atHint,
+      config: _config,
+      llm: agent.llm,
+      modelId: _modelId,
+      shortenedCwd: _environment.shortenPath(_cwd),
+      modeIndicator: modeIndicator,
       approvalLabel: _approvalState.mode.label,
-      modelLabel: formatStatusModelLabel(
-        _config?.activeModel,
-        _config?.catalogData,
-        _modelId,
-      ),
-      cwd: _environment.shortenPath(_cwd),
-      tokenLabel: '${formatCompactTokens(agent.stats.totalTokens)} tokens',
-      reasoningLabel: switch (_config) {
-        final config? => formatReasoningLabel(
-          config.reasoning.effort.name,
-          showThoughts: config.reasoning.showThoughts,
-        ),
-        null => null,
-      },
-      contextGauge: formatContextGauge(
-        agent.lastTurnInputTokens,
-        contextWindow,
-      ),
-      scrollOffset: _transcript.scrollOffset,
+      totalTokens: agent.stats.totalTokens,
+      lastTurnInputTokens: agent.lastTurnInputTokens,
       mcpUnhealthy: _mcpPool.unhealthyCount,
       mcpAwaitingAuth: _mcpPool.awaitingAuthCount,
-    );
-    layout.paintStatus(status.left, status.right);
-
-    // 6. Input area — MUST be last so cursor lands here.
-    final prompt = switch ((_mode, _bashMode)) {
-      (AppMode.idle, true) => ' ! ',
-      (AppMode.idle, false) => ' ❯ ',
-      _ => '   ',
-    };
-    final promptStyle = switch ((_mode, _bashMode)) {
-      (AppMode.idle, true) => AnsiStyle.red,
-      (AppMode.idle, false) => AnsiStyle.yellow,
-      _ => AnsiStyle.dim,
-    };
-    final showCursor = !_isConfirming;
-    layout.paintInput(
-      prompt,
-      editor.lines,
-      editor.cursorRow,
-      editor.cursorCol,
-      showCursor: showCursor,
-      promptStyle: promptStyle,
+      spinnerChar: spin,
+      isIdle: _mode == AppMode.idle,
+      isConfirming: _isConfirming,
+      bashMode: _bashMode,
     );
   }
 
@@ -1881,84 +1609,22 @@ class App {
     warn: stderr.writeln,
   );
 
-  void _generateTitle(String userMessage) {
-    final llmClient = _createTitleLlmClient();
-    if (llmClient == null) return;
+  void _generateTitle(String userMessage) => generateSessionTitle(
+    userMessage: userMessage,
+    config: _config,
+    llmFactory: _llmFactory,
+    sessionManager: _sessionManager,
+    onDebug: stderr.writeln,
+  );
 
-    final generator = TitleGenerator(
-      llmClient: llmClient,
-      onUsage: (usage) => _sessionManager.recordUsage(
-        UsageStats()..record(usage),
-        role: 'title',
-      ),
-    );
-    _sessionManager.generateTitle(
-      userMessage: userMessage,
-      generate: generator.generate,
-    );
-  }
-
-  void _reevaluateTitle() {
-    if (_sessionManager.titleReevaluationRequested ||
-        _sessionManager.titleManuallyOverridden) {
-      return;
-    }
-    final store = _sessionManager.currentStore;
-    final meta = store?.meta;
-    if (meta == null ||
-        meta.titleSource != SessionTitleSource.auto ||
-        meta.titleState != SessionTitleState.provisional ||
-        meta.titleGenerationCount >= 2) {
-      return;
-    }
-
-    final context = TitleContext.fromConversation(
-      agent.conversation,
-      cwdBasename: _cwd.split(Platform.pathSeparator).last,
-    );
-
-    final hasEnoughContext =
-        (context.firstAssistantMessage?.length ?? 0) >= 40 ||
-        context.toolNames.isNotEmpty ||
-        (context.firstUserMessage != null &&
-            context.firstUserMessage != context.latestUserMessage);
-    if (!hasEnoughContext) return;
-
-    final llmClient = _createTitleLlmClient();
-    if (llmClient == null) return;
-    _sessionManager.titleReevaluationRequested = true;
-    final generator = TitleGenerator(
-      llmClient: llmClient,
-      onUsage: (usage) => _sessionManager.recordUsage(
-        UsageStats()..record(usage),
-        role: 'title',
-      ),
-    );
-    _sessionManager.reevaluateTitle(
-      context: context,
-      generate: generator.generateFromContext,
-    );
-  }
-
-  LlmClient? _createTitleLlmClient() {
-    final config = _config;
-    final factory = _llmFactory;
-    if (config == null || factory == null) return null;
-
-    if (!config.titleGenerationEnabled) {
-      if (config.observability.debug) {
-        stderr.writeln('[debug] title generation disabled; skipping');
-      }
-      return null;
-    }
-
-    try {
-      return factory.createSmall(systemPrompt: TitleGenerator.systemPrompt);
-    } on ConfigError {
-      // No adapter or missing credentials for the small model — skip titling.
-      return null;
-    }
-  }
+  void _reevaluateTitle() => reevaluateSessionTitle(
+    conversation: agent.conversation,
+    cwd: _cwd,
+    config: _config,
+    llmFactory: _llmFactory,
+    sessionManager: _sessionManager,
+    onDebug: stderr.writeln,
+  );
 
   void _ensureSessionStore() {
     final config = _config;
@@ -1972,24 +1638,7 @@ class App {
         showThoughts: config.reasoning.showThoughts,
       );
     }
-    _persistRuntimeInfo();
-  }
-
-  /// Phase 3: write the active runtime's identity into the session
-  /// meta so `/resume`, `glue session …`, and the cleanup sweep can
-  /// reason about prior cloud sessions. No-op for host/docker
-  /// (sandboxId is empty).
-  void _persistRuntimeInfo() {
-    final info = _runtimeInfo;
-    final store = _sessionManager.currentStore;
-    if (info == null || store == null) return;
-    if (info.sandboxId.isEmpty) return;
-    store.meta
-      ..runtimeId = info.runtimeId
-      ..sandboxId = info.sandboxId
-      ..runtimeBootstrapSha = info.bootstrapSha
-      ..runtimeRemoteUrl = info.remoteUrl;
-    store.updateMeta();
+    persistRuntimeInfo(info: _runtimeInfo, store: _sessionManager.currentStore);
   }
 
   ConversationSessionResumeResult _resumeWithSettings(SessionMeta session) {
@@ -2009,59 +1658,13 @@ class App {
   /// (`--resume <id>`, bare `--resume`). The interactive `/resume` command
   /// uses the same settings-aware operation and keeps only transcript
   /// rendering surface-specific.
-  String _resumeSession(SessionMeta session) {
-    final resumed = _resumeWithSettings(session);
-    final result = resumed.sessionResult;
-    if (result.status == SessionResumeStatus.locked) return result.message;
-    _conversation.resetForReplay();
-    for (final warning in resumed.warnings) {
-      _conversation.notify('Warning: $warning');
-    }
-    _sessionManager
-      ..titleInitialRequested = session.title != null
-      ..titleReevaluationRequested =
-          session.titleState == SessionTitleState.stable ||
-          session.titleGenerationCount >= 2
-      ..titleManuallyOverridden =
-          session.titleSource == SessionTitleSource.user;
-
-    _conversation.notify(
-      'Resuming session ${session.id} '
-      '(${session.modelRef}, ${session.startTime.timeAgo})',
-    );
-
-    if (result.status == SessionResumeStatus.empty) {
-      return result.message;
-    }
-
-    final usage = result.replay.totalUsage;
-    if (usage.totalCalls > 0) {
-      final summary = StringBuffer(
-        'Carry-over: ${formatCompactTokens(usage.totalTokens)} tokens '
-        'over ${usage.totalCalls} call${usage.totalCalls == 1 ? '' : 's'}',
-      );
-      final hit = usage.cacheHitRate;
-      if (hit != null &&
-          (usage.totalCacheRead > 0 || usage.totalCacheWrite > 0)) {
-        summary.write(' · ${(hit * 100).toStringAsFixed(0)}% cached');
-      }
-      summary.write('. Run /usage for the per-role breakdown.');
-      _conversation.notify(summary.toString());
-    }
-
-    _conversation.appendReplayEntries(result.replay.entries);
-
-    final firstUserMessage = result.replay.firstUserMessage;
-    if (!_sessionManager.titleInitialRequested &&
-        !_sessionManager.titleManuallyOverridden &&
-        firstUserMessage != null &&
-        firstUserMessage.isNotEmpty) {
-      _sessionManager.titleInitialRequested = true;
-      _generateTitle(firstUserMessage);
-    }
-
-    return result.message;
-  }
+  String _resumeSession(SessionMeta session) => applySessionResume(
+    session: session,
+    resumed: _resumeWithSettings(session),
+    sessionManager: _sessionManager,
+    conversation: _conversation,
+    onGenerateTitle: _generateTitle,
+  );
 
   // ── Shell runtime (bash mode + background jobs) ────────────────────────
 
