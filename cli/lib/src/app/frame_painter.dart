@@ -128,6 +128,7 @@ class AppFramePainter {
     required int mcpAwaitingAuth,
     int queuedCount = 0,
     int attachedImageCount = 0,
+    List<String> attachmentLines = const [],
     required String spinnerChar,
     required bool isIdle,
     required bool isConfirming,
@@ -185,6 +186,7 @@ class AppFramePainter {
 
     // Preserve sticky-scroll anchor against real painted height.
     if (!panelActive) {
+      layout.setAttachmentHeight(attachmentLines.length);
       layout.setOverlayHeight(
         resolveActiveOverlayHeight(
           shellComplete: shellComplete,
@@ -321,6 +323,7 @@ class AppFramePainter {
       editor.cursorCol,
       showCursor: !isConfirming,
       promptStyle: inputPrompt.style,
+      attachmentLines: attachmentLines,
     );
   }
 }

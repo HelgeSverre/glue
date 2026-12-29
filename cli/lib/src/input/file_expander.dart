@@ -153,12 +153,16 @@ PromptExpansion expandPromptInput(
     attachedLabels.add(extra.label);
   }
 
+  final finalText = expandedText.trim().isEmpty && attachedLabels.isNotEmpty
+      ? attachedLabels.map((l) => '[attached image: $l]').join(' ')
+      : expandedText;
+
   final contentParts = images.isEmpty
       ? const <ContentPart>[]
-      : <ContentPart>[TextPart(expandedText), ...images];
+      : <ContentPart>[TextPart(finalText), ...images];
 
   return PromptExpansion(
-    text: expandedText,
+    text: finalText,
     contentParts: List<ContentPart>.unmodifiable(contentParts),
     attachedImages: List<String>.unmodifiable(attachedLabels),
   );

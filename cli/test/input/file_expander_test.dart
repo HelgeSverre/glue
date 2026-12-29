@@ -325,5 +325,31 @@ void main() {
       );
       expect((expansion.contentParts[1] as ImagePart).bytes, pasteBytes);
     });
+
+    test(
+      'empty text with extraImages synthesizes attached image marker text',
+      () {
+        const pasteBytes = <int>[9, 8, 7];
+        final expansion = expandPromptInput(
+          '',
+          cwd: tmpDir.path,
+          extraImages: const [
+            (
+              part: ImagePart(bytes: pasteBytes, mimeType: 'image/png'),
+              label: 'clipboard.png',
+            ),
+          ],
+        );
+
+        expect(expansion.text, '[attached image: clipboard.png]');
+        expect(expansion.attachedImages, ['clipboard.png']);
+        expect(expansion.contentParts, hasLength(2));
+        expect(
+          (expansion.contentParts[0] as TextPart).text,
+          '[attached image: clipboard.png]',
+        );
+        expect((expansion.contentParts[1] as ImagePart).bytes, pasteBytes);
+      },
+    );
   });
 }

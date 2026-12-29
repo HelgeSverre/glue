@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:glue/glue.dart';
 import 'package:glue/src/app/message_queue.dart';
+import 'package:glue/src/terminal/terminal.dart' show Osc5522DataEvent;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 class _ControlledTerminal extends Terminal {
   final _events = StreamController<TerminalEvent>.broadcast(sync: true);
+  final List<String> writes = [];
 
   void send(TerminalEvent event) => _events.add(event);
 
@@ -55,9 +58,9 @@ class _ControlledTerminal extends Terminal {
   @override
   void showCursor() {}
   @override
-  void write(String text) {}
+  void write(String text) => writes.add(text);
   @override
-  void writeStyled(String text, {AnsiStyle? style}) {}
+  void writeStyled(String text, {AnsiStyle? style}) => writes.add(text);
 }
 
 /// Scriptable LLM where each turn waits on an external completer so tests can
@@ -335,5 +338,61 @@ void main() {
         await term.closeEvents();
       },
     );
+
+    test('OSC 5522 pasted images stay pinned above prompt, Esc removes last, and Enter sends image-only prompt', () async {
+      final png1 = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4]);
+      final png2 = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 5, 6, 7, 8]);
+
+      final term = _ControlledTerminal();
+      final llm = _GatedLlm();
+      final gate0 = llm.addGate();
+
+      final app = App(
+        terminal: term,
+        layout: Layout(term),
+        editor: TextAreaEditor(),
+        agent: AgentCore(llm: llm, tools: const {}),
+        modelId: 'test/model',
+        environment: env,
+      );
+
+      final runFuture = app.run();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Paste two images via OSC 5522 — neither should pollute the transcript.
+      expect(app.layout.attachmentHeight, 0);
+      term.send(Osc5522DataEvent(mimeType: 'image/png', bytes: png1));
+      term.send(Osc5522DataEvent(mimeType: 'image/png', bytes: png2));
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(llm.recordedCalls, isEmpty);
+      expect(app.layout.attachmentHeight, 1);
+      final renderedBeforeSend = term.writes.join();
+      expect(renderedBeforeSend, contains('clipboard.png'));
+      expect(renderedBeforeSend, isNot(contains('Pasted image')));
+
+      // Esc in idle mode removes the second pasted image cleanly.
+      term.send(KeyEvent(Key.escape));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(app.layout.attachmentHeight, 1);
+
+      // Pressing Enter with empty prompt submits the remaining pinned image
+      // and collapses the pinned prompt strip back to 0 rows.
+      term.send(KeyEvent(Key.enter));
+      await llm.waitForCall(0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(app.layout.attachmentHeight, 0);
+
+      final userMsg = llm.recordedCalls.first.last;
+      expect(userMsg.text, '[attached image: clipboard.png]');
+      final images = userMsg.contentParts!.whereType<ImagePart>().toList();
+      expect(images, hasLength(1));
+      expect(images.single.bytes, png1);
+
+      gate0.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      app.requestExit();
+      await runFuture;
+      await term.closeEvents();
+    });
   });
 }

@@ -1059,30 +1059,28 @@ void main() {
     });
 
     group('/paste', () {
-      test('attaches clipboard image and notifies with KB size', () async {
-        final pngBytes = List<int>.filled(4096, 0x42);
-        final fx = _CommandTestFixture(
-          readClipboardImage: () async => ClipboardImageResult(
-            part: ImagePart(bytes: pngBytes, mimeType: 'image/png'),
-            label: 'clipboard.png',
-            bytes: pngBytes.length,
-          ),
-        );
-        final registry = createRegistry(fixture: fx);
+      test(
+        'attaches clipboard image silently so it pins above the prompt',
+        () async {
+          final pngBytes = List<int>.filled(4096, 0x42);
+          final fx = _CommandTestFixture(
+            readClipboardImage: () async => ClipboardImageResult(
+              part: ImagePart(bytes: pngBytes, mimeType: 'image/png'),
+              label: 'clipboard.png',
+              bytes: pngBytes.length,
+            ),
+          );
+          final registry = createRegistry(fixture: fx);
 
-        expect(registry.execute('/paste'), '');
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+          expect(registry.execute('/paste'), '');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(fx.pendingImages, hasLength(1));
-        expect(fx.pendingImages.single.label, 'clipboard.png');
-        expect(fx.pendingImages.single.part.mimeType, 'image/png');
-        expect(
-          fx.blocks.where((e) => e.kind == EntryKind.system).map((e) => e.text),
-          contains(
-            '✓ Attached clipboard image (4 KB) — send a prompt to include it.',
-          ),
-        );
-      });
+          expect(fx.pendingImages, hasLength(1));
+          expect(fx.pendingImages.single.label, 'clipboard.png');
+          expect(fx.pendingImages.single.part.mimeType, 'image/png');
+          expect(fx.blocks, isEmpty);
+        },
+      );
 
       test('notifies cleanly when clipboard has no image', () async {
         final fx = _CommandTestFixture(readClipboardImage: () async => null);
@@ -1098,23 +1096,26 @@ void main() {
         );
       });
 
-      test('/paste clear drops pending images and reports empty state', () {
-        final fx = _CommandTestFixture();
-        final registry = createRegistry(fixture: fx);
+      test(
+        '/paste clear drops pending images silently and reports empty state',
+        () {
+          final fx = _CommandTestFixture();
+          final registry = createRegistry(fixture: fx);
 
-        expect(
-          registry.execute('/paste clear'),
-          '· No attached images to clear.',
-        );
+          expect(
+            registry.execute('/paste clear'),
+            '· No attached images to clear.',
+          );
 
-        fx.pendingImages.add((
-          part: const ImagePart(bytes: [1, 2, 3], mimeType: 'image/png'),
-          label: 'clipboard.png',
-        ));
-        expect(registry.execute('/paste clear'), '✓ Cleared 1 attached image.');
-        expect(fx.pendingImages, isEmpty);
-        expect(registry.execute('/paste bogus'), 'Usage: /paste [clear]');
-      });
+          fx.pendingImages.add((
+            part: const ImagePart(bytes: [1, 2, 3], mimeType: 'image/png'),
+            label: 'clipboard.png',
+          ));
+          expect(registry.execute('/paste clear'), '');
+          expect(fx.pendingImages, isEmpty);
+          expect(registry.execute('/paste bogus'), 'Usage: /paste [clear]');
+        },
+      );
     });
   });
 

@@ -11,6 +11,15 @@ class QueuedMessage {
     this.imageLabels = const [],
   });
 
+  factory QueuedMessage.fromPending(
+    String text,
+    List<({ImagePart part, String label})> pending,
+  ) => QueuedMessage(
+    text: text,
+    images: [for (final item in pending) item.part],
+    imageLabels: [for (final item in pending) item.label],
+  );
+
   /// Raw prompt text typed by the user.
   final String text;
 
@@ -20,6 +29,15 @@ class QueuedMessage {
 
   /// Display labels aligned with [images] (for example `'clipboard.png'`).
   final List<String> imageLabels;
+
+  /// Zipped `(part, label)` view ready for prompt submission.
+  List<({ImagePart part, String label})> get attachments => [
+    for (var i = 0; i < images.length; i++)
+      (
+        part: images[i],
+        label: i < imageLabels.length ? imageLabels[i] : 'image',
+      ),
+  ];
 }
 
 /// FIFO queue of pending follow-up prompts waiting for the active turn to

@@ -120,6 +120,46 @@ void main() {
       layout.apply(force: true);
       expect(term.ops.where((o) => o.startsWith('scroll:')), hasLength(3));
     });
+
+    test(
+      'pinned attachment strip sits between dividerRow and inputTop cleanly',
+      () {
+        final term = _FakeTerminal(columns: 80, rows: 30);
+        final layout = Layout(term);
+
+        expect(layout.attachmentHeight, 0);
+        expect(layout.attachmentTop, layout.inputTop);
+
+        layout.setAttachmentHeight(2);
+        expect(layout.attachmentHeight, 2);
+        expect(layout.statusRow, 30);
+        expect(layout.inputTop, 29);
+        expect(layout.attachmentTop, 27);
+        expect(layout.dividerRow, 26);
+        expect(layout.outputBottom, 25);
+
+        term.ops.clear();
+        layout.paintInput(
+          ' ❯ ',
+          const ['hello'],
+          0,
+          5,
+          attachmentLines: const ['row-0', 'row-1'],
+        );
+        // Divider at row 26, attachments at rows 27..28, prompt at row 29.
+        expect(term.ops, contains('move:26,1'));
+        expect(term.ops, contains('move:27,1'));
+        expect(term.ops, contains('move:28,1'));
+        expect(term.ops, contains('move:29,1'));
+        // Attachment height did not change from 2, so no redundant DECSTBM.
+        expect(term.ops.where((o) => o.startsWith('scroll:')), isEmpty);
+
+        // Clearing attachments restores original dividerRow and outputBottom.
+        layout.setAttachmentHeight(0);
+        expect(layout.dividerRow, 28);
+        expect(layout.outputBottom, 27);
+      },
+    );
   });
 
   group('Terminal.frame synchronized output', () {

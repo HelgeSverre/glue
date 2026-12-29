@@ -16,6 +16,7 @@ import 'package:glue/src/terminal/capabilities.dart';
 import 'package:glue/src/terminal/osc_helpers.dart';
 import 'package:glue/src/terminal/terminal.dart';
 import 'package:glue/src/ui/autocomplete_overlay.dart';
+import 'package:glue/src/ui/prompt_attachment_strip.dart';
 import 'package:glue/src/ui/surface_palette.dart';
 import 'package:glue_core/glue_core.dart';
 
@@ -53,6 +54,8 @@ class TerminalEnhancements {
   CursorShape? _lastCursorShape;
   String _lastPointerShape = '';
   bool _approvalNotified = false;
+  final Map<ImagePart, ({int? imageId, List<String> rows, String? dims})>
+  _pinnedPreviewCache = Map.identity();
 
   /// Whether Nerd Font icons should be used, preferring OSC 7771 probed glyph
   /// coverage for `U+F07B` over static environment heuristics.
@@ -162,11 +165,136 @@ class TerminalEnhancements {
     }
   }
 
-  /// Flushes pending Kitty graphics control sequences and syncs DECSCUSR
-  /// cursor shape for the upcoming frame.
-  void prepareFrame(Terminal terminal, {required bool isEditingPrompt}) {
+  /// Builds pinned prompt attachment lines, flushes pending Kitty graphics
+  /// control sequences (including any newly uploaded prompt thumbnails), and
+  /// syncs DECSCUSR cursor shape for the upcoming frame.
+  List<String> prepareFrame(
+    Terminal terminal, {
+    required bool isEditingPrompt,
+    List<({ImagePart part, String label})> pendingImages = const [],
+    String editorText = '',
+    String? cwd,
+    int width = 0,
+  }) {
+    final attachmentLines = width > 0
+        ? buildPromptAttachmentLines(
+            pendingImages: pendingImages,
+            editorText: editorText,
+            cwd: cwd,
+            width: width,
+          )
+        : const <String>[];
     flushPendingGraphics(terminal);
     syncCursorShape(terminal, isEditingPrompt: isEditingPrompt);
+    return attachmentLines;
+  }
+
+  /// Renders pinned prompt attachment rows for [pendingImages] plus any valid
+  /// `@image.{png,jpg,jpeg,webp,gif}` references typed in [editorText].
+  ///
+  /// On Kitty placeholder-capable terminals, PNG pasted images are registered
+  /// once per [ImagePart] identity as compact `6×2` thumbnails and cached so
+  /// keystrokes never re-upload PNG payloads.
+  List<String> buildPromptAttachmentLines({
+    required List<({ImagePart part, String label})> pendingImages,
+    required String editorText,
+    String? cwd,
+    required int width,
+  }) {
+    if (width <= 0 || (pendingImages.isEmpty && !editorText.contains('@'))) {
+      return const [];
+    }
+
+    final items = <PromptAttachmentItem>[];
+    for (final pending in pendingImages) {
+      final cached = _resolvePinnedPreview(pending.part, pending.label);
+      items.add(
+        PromptAttachmentItem(
+          label: pending.label,
+          bytes: pending.part.bytes.length,
+          dimensionsLabel: cached.dims,
+          thumbnailRows: cached.rows,
+        ),
+      );
+    }
+
+    if (cwd != null && editorText.contains('@')) {
+      for (final ref in discoverInlineImageRefs(editorText, cwd: cwd)) {
+        items.add(
+          PromptAttachmentItem(
+            label: ref.label,
+            bytes: ref.bytes,
+            isFromPromptRef: true,
+          ),
+        );
+      }
+    }
+
+    return PromptAttachmentStrip.render(items, width: width);
+  }
+
+  /// Releases the cached Kitty prompt thumbnail for a single removed [part].
+  void releasePinnedPreview(ImagePart part, Terminal terminal) {
+    final cached = _pinnedPreviewCache.remove(part);
+    final imageId = cached?.imageId;
+    if (imageId == null) return;
+    if (imageStore.remove(imageId)) {
+      flushPendingGraphics(terminal);
+    }
+  }
+
+  /// Releases all temporary Kitty prompt thumbnails (e.g. on send or
+  /// `/paste clear`) without disturbing already-sent inline transcript images.
+  void clearPinnedPreviews(Terminal terminal) {
+    if (_pinnedPreviewCache.isEmpty) return;
+    var removedAny = false;
+    for (final cached in _pinnedPreviewCache.values) {
+      final id = cached.imageId;
+      if (id != null && imageStore.remove(id)) {
+        removedAny = true;
+      }
+    }
+    _pinnedPreviewCache.clear();
+    if (removedAny) flushPendingGraphics(terminal);
+  }
+
+  ({int? imageId, List<String> rows, String? dims}) _resolvePinnedPreview(
+    ImagePart part,
+    String label,
+  ) {
+    final existing = _pinnedPreviewCache[part];
+    if (existing != null &&
+        (existing.imageId == null ||
+            imageStore.get(existing.imageId!) != null)) {
+      return existing;
+    }
+
+    final dims = sniffImageDimensions(part.bytes, mimeType: part.mimeType);
+    final dimsLabel = dims != null ? '${dims.width}×${dims.height}' : null;
+
+    if (capabilities.kittyPlaceholders &&
+        dims != null &&
+        dims.format == 'png') {
+      final entry = imageStore.registerPng(
+        bytes: part.bytes,
+        label: label,
+        maxCols: 6,
+        maxRows: 2,
+        cellPixelWidth: (capabilities.cellPixelWidth ?? 9).toDouble(),
+        cellPixelHeight: (capabilities.cellPixelHeight ?? 18).toDouble(),
+      );
+      final rawRows = entry.placeholderLines(indent: '');
+      final rows = rawRows.length == 1
+          ? <String>[rawRows.first, ' ' * entry.cols]
+          : rawRows;
+      final cached = (imageId: entry.imageId, rows: rows, dims: dimsLabel);
+      _pinnedPreviewCache[part] = cached;
+      return cached;
+    }
+
+    final cached = (imageId: null, rows: const <String>[], dims: dimsLabel);
+    _pinnedPreviewCache[part] = cached;
+    return cached;
   }
 
   /// Syncs DECSCUSR cursor shape (`steadyBar` while editing the prompt,
@@ -342,6 +470,7 @@ class TerminalEnhancements {
   /// Clears all active Kitty inline images (`d=I` per image + `d=a`) and
   /// flushes them to [terminal]. No-op when no inline images are active.
   void clearGraphics(Terminal terminal) {
+    _pinnedPreviewCache.clear();
     if (imageStore.length == 0 && !imageStore.hasPendingControlSequences) {
       return;
     }
@@ -364,13 +493,6 @@ class TerminalEnhancements {
     if (seq == null) return false;
     terminal.write(seq);
     return true;
-  }
-
-  /// Formats the inline transcript notice shown when an image arrives via
-  /// OSC 5522 paste.
-  String formatPastedImageNotice(ImagePart part) {
-    final kb = (part.bytes.length / 1024).round().clamp(1, 1 << 30);
-    return '✓ Pasted image ($kb KB) — send a prompt to include it.';
   }
 
   static String _pickBestPasteMime(List<String> mimeTypes) {

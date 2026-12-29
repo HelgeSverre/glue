@@ -499,6 +499,119 @@ void main() {
       enhancements.clearGraphics(term);
       expect(term.writes, isEmpty);
     });
+
+    test('pinned prompt thumbnails cache per ImagePart and clear without disturbing transcript images', () {
+      final term = _ScriptedTerminal();
+      addTearDown(term.dispose);
+      final enhancements = TerminalEnhancements()
+        ..capabilities = const TerminalCapabilities(
+          kittyGraphics: true,
+          kittyPlaceholders: true,
+          cellPixelWidth: 10,
+          cellPixelHeight: 20,
+        );
+
+      // Register an already-sent inline transcript image first.
+      final sentLines = enhancements.createInlineImageLines(
+        _fakePng(400, 200),
+        mimeType: 'image/png',
+        label: 'sent.png',
+        maxCols: 40,
+        maxRows: 10,
+      );
+      expect(sentLines, isNotEmpty);
+      enhancements.flushPendingGraphics(term);
+      term.writes.clear();
+      expect(enhancements.imageStore.length, 1);
+
+      // Pin a pasted PNG above the prompt — registers once and returns 2 rows.
+      final part = ImagePart(bytes: _fakePng(800, 500), mimeType: 'image/png');
+      final firstRows = enhancements.prepareFrame(
+        term,
+        isEditingPrompt: true,
+        pendingImages: [(part: part, label: 'clipboard.png')],
+        editorText: 'describe this',
+        width: 96,
+      );
+      expect(firstRows, hasLength(2));
+      expect(firstRows[0], contains(KittyPlaceholderGraphics.placeholderChar));
+      expect(stripAnsi(firstRows[1]), contains('800×500'));
+      expect(enhancements.imageStore.length, 2);
+      expect(
+        term.writes.where((w) => w.contains('a=T,f=100,U=1')),
+        hasLength(1),
+      );
+
+      // Subsequent keystroke frame with same ImagePart emits ZERO re-uploads.
+      term.writes.clear();
+      final secondRows = enhancements.prepareFrame(
+        term,
+        isEditingPrompt: true,
+        pendingImages: [(part: part, label: 'clipboard.png')],
+        editorText: 'describe this screenshot',
+        width: 96,
+      );
+      expect(secondRows, equals(firstRows));
+      expect(term.writes, isEmpty);
+
+      // Clearing pinned previews frees ONLY the temporary prompt thumbnail,
+      // leaving the already-sent transcript image intact in imageStore.
+      enhancements.clearPinnedPreviews(term);
+      expect(enhancements.imageStore.length, 1);
+      expect(term.writes, ['\x1b_Ga=d,d=i,i=2,q=2;\x1b\\']);
+    });
+
+    test('wide panoramic PNG pads thumbnail to 2 rows and releasePinnedPreview frees single item', () {
+      final term = _ScriptedTerminal();
+      addTearDown(term.dispose);
+      final enhancements = TerminalEnhancements()
+        ..capabilities = const TerminalCapabilities(
+          kittyGraphics: true,
+          kittyPlaceholders: true,
+          cellPixelWidth: 10,
+          cellPixelHeight: 20,
+        );
+
+      final wide = ImagePart(bytes: _fakePng(1200, 80), mimeType: 'image/png');
+      final rows = enhancements.prepareFrame(
+        term,
+        isEditingPrompt: true,
+        pendingImages: [(part: wide, label: 'banner.png')],
+        width: 96,
+      );
+      expect(rows, hasLength(2));
+      expect(rows[0], contains(KittyPlaceholderGraphics.placeholderChar));
+      expect(stripAnsi(rows[1]), contains('1200×80'));
+
+      term.writes.clear();
+      enhancements.releasePinnedPreview(wide, term);
+      expect(enhancements.imageStore.length, 0);
+      expect(term.writes, ['\x1b_Ga=d,d=i,i=1,q=2;\x1b\\']);
+    });
+
+    test(
+      'plain terminal builds 1-row chip strip with zero graphics writes',
+      () {
+        final term = _ScriptedTerminal();
+        addTearDown(term.dispose);
+        final enhancements = TerminalEnhancements();
+        final part = ImagePart(
+          bytes: _fakePng(640, 480),
+          mimeType: 'image/png',
+        );
+
+        final rows = enhancements.prepareFrame(
+          term,
+          isEditingPrompt: true,
+          pendingImages: [(part: part, label: 'clipboard.png')],
+          width: 90,
+        );
+        expect(rows, hasLength(1));
+        expect(stripAnsi(rows.single), contains('[1] clipboard.png'));
+        expect(stripAnsi(rows.single), contains('640×480'));
+        expect(term.writes, isEmpty);
+      },
+    );
   });
 
   group('DECSCUSR cursor & OSC 22 pointer deduplication', () {

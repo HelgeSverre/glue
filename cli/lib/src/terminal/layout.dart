@@ -28,6 +28,7 @@ class Layout {
 
   final int _dividerHeight = 1;
   final int _statusHeight = 1;
+  int _attachmentHeight = 0;
   int _inputHeight = 1;
   int _overlayHeight = 0;
   int _dockLeft = 0;
@@ -53,6 +54,7 @@ class Layout {
       (terminal.rows -
               _statusHeight -
               _inputHeight -
+              _attachmentHeight -
               _dividerHeight -
               _dockBottom)
           .clamp(outputTop, terminal.rows);
@@ -79,8 +81,17 @@ class Layout {
       ? (overlayBottom - _overlayHeight + 1).clamp(outputTop, overlayBottom)
       : dividerRow;
 
-  /// Row where the hairline divider above the input prompt is painted.
-  int get dividerRow => (inputTop - _dividerHeight).clamp(1, terminal.rows);
+  /// Row where the hairline divider above the pinned attachment strip / input
+  /// prompt is painted.
+  int get dividerRow =>
+      (attachmentTop - _dividerHeight).clamp(1, terminal.rows);
+
+  /// First row of the pinned prompt attachment strip (equals [inputTop] when
+  /// no attachments are pinned).
+  int get attachmentTop => (inputTop - _attachmentHeight).clamp(1, inputTop);
+
+  /// Height (in rows) of the pinned prompt attachment strip.
+  int get attachmentHeight => _attachmentHeight;
 
   /// First row of the input area.
   int get inputTop => (inputBottom - _inputHeight + 1).clamp(1, inputBottom);
@@ -119,6 +130,14 @@ class Layout {
     );
     if (clamped == _inputHeight) return;
     _inputHeight = clamped;
+    apply();
+  }
+
+  /// Update the pinned prompt attachment strip height (0 when empty).
+  void setAttachmentHeight(int lines) {
+    final clamped = lines.clamp(0, 4);
+    if (clamped == _attachmentHeight) return;
+    _attachmentHeight = clamped;
     apply();
   }
 
@@ -256,11 +275,26 @@ class Layout {
   }
 
   /// Paint the dim 1-row hairline rule separating the transcript/overlay from
-  /// the input prompt.
+  /// the pinned attachment strip and input prompt.
   void paintInputDivider() {
     terminal.moveTo(dividerRow, 1);
     terminal.clearLine();
     terminal.write('\x1b[38;5;238m${'─' * terminal.columns}\x1b[39m');
+  }
+
+  /// Paint the pinned prompt attachment strip directly below [dividerRow] and
+  /// above [inputTop].
+  void paintAttachments(List<String> lines) {
+    if (_attachmentHeight <= 0) return;
+    final cols = terminal.columns;
+    for (var i = 0; i < _attachmentHeight; i++) {
+      terminal.moveTo(attachmentTop + i, 1);
+      terminal.clearLine();
+      if (i < lines.length) {
+        final fitted = ansiFit(lines[i], cols);
+        terminal.write(fitted);
+      }
+    }
   }
 
   /// Paint the multiline input area.
@@ -279,6 +313,7 @@ class Layout {
     int cursorCol, {
     bool showCursor = true,
     AnsiStyle promptStyle = AnsiStyle.yellow,
+    List<String> attachmentLines = const [],
   }) {
     final cols = terminal.columns;
     final promptWidth = visibleLength(prompt);
@@ -386,9 +421,11 @@ class Layout {
     final visibleCount = totalVisual <= maxVisible ? totalVisual : maxVisible;
 
     // Update the input height in the layout, then paint the hairline rule
-    // directly above the prompt so input always reads as one clean footer band.
+    // and any pinned prompt attachments so the footer reads as one clean band.
+    setAttachmentHeight(attachmentLines.length);
     setInputHeight(visibleCount);
     paintInputDivider();
+    paintAttachments(attachmentLines);
 
     // Paint each visible visual line.
     for (var vi = 0; vi < visibleCount; vi++) {

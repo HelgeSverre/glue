@@ -555,12 +555,10 @@ class App {
       promptBreakdown: _promptBreakdown,
       deferredTools: _deferredTools,
       workspace: _workspace,
-      attachImage: (part, {String label = 'clipboard.png'}) {
-        _pendingImages.add((part: part, label: label));
-        _render();
-      },
+      attachImage: (part, {String label = 'clipboard.png'}) =>
+          _attachPastedImage(part, label),
       clearPendingImages: () {
-        _pendingImages.clear();
+        _takePendingImages();
         _render();
       },
       pendingImageCountGetter: () => _pendingImages.length,
@@ -750,12 +748,16 @@ class App {
       AppMode.bashRunning => '$spin Running',
     };
 
-    _enhancements.prepareFrame(
+    final attachmentLines = _enhancements.prepareFrame(
       terminal,
       isEditingPrompt:
           !_isConfirming &&
           _panelStack.isEmpty &&
           !_dockManager.hasFocusedPanel,
+      pendingImages: _pendingImages,
+      editorText: editor.text,
+      cwd: _cwd,
+      width: terminal.columns,
     );
 
     _framePainter.paint(
@@ -786,6 +788,7 @@ class App {
       mcpAwaitingAuth: _mcpPool.awaitingAuthCount,
       queuedCount: _followUpQueue.length,
       attachedImageCount: _pendingImages.length,
+      attachmentLines: attachmentLines,
       spinnerChar: spin,
       isIdle: _mode == AppMode.idle,
       isConfirming: _isConfirming,
@@ -922,14 +925,20 @@ class App {
     }
   }
 
+  List<({ImagePart part, String label})> _takePendingImages() {
+    final pending = List.of(_pendingImages);
+    _pendingImages.clear();
+    _enhancements.clearPinnedPreviews(terminal);
+    return pending;
+  }
+
   void _submitPrompt(
     String text, {
     List<({ImagePart part, String label})>? extraImages,
   }) {
-    final pending = extraImages ?? List.of(_pendingImages);
-    if (extraImages == null) _pendingImages.clear();
-
+    final pending = extraImages ?? _takePendingImages();
     final expansion = expandPromptInput(text, cwd: _cwd, extraImages: pending);
+    final displayText = text.isNotEmpty ? text : expansion.text;
     _ensureSessionStore();
     _sessionManager.logEvent('user_message', {'text': expansion.text});
     if (!_sessionManager.titleInitialRequested &&
@@ -939,45 +948,26 @@ class App {
       // expansion inlines whole file bodies, which would otherwise fill
       // the entire title window (and ship file contents to the small
       // model's provider).
-      _generateTitle(text);
+      _generateTitle(displayText);
     }
     _startAgent(
-      text,
-      expandedMessage: expansion.text != text ? expansion.text : null,
+      displayText,
+      expandedMessage: expansion.text != displayText ? expansion.text : null,
       userContentParts: expansion.contentParts,
       attachedImageLabels: expansion.attachedImages,
     );
   }
 
   void _enqueueFollowUp(String text) {
-    final images = [for (final item in _pendingImages) item.part];
-    final labels = [for (final item in _pendingImages) item.label];
-    _pendingImages.clear();
-    final queued = QueuedMessage(
-      text: text,
-      images: images,
-      imageLabels: labels,
-    );
+    final queued = QueuedMessage.fromPending(text, _takePendingImages());
     _followUpQueue.enqueue(queued);
-    _blocks.add(
-      ConversationEntry.system(_followUpQueue.formatQueuedNotice(queued)),
-    );
+    _addSystemMessage(_followUpQueue.formatQueuedNotice(queued));
   }
 
   void _drainFollowUpQueue() {
     if (_mode != AppMode.idle || _followUpQueue.isEmpty) return;
     final next = _followUpQueue.dequeue();
-    if (next == null) return;
-    _submitPrompt(
-      next.text,
-      extraImages: [
-        for (var i = 0; i < next.images.length; i++)
-          (
-            part: next.images[i],
-            label: i < next.imageLabels.length ? next.imageLabels[i] : 'image',
-          ),
-      ],
-    );
+    if (next != null) _submitPrompt(next.text, extraImages: next.attachments);
   }
 
   void _handleTerminalEvent(TerminalEvent event) {
@@ -1167,8 +1157,16 @@ class App {
             _atHint.dismiss();
             _shellComplete.dismiss();
             final text = editor.lastSubmitted;
-            if (text.isNotEmpty) {
+            if (text.isNotEmpty || (!_bashMode && _pendingImages.isNotEmpty)) {
               _events.add(UserSubmit(text));
+            }
+          case InputAction.escape:
+            if (_pendingImages.isNotEmpty) {
+              _enhancements.releasePinnedPreview(
+                _pendingImages.removeLast().part,
+                terminal,
+              );
+              _render();
             }
           case InputAction.interrupt:
             final now = DateTime.now();
@@ -1229,7 +1227,6 @@ class App {
 
   void _attachPastedImage(ImagePart part, String label) {
     _pendingImages.add((part: part, label: label));
-    _addSystemMessage(_enhancements.formatPastedImageNotice(part));
     _render();
   }
 
