@@ -26,6 +26,7 @@ Map<String, Tool> buildCoreTools({
     'edit_file': EditFileTool(workspace),
     'bash': BashTool(executor),
     'grep': GrepTool(executor),
+    'glob': GlobTool(workspace),
     'list_directory': ListDirectoryTool(workspace),
   };
 }

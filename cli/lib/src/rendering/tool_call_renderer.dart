@@ -210,9 +210,21 @@ _formatSettledMeta(ToolCallRenderState rawState, {required bool ok}) {
       if (!ok) {
         parts.add(_shortErrorReason(state.resultContent) ?? 'failed');
       } else {
-        final lines = meta['line_count'] as int?;
+        final totalLines = meta['line_count'] as int?;
+        final startLine = meta['start_line'] as int?;
+        final endLine = meta['end_line'] as int?;
         final bytes = meta['bytes'] as int?;
-        if (lines != null) parts.add('$lines ${lines == 1 ? 'line' : 'lines'}');
+        if (totalLines != null &&
+            startLine != null &&
+            endLine != null &&
+            startLine >= 1 &&
+            endLine >= startLine &&
+            (startLine > 1 || endLine < totalLines)) {
+          final shown = endLine - startLine + 1;
+          parts.add('$shown/$totalLines lines');
+        } else if (totalLines != null) {
+          parts.add('$totalLines ${totalLines == 1 ? 'line' : 'lines'}');
+        }
         if (bytes != null) parts.add(_fmtBytes(bytes));
       }
 
@@ -229,6 +241,24 @@ _formatSettledMeta(ToolCallRenderState rawState, {required bool ok}) {
         }
       }
 
+    case 'glob':
+      if (!ok) {
+        parts.add(_shortErrorReason(state.resultContent) ?? 'failed');
+      } else {
+        final count = meta['match_count'] as int?;
+        final shown = meta['shown_count'] as int?;
+        final truncated = meta['truncated'] == true;
+        if (count != null) {
+          if (truncated && shown != null && shown < count) {
+            parts.add('$shown/$count files');
+          } else {
+            parts.add(
+              '$count${truncated ? '+' : ''} ${count == 1 ? 'file' : 'files'}',
+            );
+          }
+        }
+      }
+
     case 'grep':
       if (meta['timed_out'] == true) {
         parts.add('timed out');
@@ -236,8 +266,21 @@ _formatSettledMeta(ToolCallRenderState rawState, {required bool ok}) {
         parts.add(_shortErrorReason(state.resultContent) ?? 'failed');
       } else {
         final count = meta['match_count'] as int?;
+        final shown = meta['shown_count'] as int?;
+        final truncated = meta['truncated'] == true;
+        final filesOnly =
+            meta['files_only'] == true || state.args?['files_only'] == true;
         if (count != null) {
-          parts.add('$count ${count == 1 ? 'match' : 'matches'}');
+          final singular = filesOnly ? 'file' : 'match';
+          final plural = filesOnly ? 'files' : 'matches';
+          if (truncated && shown != null && shown < count) {
+            parts.add('$shown/$count $plural');
+          } else {
+            parts.add(
+              '$count${truncated ? '+' : ''} '
+              '${count == 1 ? singular : plural}',
+            );
+          }
         }
       }
 
@@ -248,6 +291,20 @@ _formatSettledMeta(ToolCallRenderState rawState, {required bool ok}) {
         final newLines = meta['new_lines'] as int?;
         parts.add(newLines != null ? 'created · $newLines lines' : 'created');
       } else {
+        final argsEdits = state.args?['edits'];
+        final editCount =
+            (meta['edit_count'] as int?) ??
+            (argsEdits is List ? argsEdits.length : null);
+        final replaceAll =
+            meta['replace_all'] == true || state.args?['replace_all'] == true;
+        final isMultiEdit =
+            argsEdits is List ||
+            (!replaceAll && editCount != null && editCount > 1);
+        if (replaceAll) {
+          parts.add(editCount != null ? 'all ($editCount)' : 'all');
+        } else if (isMultiEdit && editCount != null) {
+          parts.add('$editCount ${editCount == 1 ? 'edit' : 'edits'}');
+        }
         final diffCounts = _diffCounts(meta);
         if (diffCounts != null) {
           final (adds, dels) = diffCounts;

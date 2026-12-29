@@ -13,6 +13,7 @@ class ToolPermissions {
     'read_file',
     'list_directory',
     'grep',
+    'glob',
     'web_fetch',
     'web_search',
     'web_browser',

@@ -440,5 +440,181 @@ void main() {
       expect(out, contains('"rust clippy"'));
       expect(out, contains('2 matches'));
     });
+
+    test('glob renders pattern, optional path, file count, and truncation', () {
+      final simple = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'glob',
+            args: const {'pattern': '**/*.dart'},
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {'match_count': 12, 'truncated': false},
+          ),
+        ),
+      );
+      expect(simple, contains('glob'));
+      expect(simple, contains('**/*.dart'));
+      expect(simple, contains('12 files'));
+
+      final scopedTrunc = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'glob',
+            args: const {'pattern': '*.md', 'path': 'docs'},
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'match_count': 150,
+              'shown_count': 100,
+              'truncated': true,
+            },
+          ),
+        ),
+      );
+      expect(scopedTrunc, contains('*.md in docs'));
+      expect(scopedTrunc, contains('100/150 files'));
+
+      final unwrapped = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'call_tool',
+            args: const {
+              'name': 'glob',
+              'arguments': {'pattern': 'lib/**/*.dart', 'path': 'cli'},
+            },
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'deferred.target': 'glob',
+              'match_count': 1,
+              'truncated': false,
+            },
+          ),
+        ),
+      );
+      expect(unwrapped, contains('glob lib/**/*.dart in cli'));
+      expect(unwrapped, contains('1 file'));
+    });
+
+    test(
+      'read_file renders line ranges with clean file link and slice chip',
+      () {
+        final raw = renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'read_file',
+            args: const {
+              'path': 'lib/large.dart',
+              'start_line': 10,
+              'end_line': 50,
+            },
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'path': 'lib/large.dart',
+              'line_count': 2000,
+              'start_line': 10,
+              'end_line': 50,
+              'bytes': 64000,
+              'truncated': false,
+            },
+          ),
+        );
+        final plain = stripAnsi(raw);
+        expect(plain, contains('read'));
+        expect(plain, contains('lib/large.dart:10-50'));
+        expect(plain, contains('41/2000 lines'));
+        expect(raw, contains('\x1b]8;;file://'));
+        expect(raw, isNot(contains('large.dart:10-50\x07')));
+      },
+    );
+
+    test('grep renders glob filter, files_only, and truncated counts', () {
+      final out = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'grep',
+            args: const {
+              'pattern': 'TODO',
+              'path': 'cli/lib',
+              'glob': '*.dart',
+              'files_only': true,
+            },
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'match_count': 250,
+              'shown_count': 100,
+              'truncated': true,
+              'files_only': true,
+              'glob': '*.dart',
+            },
+          ),
+        ),
+      );
+      expect(out, contains('"TODO" in cli/lib (*.dart) [files]'));
+      expect(out, contains('100/250 files'));
+    });
+
+    test('edit_file renders multi-edit count and replace_all badge', () {
+      final multi = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'edit_file',
+            args: const {
+              'path': 'lib/a.dart',
+              'edits': [
+                {'old_string': 'a', 'new_string': 'A'},
+                {'old_string': 'b', 'new_string': 'B'},
+                {'old_string': 'c', 'new_string': 'C'},
+              ],
+            },
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'path': 'lib/a.dart',
+              'edit_count': 3,
+              'is_new_file': false,
+              'diff': {
+                'path': 'lib/a.dart',
+                'old_text': 'a\nb\nc\n',
+                'new_text': 'A\nB\nC\n',
+              },
+            },
+          ),
+        ),
+      );
+      expect(multi, contains('3 edits'));
+      expect(multi, contains('+3 -3'));
+
+      final replaceAll = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'edit_file',
+            args: const {
+              'path': 'lib/b.dart',
+              'old_string': 'foo',
+              'new_string': 'bar',
+              'replace_all': true,
+            },
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'path': 'lib/b.dart',
+              'edit_count': 4,
+              'replace_all': true,
+              'is_new_file': false,
+              'diff': {
+                'path': 'lib/b.dart',
+                'old_text': 'foo\nfoo\nfoo\nfoo\n',
+                'new_text': 'bar\nbar\nbar\nbar\n',
+              },
+            },
+          ),
+        ),
+      );
+      expect(replaceAll, contains('all (4)'));
+      expect(replaceAll, contains('+4 -4'));
+    });
   });
 }

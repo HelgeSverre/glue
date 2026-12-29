@@ -106,6 +106,113 @@ void main() {
       });
       expect(result.content, contains(sentinel));
       expect(result.metadata['match_count'], 1);
+      expect(result.metadata['shown_count'], 1);
+      expect(result.metadata['truncated'], isFalse);
+      expect(result.metadata['files_only'], isFalse);
+    });
+
+    test(
+      'passes glob, case_insensitive, context_lines, and files_only flags',
+      () async {
+        final exec = _RecordingExecutor(
+          (_) => CaptureResult(
+            exitCode: 0,
+            stdout: 'lib/a.dart\nlib/b.dart\n',
+            stderr: '',
+          ),
+        );
+        final tool = GrepTool(exec);
+
+        final ctxRes = await tool.execute({
+          'pattern': 'foo',
+          'path': 'lib',
+          'glob': '*.dart',
+          'case_insensitive': true,
+          'context_lines': 25, // clamps to 10
+        });
+        final ctxCmd = exec.commands.last;
+        expect(ctxCmd, contains("--glob '*.dart'"));
+        expect(ctxCmd, contains("--include '*.dart'"));
+        expect(ctxCmd, contains('-i'));
+        expect(ctxCmd, contains('-C 10'));
+        expect(ctxRes.metadata['glob'], '*.dart');
+        expect(ctxRes.metadata['files_only'], isFalse);
+
+        final filesRes = await tool.execute({
+          'pattern': 'foo',
+          'files_only': true,
+          'context_lines': 3, // omitted in files_only mode
+        });
+        final filesCmd = exec.commands.last;
+        expect(filesCmd, contains('rg -l'));
+        expect(filesCmd, contains('grep -rl'));
+        expect(filesCmd, isNot(contains('-C')));
+        expect(filesRes.metadata['files_only'], isTrue);
+        expect(filesRes.metadata['match_count'], 2);
+        expect(filesRes.summary, contains('2 files'));
+      },
+    );
+
+    test(
+      'caps output lines at max_results and appends truncation notice',
+      () async {
+        final lines = [for (var i = 1; i <= 15; i++) 'file.dart:$i:hit $i'];
+        final exec = _RecordingExecutor(
+          (_) => CaptureResult(
+            exitCode: 0,
+            stdout: '${lines.join('\n')}\n',
+            stderr: '',
+          ),
+        );
+        final tool = GrepTool(exec);
+
+        final res = await tool.execute({'pattern': 'hit', 'max_results': 5});
+        expect(res.success, isTrue);
+        expect(res.metadata['match_count'], 15);
+        expect(res.metadata['shown_count'], 5);
+        expect(res.metadata['truncated'], isTrue);
+        expect(res.content, contains('file.dart:5:hit 5'));
+        expect(res.content, isNot(contains('file.dart:6:hit 6')));
+        expect(
+          res.content,
+          endsWith('\n… (+10 more matches; narrow with glob or path)'),
+        );
+        expect(res.summary, contains('5/15 matches'));
+      },
+    );
+
+    test('supports glob, case_insensitive, context_lines, and files_only end-to-end', () async {
+      final tool = GrepTool(HostExecutor(const ShellConfig(executable: 'sh')));
+      final tmpDir = Directory.systemTemp.createTempSync('glue-grep-opts-');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      File('${tmpDir.path}/a.dart')
+          .writeAsStringSync('before\nfinal Needle = 1;\nafter\n');
+      File('${tmpDir.path}/b.txt').writeAsStringSync('Needle here too\n');
+
+      final filtered = await tool.execute({
+        'pattern': 'needle',
+        'path': tmpDir.path,
+        'glob': '*.dart',
+        'case_insensitive': true,
+        'context_lines': 1,
+      });
+      expect(filtered.success, isTrue);
+      expect(filtered.content, contains('before'));
+      expect(filtered.content, contains('Needle'));
+      expect(filtered.content, contains('after'));
+      expect(filtered.content, isNot(contains('b.txt')));
+      expect(filtered.metadata['glob'], '*.dart');
+
+      final filesOnly = await tool.execute({
+        'pattern': 'Needle',
+        'path': tmpDir.path,
+        'files_only': true,
+      });
+      expect(filesOnly.success, isTrue);
+      expect(filesOnly.metadata['files_only'], isTrue);
+      expect(filesOnly.metadata['match_count'], 2);
+      expect(filesOnly.content, contains('a.dart'));
+      expect(filesOnly.content, contains('b.txt'));
     });
   });
 }

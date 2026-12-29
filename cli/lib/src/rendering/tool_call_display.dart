@@ -53,7 +53,17 @@ extractToolDisplay(ToolCallRenderState state) {
   }
 
   switch (state.name) {
-    case 'read_file' || 'list_directory' || 'edit_file' || 'write_file':
+    case 'read_file':
+      final path = (args['path'] ?? meta['path'] ?? '').toString();
+      final display = _formatReadDisplay(path, args, meta);
+      return (
+        'read',
+        display,
+        path.isNotEmpty ? ToolLinkKind.file : ToolLinkKind.none,
+        path,
+      );
+
+    case 'list_directory' || 'edit_file' || 'write_file':
       final fallback = state.name == 'list_directory' ? '.' : '';
       final path = (args['path'] ?? meta['path'] ?? fallback).toString();
       return (
@@ -70,10 +80,22 @@ extractToolDisplay(ToolCallRenderState state) {
     case 'grep':
       final pattern = (args['pattern'] ?? meta['pattern'] ?? '').toString();
       final dir = (args['path'] ?? meta['path'] ?? '').toString();
+      final glob = (args['glob'] ?? meta['glob'] ?? '').toString().trim();
+      final filesOnly =
+          args['files_only'] == true || meta['files_only'] == true;
+      final buf = StringBuffer('"$pattern"');
+      if (dir.isNotEmpty && dir != '.') buf.write(' in $dir');
+      if (glob.isNotEmpty) buf.write(' ($glob)');
+      if (filesOnly) buf.write(' [files]');
+      return ('grep', buf.toString(), ToolLinkKind.none, null);
+
+    case 'glob':
+      final pattern = (args['pattern'] ?? meta['pattern'] ?? '').toString();
+      final dir = (args['path'] ?? meta['path'] ?? '').toString();
       final display = dir.isNotEmpty && dir != '.'
-          ? '"$pattern" in $dir'
-          : '"$pattern"';
-      return ('grep', display, ToolLinkKind.none, null);
+          ? '$pattern in $dir'
+          : pattern;
+      return ('glob', display, ToolLinkKind.none, null);
 
     case 'web_search':
       final query = (args['query'] ?? meta['query'] ?? '').toString();
@@ -241,6 +263,7 @@ _extractInnerBuiltinOrPrimary(
     'write_file',
     'bash',
     'grep',
+    'glob',
     'web_search',
     'web_fetch',
     'web_browser',
@@ -286,3 +309,32 @@ String _compactArgs(Map<String, dynamic> args) {
       })
       .join(', ');
 }
+
+String _formatReadDisplay(
+  String path,
+  Map<String, dynamic> args,
+  Map<String, dynamic> meta,
+) {
+  if (path.isEmpty) return path;
+  final argStart = _asInt(args['start_line']);
+  final argEnd = _asInt(args['end_line']);
+  if (argStart != null || argEnd != null) {
+    final start = argStart ?? 1;
+    final end = argEnd ?? _asInt(meta['end_line']);
+    return end != null ? '$path:$start-$end' : '$path:$start+';
+  }
+  final metaStart = _asInt(meta['start_line']);
+  final metaEnd = _asInt(meta['end_line']);
+  final total = _asInt(meta['line_count']);
+  if (metaStart != null &&
+      metaEnd != null &&
+      total != null &&
+      metaStart >= 1 &&
+      metaEnd >= metaStart &&
+      (metaStart > 1 || metaEnd < total)) {
+    return '$path:$metaStart-$metaEnd';
+  }
+  return path;
+}
+
+int? _asInt(Object? value) => value is num ? value.toInt() : null;

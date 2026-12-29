@@ -48,6 +48,33 @@ void main() {
       expect(tool.isMutating, isFalse);
     });
 
+    test('GlobTool is safe', () {
+      final tool = GlobTool(_testWorkspace());
+      expect(tool.trust, ToolTrust.safe);
+      expect(tool.isMutating, isFalse);
+    });
+
+    test('buildCoreTools registers all 7 core tools including glob', () {
+      final tools = buildCoreTools(
+        workspace: _testWorkspace(),
+        executor: HostExecutor(const ShellConfig()),
+      );
+      expect(
+        tools.keys,
+        unorderedEquals([
+          'read_file',
+          'write_file',
+          'edit_file',
+          'bash',
+          'grep',
+          'glob',
+          'list_directory',
+        ]),
+      );
+      expect(ToolPermissions.subagentSafeTools, contains('glob'));
+      expect(ToolPermissions.defaultTrustedTools, contains('glob'));
+    });
+
     test('WriteFileTool is fileEdit', () {
       final tool = WriteFileTool(_testWorkspace());
       expect(tool.trust, ToolTrust.fileEdit);
