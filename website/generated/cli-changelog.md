@@ -4,6 +4,102 @@ All notable changes to Glue CLI will be documented in this file.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- **Local Web UI (`glue web`) on port `4583`.** Launch a browser-based session
+  workspace served directly from the Glue binary (dark obsidian/slate palette,
+  JetBrains Mono, dimmed hairline borders):
+  - **Resizable collapsible treeview sidebar:** drag-to-resize (`200–480px`),
+    group sessions by **Project** or **Day**, switch row density (**Compact** /
+    **Detailed**) via native popover menu, inline session rename (`✎` /
+    double-click / `F2` / `/rename`), and two-step inline delete.
+  - **Provider auth & `/skills` browser:** configure API keys and OAuth device
+    flows from the Providers `<dialog>`, and browse/filter/activate Agent
+    Skills or inspect cause-grouped diagnostics from the native Skills
+    `<dialog>` or `/skills [name|diagnostics]`.
+  - **Transcript parity:** live streaming with sticky-to-bottom auto-scroll +
+    `↓ Jump to bottom` button, inline unified edit diffs, slash command
+    autocomplete, collapsible Context & Stats card, and structured meta-row
+    styling (`✓`, `✗`, `!`, `·`).
+
+- **Opt-in ACP session persistence (`glue acp --persist`).** `glue acp` stays
+  ephemeral by default per ACP protocol expectations and persists sessions to
+  disk when `--persist` is passed.
+
+- **Bottom floating obsidian `/skills` sheet & lenient `agentskills.io`
+  support.**
+  - Redesigned `/skills` into an edge-to-edge bottom floating obsidian sheet
+    (`bg256(234)`) with live filtering, slate selection (`bg256(237)` + yellow
+    `▸`), monochrome detail pane (`~/`-shortened paths, `Args`, `Tools`,
+    `Resources`, `License`, `Requires`, metadata), and an inline `Tab` /
+    `Ctrl+D` cause-grouped diagnostics view so discovery warnings never spam
+    the chat transcript.
+  - Added `/skills diagnostics` (alias `/skills diag`) and replaced verbose
+    activation dumps with a single clean meta line
+    (`✓ skill  <name>  (activated · N resources)`).
+  - Updated frontmatter parsing to follow the lenient `agentskills.io` client
+    spec: tolerates and preserves ecosystem extension fields (`version`,
+    `argument-hint`, `disable-model-invocation`, etc.), strips UTF-8 BOM,
+    surfaces soft spec mismatches as non-fatal warnings while still loading the
+    skill, omits `disable-model-invocation: true` skills from
+    `<available_skills>` XML, and deduplicates symlinked skill directories
+    across `.agents/skills` and `.claude/skills`.
+
+- **OpenCode Go provider & refreshed flagship model catalog.** Added OpenCode
+  Go provider support (with `deepseek-v4.1-flash`), trimmed deprecated and
+  superseded models to current flagship offerings, and narrowed `recommended`
+  badges across the bundled catalog.
+
+### Changed
+
+- **Unified obsidian/slate TUI design language.**
+  - Replaced the bright yellow status bar with the minimal B2 footer
+    (top hairline → prompt → un-filled bottom status row).
+  - Replaced sequential tool call/result blocks with live, in-place grouped
+    tool rendering covering all 12 built-in tools with rich metadata, inline
+    unified diffs for `edit_file`/`write_file`, and bounded stderr excerpts on
+    failures.
+  - Floating zero-layout-shift overlays for `/`, `@`, and shell autocomplete on
+    obsidian/slate surfaces (replacing ANSI blue highlights), plus Nerd Font
+    folder icons (`\uF07B`) with automatic emoji fallback (`📁`) in `@` file
+    completion.
+  - Unified `PanelModal`, `SelectPanel` (`/model`, `/resume`, `/provider`,
+    `/mcp`, `/history`, `/reasoning`), `ConfirmModal`, `/help`, auth prompts,
+    subagent rows, `Toast`, `Box`, and `theme_tokens.dart` onto the obsidian +
+    slate + dim-hairline + restrained-yellow palette with targeted ANSI resets
+    instead of raw `\x1b[0m` or bright cyan chrome.
+
+- **Unified CLI command output formatting & flat `glue catalog show`.**
+  Standardized command headers, glyphs, tables, stderr ANSI handling, exit
+  codes, and `--json` contracts across CLI subcommands, and aligned
+  `glue catalog show` into a flat copy-pasteable `provider/model` ref table.
+
+- **Dead code & architecture cleanup.** Removed the superseded
+  `SplitPanelModal` (and banned it in `check_architecture.dart`), extracted
+  `AppFramePainter` and session lifecycle helpers out of `cli/lib/src/app.dart`
+  (`-397` lines), and tightened architecture file-size ratchets.
+
+### Fixed
+
+- **Credential-free interactive TUI startup.** `glue` now boots cleanly when
+  the default provider has no credentials or expired tokens, surfacing a
+  non-fatal prompt to run `/provider add` and hot-reloading clients once added.
+
+- **Eliminated TUI cursor flash & forced scroll-to-bottom.** Added atomic
+  DEC-2026 (`\x1b[?2026h`…`\x1b[?2026l`) frame buffering, deduplicated
+  `DECSTBM` scroll-region writes, and pinned transcript scroll positions in
+  both TUI and Web UI whenever the user scrolls up off the bottom.
+
+- **Stale session lock reclamation & terminal resume reporting.** Reclaims
+  stale session locks left by terminated processes and reports active session
+  IDs to the terminal resume file.
+
+- **Auth modal footer clipping.** Fixed footer row padding off-by-one in
+  `ApiKeyPromptPanel` and `DeviceCodePanel` so key hints always render inside
+  the modal frame.
+
 ## [0.10.0] - 2026-12-29
 
 ### Added
