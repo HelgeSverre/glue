@@ -173,6 +173,7 @@ class Terminal {
   Timer? _escTimer;
   bool _inPaste = false;
   List<int> _pasteBytes = [];
+  StringBuffer? _frameBuffer;
 
   /// Stream of parsed terminal input events.
   Stream<TerminalEvent> get events => _inputController.stream;
@@ -545,8 +546,48 @@ class Terminal {
 
   // ── ANSI output helpers ─────────────────────────────────────────────────
 
-  /// Writes raw text to stdout.
-  void write(String s) => stdout.write(s);
+  /// Low-level output sink. Overridden by tests that inspect atomic flushes.
+  void writeRaw(String s) => stdout.write(s);
+
+  /// Writes raw text to stdout (or appends to the active atomic frame buffer
+  /// when inside [beginFrame]/[endFrame] / [frame]).
+  void write(String s) {
+    final buf = _frameBuffer;
+    if (buf != null) {
+      buf.write(s);
+    } else {
+      writeRaw(s);
+    }
+  }
+
+  /// Begins a buffered, DEC-2026 synchronized frame (`CSI ? 2026 h`).
+  ///
+  /// All subsequent [write] calls accumulate in memory until [endFrame]
+  /// flushes the entire frame in a single atomic `stdout.write` call so the
+  /// terminal never rasterizes mid-frame cursor moves or line clears.
+  void beginFrame() {
+    if (_frameBuffer != null) return;
+    _frameBuffer = StringBuffer('\x1b[?2026h');
+  }
+
+  /// Closes the synchronized frame (`CSI ? 2026 l`) and flushes it atomically.
+  void endFrame() {
+    final buf = _frameBuffer;
+    if (buf == null) return;
+    buf.write('\x1b[?2026l');
+    _frameBuffer = null;
+    write(buf.toString());
+  }
+
+  /// Runs [paint] inside a guaranteed [beginFrame]/[endFrame] pair.
+  void frame(void Function() paint) {
+    beginFrame();
+    try {
+      paint();
+    } finally {
+      endFrame();
+    }
+  }
 
   /// Moves the cursor to (1-indexed) [row], [col].
   void moveTo(int row, int col) => write('\x1b[$row;${col}H');

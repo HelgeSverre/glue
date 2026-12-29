@@ -97,5 +97,73 @@ void main() {
         expect(layout.outputBottom, 25);
       },
     );
+
+    test('skips redundant DECSTBM scroll-region writes when unchanged', () {
+      final term = _FakeTerminal(columns: 80, rows: 30);
+      final layout = Layout(term);
+
+      layout.apply();
+      expect(term.ops.where((o) => o.startsWith('scroll:')), hasLength(1));
+
+      // Repeated no-op apply / applyDockGutters / setInputHeight must NOT
+      // re-emit DECSTBM (which homes the cursor to 1,1 and causes flicker).
+      layout.apply();
+      layout.applyDockGutters();
+      layout.setInputHeight(1);
+      expect(term.ops.where((o) => o.startsWith('scroll:')), hasLength(1));
+
+      // Changing input height emits exactly one new scroll region update.
+      layout.setInputHeight(2);
+      expect(term.ops.where((o) => o.startsWith('scroll:')), hasLength(2));
+
+      // force: true always re-emits (e.g. after resize / alt-panel exit).
+      layout.apply(force: true);
+      expect(term.ops.where((o) => o.startsWith('scroll:')), hasLength(3));
+    });
   });
+
+  group('Terminal.frame synchronized output', () {
+    test('batches writes into a single DEC-2026 atomic flush', () {
+      final writes = <String>[];
+      final term = _BufferingTestTerminal(writes);
+
+      term.frame(() {
+        term.hideCursor();
+        term.moveTo(1, 1);
+        term.write('hello');
+        term.showCursor();
+      });
+
+      expect(writes, hasLength(1));
+      expect(writes.single, startsWith('\x1b[?2026h'));
+      expect(writes.single, endsWith('\x1b[?2026l'));
+      expect(writes.single, contains('\x1b[?25l'));
+      expect(writes.single, contains('hello'));
+      expect(writes.single, contains('\x1b[?25h'));
+    });
+
+    test('flushes closing DEC-2026 marker even when paint throws', () {
+      final writes = <String>[];
+      final term = _BufferingTestTerminal(writes);
+
+      expect(
+        () => term.frame(() {
+          term.write('partial');
+          throw StateError('boom');
+        }),
+        throwsStateError,
+      );
+
+      expect(writes, hasLength(1));
+      expect(writes.single, '\x1b[?2026hpartial\x1b[?2026l');
+    });
+  });
+}
+
+class _BufferingTestTerminal extends Terminal {
+  _BufferingTestTerminal(this.writes);
+  final List<String> writes;
+
+  @override
+  void writeRaw(String s) => writes.add(s);
 }

@@ -844,7 +844,9 @@ class App {
     _doRender();
   }
 
-  void _doRender() {
+  void _doRender() => terminal.frame(_paintFrame);
+
+  void _paintFrame() {
     _dirty = false;
     _lastRender = DateTime.now();
 
@@ -854,11 +856,13 @@ class App {
       '_activeModal is ${_activeModal == null ? 'null' : 'set'} (M22)',
     );
 
+    terminal.hideCursor();
+
     final panelActive = _panelStack.isNotEmpty;
     if (_renderedPanelLastFrame && !panelActive) {
       terminal.resetScrollRegion();
       terminal.clearScreen();
-      layout.apply();
+      layout.apply(force: true);
     }
 
     if (_blocks.length > AppConstants.maxConversationBlocks) {
@@ -878,7 +882,6 @@ class App {
       bottom: dockInsets.bottom,
     );
 
-    terminal.hideCursor();
     final renderer = BlockRenderer(layout.outputWidth);
 
     // 1. Build all output lines from blocks.
@@ -1197,7 +1200,7 @@ class App {
         _render();
 
       case UserResize():
-        layout.apply();
+        layout.apply(force: true);
         terminal.clearScreen();
         _render();
     }

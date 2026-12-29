@@ -34,6 +34,8 @@ class Layout {
   int _dockRight = 0;
   int _dockTop = 0;
   int _dockBottom = 0;
+  int? _lastScrollTop;
+  int? _lastScrollBottom;
 
   Layout(this.terminal);
 
@@ -95,18 +97,28 @@ class Layout {
   /// Apply (or re-apply) the hardware scroll region so that text printed
   /// inside the output zone scrolls without disturbing the status bar or
   /// input area.
-  void apply() {
-    if (outputBottom > outputTop) {
-      terminal.setScrollRegion(outputTop, outputBottom);
-    }
+  ///
+  /// Skips emitting `DECSTBM` (`CSI top;bottom r`) when the scroll region is
+  /// unchanged unless [force] is true — `DECSTBM` homes the cursor to `(1, 1)`,
+  /// so redundant writes cause visible cursor flashes on every frame.
+  void apply({bool force = false}) {
+    final top = outputTop;
+    final bottom = outputBottom;
+    if (bottom <= top) return;
+    if (!force && _lastScrollTop == top && _lastScrollBottom == bottom) return;
+    _lastScrollTop = top;
+    _lastScrollBottom = bottom;
+    terminal.setScrollRegion(top, bottom);
   }
 
   /// Update the input zone height (e.g. for multi-line editing).
   void setInputHeight(int lines) {
-    _inputHeight = lines.clamp(
+    final clamped = lines.clamp(
       1,
       terminal.rows ~/ AppConstants.inputAreaDivisor,
     );
+    if (clamped == _inputHeight) return;
+    _inputHeight = clamped;
     apply();
   }
 
@@ -117,10 +129,20 @@ class Layout {
     int right = 0,
     int bottom = 0,
   }) {
-    _dockLeft = left.clamp(0, terminal.columns - 1);
-    _dockRight = right.clamp(0, terminal.columns - 1);
-    _dockTop = top.clamp(0, terminal.rows - 1);
-    _dockBottom = bottom.clamp(0, terminal.rows - 1);
+    final nextLeft = left.clamp(0, terminal.columns - 1);
+    final nextRight = right.clamp(0, terminal.columns - 1);
+    final nextTop = top.clamp(0, terminal.rows - 1);
+    final nextBottom = bottom.clamp(0, terminal.rows - 1);
+    if (nextLeft == _dockLeft &&
+        nextRight == _dockRight &&
+        nextTop == _dockTop &&
+        nextBottom == _dockBottom) {
+      return;
+    }
+    _dockLeft = nextLeft;
+    _dockRight = nextRight;
+    _dockTop = nextTop;
+    _dockBottom = nextBottom;
     apply();
   }
 
