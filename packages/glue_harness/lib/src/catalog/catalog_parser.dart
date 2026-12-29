@@ -22,24 +22,46 @@ class CatalogParseException implements Exception {
 }
 
 /// Parse a YAML string into a [ModelCatalog].
-ModelCatalog parseCatalogYaml(String yaml) {
+///
+/// When [allowPartial] is `true` (used for local `~/.glue/models.yaml`
+/// overlays), top-level `version` and `defaults` (including `defaults.model`)
+/// may be omitted and will inherit from lower catalog layers during
+/// `loadCatalog`.
+ModelCatalog parseCatalogYaml(String yaml, {bool allowPartial = false}) {
   final doc = loadYaml(yaml);
+  if (doc == null && allowPartial) {
+    return const ModelCatalog(
+      version: 0,
+      updatedAt: '',
+      defaults: DefaultsConfig(model: ''),
+      capabilities: {},
+      providers: {},
+    );
+  }
   if (doc is! Map) {
     throw CatalogParseException('catalog root must be a mapping');
   }
-  return _parseCatalog(doc);
+  return _parseCatalog(doc, allowPartial: allowPartial);
 }
 
-ModelCatalog _parseCatalog(Map<dynamic, dynamic> root) {
-  final version = root['version'];
-  if (version is! int) {
+ModelCatalog _parseCatalog(
+  Map<dynamic, dynamic> root, {
+  required bool allowPartial,
+}) {
+  final rawVersion = root['version'];
+  final int version;
+  if (rawVersion == null && allowPartial) {
+    version = 0;
+  } else if (rawVersion is int) {
+    version = rawVersion;
+  } else {
     throw CatalogParseException(
       'version is required and must be an integer',
       path: 'version',
     );
   }
 
-  final defaults = _parseDefaults(root['defaults']);
+  final defaults = _parseDefaults(root['defaults'], allowPartial: allowPartial);
   final capabilities = _parseCapabilities(root['capabilities']);
   final providers = _parseProviders(root['providers']);
 
@@ -52,12 +74,20 @@ ModelCatalog _parseCatalog(Map<dynamic, dynamic> root) {
   );
 }
 
-DefaultsConfig _parseDefaults(Object? node) {
+DefaultsConfig _parseDefaults(Object? node, {required bool allowPartial}) {
+  if (node == null && allowPartial) {
+    return const DefaultsConfig(model: '');
+  }
   if (node is! Map) {
     throw CatalogParseException('defaults is required', path: 'defaults');
   }
-  final model = node['model'];
-  if (model is! String || model.isEmpty) {
+  final rawModel = node['model'];
+  final String model;
+  if (rawModel == null && allowPartial) {
+    model = '';
+  } else if (rawModel is String && rawModel.isNotEmpty) {
+    model = rawModel;
+  } else {
     throw CatalogParseException(
       'defaults.model is required',
       path: 'defaults.model',

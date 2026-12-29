@@ -582,6 +582,35 @@ void main() {
     // The second call received tools: null/empty — the retry was tool-less.
     expect(llm.lastCallToolsCount, 0);
   });
+
+  test('LlmNoticeChunk from LLM stream is forwarded as AgentNotice', () async {
+    final agent = AgentCore(
+      llm: _NoticeLlm([
+        TextDelta('partial'),
+        LlmNoticeChunk('Response truncated at max output tokens.'),
+      ]),
+      tools: {},
+    );
+
+    final events = await agent.run('write a lot').toList();
+    expect(events.whereType<AgentTextDelta>().single.delta, 'partial');
+    final notice = events.whereType<AgentNotice>().single;
+    expect(notice.kind, 'warning');
+    expect(notice.message, contains('truncated'));
+    expect(events.last, isA<AgentDone>());
+  });
+}
+
+class _NoticeLlm extends LlmClient {
+  _NoticeLlm(this.chunks);
+  final List<LlmChunk> chunks;
+
+  @override
+  Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) async* {
+    for (final chunk in chunks) {
+      yield chunk;
+    }
+  }
 }
 
 /// Mock LLM that returns a fresh tool call on every request and never

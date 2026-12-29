@@ -218,7 +218,7 @@ const _fileLineBudgets = <String, int>{
   // OAuth discovery: RFC 9728/8414 metadata + WWW-Authenticate parsing.
   'packages/glue_strategies/lib/src/mcp_client/oauth_discovery.dart': 452,
   // The doctor orchestrator; check families live in doctor_*_checks.dart.
-  'cli/lib/src/doctor/doctor.dart': 260,
+  'cli/lib/src/doctor/doctor.dart': 259,
 };
 
 /// Any file outside [_fileLineBudgets] that grows past this is a new god

@@ -59,6 +59,7 @@ Future<_CapturedRequest> _capture(
     systemPrompt: client.systemPrompt,
     baseUrl: client.baseUrl,
     profile: client.profile,
+    maxOutputTokens: client.maxOutputTokens,
     extraHeaders: client.extraHeaders,
     requestClientFactory: () => _CapturingClient(captured),
   );
@@ -104,9 +105,15 @@ ResolvedModel _model(
   String id, {
   ProviderDef? provider,
   ModelReasoningDef? reasoning,
+  int? maxOutputTokens,
   ReasoningConfig reasoningConfig = const ReasoningConfig(),
 }) => ResolvedModel(
-  def: ModelDef(id: id, name: id, reasoning: reasoning),
+  def: ModelDef(
+    id: id,
+    name: id,
+    reasoning: reasoning,
+    maxOutputTokens: maxOutputTokens,
+  ),
   provider: provider ?? _placeholderProvider,
   reasoning: reasoningConfig,
 );
@@ -231,6 +238,28 @@ void main() {
         final req = captured.request!;
         expect(req.headers['HTTP-Referer'], 'https://getglue.dev');
         expect(req.headers['X-Title'], 'Glue');
+      },
+    );
+
+    test(
+      'forwards maxOutputTokens and omits Authorization for local no-auth',
+      () async {
+        final adapter = OpenAiCompatibleAdapter();
+        final client = adapter.createClient(
+          provider: _resolved(
+            id: 'malm',
+            baseUrl: 'http://127.0.0.1:7420/v1',
+            authKind: AuthKind.none,
+          ),
+          model: _model('qwen4-35b-a3b', maxOutputTokens: 8192),
+          systemPrompt: '',
+        ) as OpenAiClient;
+        expect(client.maxOutputTokens, 8192);
+
+        final captured = await _capture(client);
+        expect(captured.request!.headers.containsKey('Authorization'), isFalse);
+        final body = jsonDecode(captured.body!) as Map<String, dynamic>;
+        expect(body['max_completion_tokens'], 8192);
       },
     );
 

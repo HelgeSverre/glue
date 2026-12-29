@@ -62,7 +62,13 @@ ModelCatalog loadCatalog({
   var version = bundled.version;
   var updatedAt = bundled.updatedAt;
   for (final layer in [?cachedRemote, ?localOverrides]) {
-    defaults = layer.defaults;
+    defaults = DefaultsConfig(
+      model: layer.defaults.model.isNotEmpty
+          ? layer.defaults.model
+          : defaults.model,
+      smallModel: layer.defaults.smallModel ?? defaults.smallModel,
+      localModel: layer.defaults.localModel ?? defaults.localModel,
+    );
     if (layer.version != 0) version = layer.version;
     if (layer.updatedAt.isNotEmpty) updatedAt = layer.updatedAt;
   }

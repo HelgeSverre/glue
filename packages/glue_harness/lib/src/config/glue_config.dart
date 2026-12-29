@@ -71,6 +71,7 @@ class GlueConfig {
     this.mcp = const McpConfig(),
     this.runtime,
     Map<String, Object?>? runtimeOptions,
+    this.localCatalogError,
   }) : shellConfig = shellConfig ?? const ShellConfig(),
        dockerConfig = dockerConfig ?? const DockerConfig(),
        webConfig = webConfig ?? const WebConfig(),
@@ -90,6 +91,11 @@ class GlueConfig {
 
   /// The fully-merged model catalog (bundled + cached remote + local).
   final ModelCatalog catalogData;
+
+  /// Non-null when `~/.glue/models.yaml` existed on disk but failed to parse.
+  /// Loading still falls back to the bundled catalog (H5), while surfaces and
+  /// unknown-provider errors can tell the user why their overlay was ignored.
+  final String? localCatalogError;
 
   /// Resolves [CredentialRef]s and walks [AuthSpec] for providers.
   final CredentialStore credentials;
@@ -253,6 +259,7 @@ class GlueConfig {
       mcp: mcp,
       runtime: runtime,
       runtimeOptions: runtimeOptions,
+      localCatalogError: localCatalogError,
     );
   }
 
@@ -297,13 +304,17 @@ class GlueConfig {
         : const ConfigFile();
 
     // Catalog: bundled → optional cached remote → optional local overrides.
+    final localCatalog = catalogOverride == null
+        ? _loadOptionalYaml(resolvedEnv.modelsYamlPath, allowPartial: true)
+        : (catalog: null, error: null);
     final catalog =
         catalogOverride ??
         loadCatalog(
           bundled: bundledCatalog,
-          cachedRemote: _loadOptionalYaml(resolvedEnv.catalogCachePath),
-          localOverrides: _loadOptionalYaml(resolvedEnv.modelsYamlPath),
+          cachedRemote: _loadOptionalYaml(resolvedEnv.catalogCachePath).catalog,
+          localOverrides: localCatalog.catalog,
         );
+    final localCatalogError = localCatalog.error;
 
     final credentials =
         credentialsOverride ??
@@ -318,11 +329,21 @@ class GlueConfig {
         env['GLUE_MODEL'] ??
         cfg.activeModel ??
         catalog.defaults.model;
-    final activeModel = _resolveModelRef(rawActive, catalog);
+    final activeModel = _resolveModelRef(
+      rawActive,
+      catalog,
+      localCatalogError: localCatalogError,
+      modelsYamlPath: resolvedEnv.modelsYamlPath,
+    );
 
     final rawSmall = cfg.smallModel ?? catalog.defaults.smallModel;
     final smallModel = rawSmall != null
-        ? _resolveModelRef(rawSmall, catalog)
+        ? _resolveModelRef(
+            rawSmall,
+            catalog,
+            localCatalogError: localCatalogError,
+            modelsYamlPath: resolvedEnv.modelsYamlPath,
+          )
         : null;
 
     // Catalog source section.
@@ -338,7 +359,12 @@ class GlueConfig {
     final profilesYaml = cfg.profiles;
     if (profilesYaml != null) {
       for (final entry in profilesYaml.entries) {
-        profiles[entry.key] = _resolveModelRef(entry.value, catalog);
+        profiles[entry.key] = _resolveModelRef(
+          entry.value,
+          catalog,
+          localCatalogError: localCatalogError,
+          modelsYamlPath: resolvedEnv.modelsYamlPath,
+        );
       }
     }
 
@@ -442,6 +468,7 @@ class GlueConfig {
       mcp: mcp,
       runtime: runtimeName,
       runtimeOptions: runtimeOptions,
+      localCatalogError: localCatalogError,
     );
   }
 }
@@ -452,16 +479,25 @@ class GlueConfig {
 /// return the catalog entry, uncatalogued inputs pass through verbatim.
 /// Bare inputs require an exact match; substring fallback is gone because
 /// it silently rewrote `gemma4` into `gemma4:26b`. See [resolveModelInput].
-ModelRef _resolveModelRef(String raw, ModelCatalog catalog) {
+ModelRef _resolveModelRef(
+  String raw,
+  ModelCatalog catalog, {
+  String? localCatalogError,
+  String? modelsYamlPath,
+}) {
   final outcome = resolveModelInput(raw, catalog);
   switch (outcome) {
     case ResolvedExact():
       return outcome.ref;
     case ResolvedPassthrough():
       if (!outcome.providerKnown) {
+        final localHint = localCatalogError != null
+            ? ' Failed to parse ${modelsYamlPath ?? 'models.yaml'}: '
+                  '$localCatalogError.'
+            : '';
         throw ConfigError(
           'unknown provider "${outcome.ref.providerId}" in model "$raw". '
-          'Try `/models` to list available providers.',
+          'Try `/models` to list available providers.$localHint',
         );
       }
       return outcome.ref;
@@ -481,9 +517,12 @@ ModelRef _resolveModelRef(String raw, ModelCatalog catalog) {
   }
 }
 
-ModelCatalog? _loadOptionalYaml(String path) {
+({ModelCatalog? catalog, String? error}) _loadOptionalYaml(
+  String path, {
+  bool allowPartial = false,
+}) {
   final file = File(path);
-  if (!file.existsSync()) return null;
+  if (!file.existsSync()) return (catalog: null, error: null);
   // A corrupt cache/override must never brick loading. `parseCatalogYaml`
   // throws `CatalogParseException` on invalid *catalogs* but bubbles up
   // `YamlException` on malformed *YAML* (and `readAsStringSync` can throw
@@ -491,9 +530,17 @@ ModelCatalog? _loadOptionalYaml(String path) {
   // catalog so a bad `~/.glue/cache/models.yaml` can't take down every
   // `glue` run. See the H5 regression tests.
   try {
-    return parseCatalogYaml(file.readAsStringSync());
-  } on Exception {
-    return null;
+    return (
+      catalog: parseCatalogYaml(
+        file.readAsStringSync(),
+        allowPartial: allowPartial,
+      ),
+      error: null,
+    );
+  } on CatalogParseException catch (e) {
+    return (catalog: null, error: e.message);
+  } on Exception catch (e) {
+    return (catalog: null, error: e.toString());
   }
 }
 

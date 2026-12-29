@@ -187,6 +187,14 @@ class ServiceLocator {
       obs: obs,
     );
 
+    if (config.localCatalogError != null) {
+      agent.addStartupNotice(
+        'Failed to parse ${resolvedEnv.modelsYamlPath}: '
+        '${config.localCatalogError} (using bundled catalog).',
+        kind: 'warning',
+      );
+    }
+
     // Boot-time tool-capability preflight. Catalog is already loaded —
     // a single Set lookup, no I/O. When the active model is catalogued
     // and explicitly lacks the `tools` capability, start the agent in
@@ -201,7 +209,7 @@ class ServiceLocator {
         activeModelDef.capabilities.isNotEmpty &&
         !activeModelDef.capabilities.contains('tools')) {
       agent.toolFilter = (_) => false;
-      agent.setStartupNotice(
+      agent.addStartupNotice(
         'Model "${config.activeModel}" does not support tool calling — '
         'starting in chat-only mode for this session. '
         'Use /model to switch to a tool-capable model.',

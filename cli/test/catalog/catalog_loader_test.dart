@@ -297,5 +297,42 @@ providers: {}
         containsAll(['chat', 'tools', 'vision']),
       );
     });
+
+    test('partial local overlay preserves bundled defaults and metadata', () {
+      final bundled = _catalog(_bundled);
+      final overlay = parseCatalogYaml('''
+providers:
+  malm:
+    name: Malm
+    adapter: openai
+    base_url: http://127.0.0.1:7420/v1
+    auth:
+      api_key: none
+    models:
+      qwen4-35b-a3b:
+        name: Qwen4 35B-A3B
+''', allowPartial: true);
+
+      final merged = loadCatalog(bundled: bundled, localOverrides: overlay);
+      expect(merged.version, bundled.version);
+      expect(merged.updatedAt, bundled.updatedAt);
+      expect(merged.defaults.model, 'anthropic/claude-sonnet-4.6');
+      expect(merged.defaults.smallModel, 'openai/gpt-5.4-mini');
+      expect(merged.providers.keys, contains('malm'));
+    });
+
+    test('local overlay overriding defaults.model preserves small/local', () {
+      final bundled = _catalog(_bundled);
+      final overrides = _catalog('''
+version: 1
+defaults:
+  model: openai/gpt-5.4
+providers: {}
+''');
+
+      final merged = loadCatalog(bundled: bundled, localOverrides: overrides);
+      expect(merged.defaults.model, 'openai/gpt-5.4');
+      expect(merged.defaults.smallModel, 'openai/gpt-5.4-mini');
+    });
   });
 }

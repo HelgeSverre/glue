@@ -33,6 +33,15 @@ enum CompatibilityProfile {
     openai || openrouter || mistral => true,
   };
 
+  /// Request-body key used to forward a model's `max_output_tokens` cap on
+  /// Chat Completions. OpenAI (o-series / GPT-5) and Groq expect
+  /// `max_completion_tokens`; Mistral, OpenRouter, and legacy vLLM servers
+  /// use `max_tokens`.
+  String get maxTokensField => switch (this) {
+    openai || groq => 'max_completion_tokens',
+    mistral || openrouter || vllm => 'max_tokens',
+  };
+
   /// Strip / adjust body fields that specific endpoints reject.
   void mutateBody(Map<String, dynamic> body) {
     if (!supportsStreamOptionsUsage) {

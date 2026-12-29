@@ -205,5 +205,37 @@ providers:
       expect(agentFinding.single.message, contains('chat-only mode'));
       expect(report.hasErrors, isFalse);
     });
+
+    test('Catalog — accepts minimal local models.yaml overlay without '
+        'version or defaults', () {
+      final home = _scratch();
+      addTearDown(() => home.deleteSync(recursive: true));
+      final env = Environment.test(home: home.path);
+      Directory(env.glueDir).createSync(recursive: true);
+      File(env.modelsYamlPath).writeAsStringSync('''
+providers:
+  malm:
+    adapter: openai
+    base_url: http://127.0.0.1:7420/v1
+    auth:
+      api_key: none
+    models:
+      qwen4-35b-a3b:
+        name: Qwen4 35B-A3B
+        capabilities: [chat, tools]
+''');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: malm/qwen4-35b-a3b\n');
+
+      final report = runDoctor(env);
+
+      expect(report.hasErrors, isFalse);
+      expect(
+        report.findings.any(
+          (f) => f.section == 'Catalog' && f.severity == DoctorSeverity.ok,
+        ),
+        isTrue,
+      );
+    });
   });
 }

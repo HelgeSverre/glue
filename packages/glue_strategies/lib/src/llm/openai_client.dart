@@ -28,6 +28,7 @@ class OpenAiClient implements LlmClient {
   final Map<String, String> extraHeaders;
   final Uri _baseUri;
   final ReasoningConfig reasoning;
+  final int? maxOutputTokens;
 
   OpenAiClient({
     required this.apiKey,
@@ -37,6 +38,7 @@ class OpenAiClient implements LlmClient {
     this.profile = CompatibilityProfile.openai,
     this.extraHeaders = const {},
     this.reasoning = const ReasoningConfig(),
+    this.maxOutputTokens,
     http.Client Function()? requestClientFactory,
   }) : _requestClientFactory = requestClientFactory ?? http.Client.new,
        _baseUri = Uri.parse(baseUrl);
@@ -51,6 +53,7 @@ class OpenAiClient implements LlmClient {
       'stream': true,
       'stream_options': {'include_usage': true},
       'messages': mapped.messages,
+      if (maxOutputTokens != null) profile.maxTokensField: maxOutputTokens,
     };
 
     if (tools != null && tools.isNotEmpty) {
@@ -86,7 +89,7 @@ class OpenAiClient implements LlmClient {
         uri: endpointBase.resolve('chat/completions'),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $apiKey',
+          if (apiKey.isNotEmpty) 'Authorization': 'Bearer $apiKey',
           ...extraHeaders,
         },
         body: body,
@@ -210,8 +213,21 @@ class OpenAiClient implements LlmClient {
         }
       }
 
-      // On finish, emit completed tool calls.
-      if (finishReason != null && toolBuilders.isNotEmpty) {
+      // On finish, emit completed tool calls — unless output hit the token
+      // ceiling (`finish_reason == 'length'`), which leaves partial tool
+      // arguments truncated and text incomplete.
+      if (finishReason == 'length') {
+        if (toolBuilders.isNotEmpty) {
+          toolBuilders.clear();
+          throw Exception(
+            'OpenAI stream truncated mid-tool-call (finish_reason=length); '
+            'increase max_output_tokens.',
+          );
+        }
+        yield LlmNoticeChunk(
+          'Response truncated at max output tokens (finish_reason=length).',
+        );
+      } else if (finishReason != null && toolBuilders.isNotEmpty) {
         for (final builder in toolBuilders.values) {
           yield ToolCallComplete(
             ToolCall(

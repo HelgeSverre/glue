@@ -52,6 +52,121 @@ void main() {
     });
   });
 
+  group('OpenAiClient maxOutputTokens and no-auth headers', () {
+    test('forwards maxOutputTokens as max_completion_tokens on openai/groq '
+        'and max_tokens on vllm/openrouter/mistral', () async {
+      for (final (profile, expectedKey) in [
+        (CompatibilityProfile.openai, 'max_completion_tokens'),
+        (CompatibilityProfile.groq, 'max_completion_tokens'),
+        (CompatibilityProfile.vllm, 'max_tokens'),
+        (CompatibilityProfile.openrouter, 'max_tokens'),
+        (CompatibilityProfile.mistral, 'max_tokens'),
+      ]) {
+        Map<String, dynamic>? requestBody;
+        final client = OpenAiClient(
+          apiKey: 'test',
+          model: 'model',
+          systemPrompt: '',
+          baseUrl: 'https://example.test/v1',
+          profile: profile,
+          maxOutputTokens: 8192,
+          requestClientFactory: () => MockClient((request) async {
+            requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response('data: [DONE]\n\n', 200);
+          }),
+        );
+
+        await client.stream(const []).toList();
+
+        expect(requestBody?[expectedKey], 8192, reason: 'profile=$profile');
+      }
+    });
+
+    test('omits Authorization header when apiKey is empty', () async {
+      Map<String, String>? headers;
+      final client = OpenAiClient(
+        apiKey: '',
+        model: 'qwen4-35b-a3b',
+        systemPrompt: '',
+        baseUrl: 'http://127.0.0.1:7420/v1',
+        requestClientFactory: () => MockClient((request) async {
+          headers = request.headers;
+          return http.Response('data: [DONE]\n\n', 200);
+        }),
+      );
+
+      await client.stream(const []).toList();
+
+      expect(headers?.containsKey('Authorization'), isFalse);
+    });
+  });
+
+  group('OpenAiClient.parseStreamEvents finish_reason=length', () {
+    test('emits LlmNoticeChunk when text response is truncated', () async {
+      final events = Stream<Map<String, dynamic>>.fromIterable([
+        {
+          'choices': [
+            {
+              'delta': {'content': 'partial answer'},
+              'finish_reason': null,
+            },
+          ],
+        },
+        {
+          'choices': [
+            {'delta': <String, dynamic>{}, 'finish_reason': 'length'},
+          ],
+        },
+      ]);
+
+      final chunks = await drain(OpenAiClient.parseStreamEvents(events));
+      expect(chunks.whereType<TextDelta>().single.text, 'partial answer');
+      final notice = chunks.whereType<LlmNoticeChunk>().single;
+      expect(notice.kind, 'warning');
+      expect(notice.message, contains('finish_reason=length'));
+    });
+
+    test('throws when stream is truncated mid-tool-call', () async {
+      final events = Stream<Map<String, dynamic>>.fromIterable([
+        {
+          'choices': [
+            {
+              'delta': {
+                'tool_calls': [
+                  {
+                    'index': 0,
+                    'id': 'call_1',
+                    'function': {
+                      'name': 'write_file',
+                      'arguments': '{"path":"a.txt","content":"cut off',
+                    },
+                  },
+                ],
+              },
+              'finish_reason': null,
+            },
+          ],
+        },
+        {
+          'choices': [
+            {'delta': <String, dynamic>{}, 'finish_reason': 'length'},
+          ],
+        },
+      ]);
+
+      await expectLater(
+        drain(OpenAiClient.parseStreamEvents(events)),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('truncated mid-tool-call'),
+          ),
+        ),
+      );
+    });
+  });
+
   group('OpenAiClient.parseStreamEvents usage (H3)', () {
     test(
       'subtracts OpenAI cached_tokens from prompt_tokens for inputTokens',

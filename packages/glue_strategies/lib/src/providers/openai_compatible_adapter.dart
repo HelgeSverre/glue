@@ -55,6 +55,7 @@ class OpenAiCompatibleAdapter extends ProviderAdapter {
         systemPrompt: systemPrompt,
         baseUrl: baseUrl,
         reasoning: model.reasoning,
+        maxOutputTokens: model.def.maxOutputTokens,
         extraHeaders: provider.requestHeaders,
         requestClientFactory: _requestClientFactory,
       );
@@ -65,6 +66,7 @@ class OpenAiCompatibleAdapter extends ProviderAdapter {
       systemPrompt: systemPrompt,
       baseUrl: baseUrl,
       profile: profile,
+      maxOutputTokens: model.def.maxOutputTokens,
       extraHeaders: provider.requestHeaders,
       requestClientFactory: _requestClientFactory,
       reasoning: model.reasoning,

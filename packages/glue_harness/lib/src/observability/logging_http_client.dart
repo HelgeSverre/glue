@@ -71,61 +71,77 @@ class LoggingHttpClient extends http.BaseClient {
 
     // Tee the response body: accumulate bytes into a buffer so we can emit a
     // redacted transcript in the span, while forwarding chunks to the caller
-    // unchanged. End the span on done/error.
+    // unchanged. End the span once on done, error, OR early cancellation (such
+    // as `decodeSse` returning on OpenAI's `data: [DONE]` sentinel before TCP
+    // EOF, or user Ctrl+C cancellation).
     final collected = <int>[];
+    var totalBytes = 0;
     final started = DateTime.now();
-    final teed = response.stream.transform(
-      StreamTransformer<List<int>, List<int>>.fromHandlers(
-        handleData: (chunk, sink) {
-          // Cap collection at 2x the cap so the redactor has room to work
-          // before we discard the tail.
-          if (collected.length < _maxBodyBytes * 2) {
-            collected.addAll(chunk);
-          }
-          sink.add(chunk);
+    var spanEnded = false;
+
+    void finishSpan({
+      Object? error,
+      StackTrace? stack,
+      bool cancelled = false,
+    }) {
+      if (spanEnded) return;
+      spanEnded = true;
+      final bodyText = utf8.decode(collected, allowMalformed: true);
+      _obs.endSpan(
+        span,
+        extra: {
+          'http.status_code': response.statusCode,
+          'http.response_headers': redactHeaders(response.headers),
+          'http.response_body_size': totalBytes,
+          'http.response_body': redactBody(bodyText, maxBytes: _maxBodyBytes),
+          'http.duration_ms': DateTime.now().difference(started).inMilliseconds,
+          if (cancelled) 'http.stream_cancelled': true,
+          if (error != null) ...{
+            'error': true,
+            'error.type': error.runtimeType.toString(),
+            'error.message': error.toString(),
+            if (stack != null) 'error.stack': stack.toString(),
+          },
         },
-        handleError: (error, stack, sink) {
-          _obs.endSpan(
-            span,
-            extra: {
-              'http.status_code': response.statusCode,
-              'http.duration_ms': DateTime.now()
-                  .difference(started)
-                  .inMilliseconds,
-              'error': true,
-              'error.type': error.runtimeType.toString(),
-              'error.message': error.toString(),
-              'error.stack': stack.toString(),
-            },
-          );
-          sink
-            ..addError(error, stack)
-            ..close();
-        },
-        handleDone: (sink) {
-          final bodyText = utf8.decode(collected, allowMalformed: true);
-          _obs.endSpan(
-            span,
-            extra: {
-              'http.status_code': response.statusCode,
-              'http.response_headers': redactHeaders(response.headers),
-              'http.response_body_size': collected.length,
-              'http.response_body': redactBody(
-                bodyText,
-                maxBytes: _maxBodyBytes,
-              ),
-              'http.duration_ms': DateTime.now()
-                  .difference(started)
-                  .inMilliseconds,
-            },
-          );
-          sink.close();
-        },
-      ),
+      );
+    }
+
+    late final StreamController<List<int>> controller;
+    controller = StreamController<List<int>>(
+      onListen: () {
+        final sub = response.stream.listen(
+          (chunk) {
+            totalBytes += chunk.length;
+            // Cap collection at 2x the cap so the redactor has room to work
+            // before we discard the tail.
+            if (collected.length < _maxBodyBytes * 2) {
+              collected.addAll(chunk);
+            }
+            controller.add(chunk);
+          },
+          onError: (Object error, StackTrace stack) {
+            finishSpan(error: error, stack: stack);
+            controller
+              ..addError(error, stack)
+              ..close();
+          },
+          onDone: () {
+            finishSpan();
+            controller.close();
+          },
+        );
+        controller
+          ..onPause = sub.pause
+          ..onResume = sub.resume
+          ..onCancel = () {
+            finishSpan(cancelled: true);
+            return sub.cancel();
+          };
+      },
     );
 
     return http.StreamedResponse(
-      teed,
+      controller.stream,
       response.statusCode,
       contentLength: response.contentLength,
       request: response.request,

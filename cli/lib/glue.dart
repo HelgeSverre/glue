@@ -121,6 +121,7 @@ export 'package:glue_core/glue_core.dart'
         ImagePart,
         LlmChunk,
         LlmClient,
+        LlmNoticeChunk,
         Message,
         ModelCatalog,
         ModelDef,

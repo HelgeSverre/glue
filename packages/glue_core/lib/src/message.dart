@@ -129,6 +129,15 @@ class ToolCallComplete extends LlmChunk {
   ToolCallComplete(this.toolCall);
 }
 
+/// Non-fatal diagnostic notice emitted by an [LlmClient] stream (for example,
+/// when a response stops at the output token limit with
+/// `finish_reason: "length"`). `AgentCore` forwards this as an [AgentNotice].
+class LlmNoticeChunk extends LlmChunk {
+  final String message;
+  final String kind;
+  LlmNoticeChunk(this.message, {this.kind = 'warning'});
+}
+
 /// Token usage reported by the LLM after a response.
 ///
 /// [cacheReadTokens] and [cacheCreationTokens] surface provider-native

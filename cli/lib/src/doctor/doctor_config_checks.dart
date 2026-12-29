@@ -69,11 +69,26 @@ void checkCredentialsJson(List<DoctorFinding> findings, String path) {
   );
 }
 
-void checkCatalog(List<DoctorFinding> findings, String section, String path) {
+void checkCatalogFiles(List<DoctorFinding> findings, Environment environment) {
+  checkCatalog(
+    findings,
+    'Catalog',
+    environment.modelsYamlPath,
+    allowPartial: true,
+  );
+  checkCatalog(findings, 'Catalog cache', environment.catalogCachePath);
+}
+
+void checkCatalog(
+  List<DoctorFinding> findings,
+  String section,
+  String path, {
+  bool allowPartial = false,
+}) {
   final file = File(path);
   if (!file.existsSync()) return;
   try {
-    parseCatalogYaml(file.readAsStringSync());
+    parseCatalogYaml(file.readAsStringSync(), allowPartial: allowPartial);
     addFinding(
       findings,
       section,

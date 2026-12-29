@@ -71,20 +71,29 @@ class AgentCore {
     return tools.values.where(toolFilter!).toList();
   }
 
-  /// One-shot notice yielded at the start of the first [run] call.
+  /// One-shot notices yielded at the start of the first [run] call.
   ///
   /// Set by [ServiceLocator] / [AgentManager] when boot-time inspection of
   /// the model catalog finds something the user should know about — e.g.
   /// "your model doesn't support tool calling; starting in chat-only
-  /// mode". Cleared after it's yielded once. Surfaces (TUI, ACP, --print)
-  /// render `AgentNotice` uniformly.
-  AgentNotice? _startupNotice;
+  /// mode" or a malformed `~/.glue/models.yaml` overlay. Cleared after they
+  /// are yielded once. Surfaces (TUI, ACP, --print) render `AgentNotice`
+  /// uniformly.
+  final List<AgentNotice> _startupNotices = [];
 
   /// Queue a one-shot [AgentNotice] to fire at the top of the next
-  /// [run]. Overwrites any previously-queued startup notice — we only
-  /// surface one per session boot to keep the transcript tidy.
+  /// [run]. Overwrites any previously-queued startup notices — use
+  /// [addStartupNotice] when multiple boot diagnostics may coexist.
   void setStartupNotice(String message, {String kind = 'info'}) {
-    _startupNotice = AgentNotice(message, kind: kind);
+    _startupNotices
+      ..clear()
+      ..add(AgentNotice(message, kind: kind));
+  }
+
+  /// Append a one-shot [AgentNotice] to fire at the top of the next [run]
+  /// without replacing notices queued earlier during startup.
+  void addStartupNotice(String message, {String kind = 'info'}) {
+    _startupNotices.add(AgentNotice(message, kind: kind));
   }
 
   /// Completers keyed by tool call ID for parallel tool execution.
@@ -122,13 +131,16 @@ class AgentCore {
     String userMessage, {
     List<ContentPart>? userContentParts,
   }) async* {
-    // Drain a one-shot startup notice (set by ServiceLocator /
+    // Drain one-shot startup notices (set by ServiceLocator /
     // AgentManager when boot-time inspection flagged something — e.g.
-    // catalogued tool-less model). Fires once per session.
-    final startup = _startupNotice;
-    if (startup != null) {
-      _startupNotice = null;
-      yield startup;
+    // malformed local models.yaml or catalogued tool-less model). Fires
+    // once per session.
+    if (_startupNotices.isNotEmpty) {
+      final notices = List<AgentNotice>.from(_startupNotices);
+      _startupNotices.clear();
+      for (final notice in notices) {
+        yield notice;
+      }
     }
 
     _aborted = false;
@@ -231,6 +243,8 @@ class AgentCore {
                 _pendingToolResults[toolCall.id] = completer;
                 toolFutures.add(completer.future);
                 yield AgentToolCall(toolCall);
+              case LlmNoticeChunk(:final message, :final kind):
+                yield AgentNotice(message, kind: kind);
               case final UsageInfo usage:
                 stats.record(usage);
                 inputTokens += usage.inputTokens;

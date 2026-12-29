@@ -87,6 +87,72 @@ void main() {
       expect(config.catalogData.providers, isNotEmpty);
     });
 
+    test(
+      'loads minimal local models.yaml overlay without version/defaults',
+      () {
+        final home = _scratch();
+        addTearDown(() => home.deleteSync(recursive: true));
+        final env = _envWith(home: home);
+        Directory(env.glueDir).createSync(recursive: true);
+        File(env.modelsYamlPath).writeAsStringSync('''
+providers:
+  malm:
+    name: Malm
+    adapter: openai
+    base_url: http://127.0.0.1:7420/v1
+    auth:
+      api_key: none
+    models:
+      qwen4-35b-a3b:
+        name: Qwen4 35B-A3B
+        capabilities: [chat, tools]
+        context_window: 65536
+        max_output_tokens: 8192
+''');
+
+        final config = GlueConfig.load(
+          cliModel: 'malm/qwen4-35b-a3b',
+          environment: env,
+        );
+        expect(config.localCatalogError, isNull);
+        expect(config.activeModel, ModelRef.parse('malm/qwen4-35b-a3b'));
+        expect(config.smallModel, isNotNull);
+        expect(config.validate, returnsNormally);
+      },
+    );
+
+    test('malformed local models.yaml surfaces parse reason on unknown '
+        'provider and records localCatalogError', () {
+      final home = _scratch();
+      addTearDown(() => home.deleteSync(recursive: true));
+      final env = _envWith(home: home);
+      Directory(env.glueDir).createSync(recursive: true);
+      File(env.modelsYamlPath).writeAsStringSync('''
+providers:
+  malm:
+    base_url: http://127.0.0.1:7420/v1
+''');
+
+      // Selecting a bundled model still succeeds (H5), with diagnostic kept.
+      final fallback = GlueConfig.load(environment: env);
+      expect(fallback.localCatalogError, contains('adapter is required'));
+
+      // Selecting the broken custom provider surfaces why models.yaml failed.
+      expect(
+        () => GlueConfig.load(cliModel: 'malm/qwen4-35b-a3b', environment: env),
+        throwsA(
+          isA<ConfigError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('unknown provider "malm"'),
+              contains('adapter is required'),
+            ),
+          ),
+        ),
+      );
+    });
+
     test('legacy v1 config format is rejected with a migration hint', () {
       final home = _scratch();
       addTearDown(() => home.deleteSync(recursive: true));

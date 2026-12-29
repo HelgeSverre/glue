@@ -190,8 +190,7 @@ DoctorReport runDoctor(Environment environment) {
   checkConfigYaml(findings, environment.configYamlPath);
   checkJsonObject(findings, 'Preferences', environment.configPath);
   checkCredentialsJson(findings, environment.credentialsPath);
-  checkCatalog(findings, 'Catalog', environment.modelsYamlPath);
-  checkCatalog(findings, 'Catalog cache', environment.catalogCachePath);
+  checkCatalogFiles(findings, environment);
   checkConfigValidation(findings, environment);
   checkObservability(findings, environment);
   checkAgentModelTools(findings, environment);

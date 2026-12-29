@@ -289,5 +289,60 @@ providers:
         'anthropic/claude-sonnet-4.6',
       ], reason: 'model IDs may contain slashes');
     });
+
+    test('allowPartial parses minimal provider-only local overlay without '
+        'version or defaults', () {
+      const yaml = '''
+providers:
+  malm:
+    adapter: openai
+    base_url: http://127.0.0.1:7420/v1
+    auth:
+      api_key: none
+    models:
+      qwen4-35b-a3b:
+        name: Qwen4 35B-A3B
+        capabilities: [chat, tools]
+        context_window: 65536
+        max_output_tokens: 8192
+''';
+
+      final overlay = parseCatalogYaml(yaml, allowPartial: true);
+
+      expect(overlay.version, 0);
+      expect(overlay.defaults.model, isEmpty);
+      expect(overlay.providers.keys, ['malm']);
+      final model = overlay.providers['malm']!.models['qwen4-35b-a3b']!;
+      expect(model.contextWindow, 65536);
+      expect(model.maxOutputTokens, 8192);
+    });
+
+    test('allowPartial accepts empty YAML and partial defaults', () {
+      final empty = parseCatalogYaml('# comment only\n', allowPartial: true);
+      expect(empty.providers, isEmpty);
+      expect(empty.defaults.model, isEmpty);
+
+      final partialDefaults = parseCatalogYaml('''
+defaults:
+  small_model: malm/qwen4-35b-a3b
+''', allowPartial: true);
+      expect(partialDefaults.defaults.model, isEmpty);
+      expect(partialDefaults.defaults.smallModel, 'malm/qwen4-35b-a3b');
+    });
+
+    test('allowPartial still rejects scalar root and malformed providers', () {
+      expect(
+        () => parseCatalogYaml('just_a_string\n', allowPartial: true),
+        throwsA(isA<CatalogParseException>()),
+      );
+      expect(
+        () => parseCatalogYaml('''
+providers:
+  broken:
+    base_url: http://localhost:7420/v1
+''', allowPartial: true),
+        throwsA(isA<CatalogParseException>()),
+      );
+    });
   });
 }

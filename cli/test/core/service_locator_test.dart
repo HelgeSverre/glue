@@ -87,5 +87,48 @@ void main() {
         expect(services.obs.autoFlushEnabled, isTrue);
       },
     );
+
+    test(
+      'queues a startup warning notice when local models.yaml fails to parse',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync(
+          'service_locator_bad_models_',
+        );
+        addTearDown(() => tempDir.deleteSync(recursive: true));
+
+        final env = Environment.test(
+          home: tempDir.path,
+          cwd: tempDir.path,
+          vars: {'ANTHROPIC_API_KEY': 'sk-test-fake-for-validation'},
+        );
+        env.ensureDirectories();
+        File(env.modelsYamlPath).writeAsStringSync('''
+providers:
+  malm:
+    base_url: http://127.0.0.1:7420/v1
+''');
+
+        final services = await ServiceLocator.create(environment: env);
+        addTearDown(() async => services.obs.close());
+
+        expect(
+          services.config.localCatalogError,
+          contains('adapter is required'),
+        );
+        // Replace LLM with a stub so run() drains startup notices without
+        // hitting the network.
+        services.agent.llm = _EmptyLlm();
+        final events = await services.agent.run('hi').toList();
+        final notices = events.whereType<AgentNotice>().toList();
+        expect(notices, hasLength(1));
+        expect(notices.single.kind, 'warning');
+        expect(notices.single.message, contains('adapter is required'));
+      },
+    );
   });
+}
+
+class _EmptyLlm implements LlmClient {
+  @override
+  Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) async* {}
 }

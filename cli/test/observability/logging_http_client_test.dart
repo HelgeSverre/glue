@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:glue_harness/glue_harness.dart';
@@ -193,4 +194,49 @@ void main() {
     // Raw byte count should reflect full body, not the truncated log.
     expect(span.attributes['http.response_body_size'], 1000);
   });
+
+  test(
+    'ends span when consumer cancels stream early (e.g. OpenAI SSE [DONE])',
+    () async {
+      final controller = StreamController<List<int>>();
+      final client = LoggingHttpClient(
+        inner: _FakeClient(
+          (_) async => http.StreamedResponse(
+            controller.stream,
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          ),
+        ),
+        observability: obs,
+        spanKind: 'llm.openai',
+      );
+
+      final response = await client.send(
+        http.Request(
+          'POST',
+          Uri.parse('http://127.0.0.1:7420/v1/chat/completions'),
+        ),
+      );
+
+      final received = <String>[];
+      final sub = response.stream.transform(utf8.decoder).listen(received.add);
+      controller.add(
+        utf8.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'),
+      );
+      controller.add(utf8.encode('data: [DONE]\n\n'));
+      await Future<void>.delayed(Duration.zero);
+
+      // Consumer stops on [DONE] before upstream sends EOF — mirrors decodeSse.
+      await sub.cancel();
+      await controller.close();
+
+      expect(sink.spans, hasLength(1));
+      final span = sink.spans.single;
+      expect(span.kind, 'http.llm.openai');
+      expect(span.attributes['http.status_code'], 200);
+      expect(span.attributes['http.stream_cancelled'], isTrue);
+      expect(span.attributes['http.response_body'], contains('[DONE]'));
+      expect(span.attributes['http.response_body_size'], greaterThan(0));
+    },
+  );
 }

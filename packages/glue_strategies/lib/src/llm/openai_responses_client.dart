@@ -16,6 +16,7 @@ class OpenAiResponsesClient implements LlmClient {
     required this.systemPrompt,
     required this.baseUrl,
     this.reasoning = const ReasoningConfig(),
+    this.maxOutputTokens,
     this.extraHeaders = const {},
     http.Client Function()? requestClientFactory,
   }) : _requestClientFactory = requestClientFactory ?? http.Client.new,
@@ -27,6 +28,7 @@ class OpenAiResponsesClient implements LlmClient {
   final String systemPrompt;
   final String baseUrl;
   final ReasoningConfig reasoning;
+  final int? maxOutputTokens;
   final Map<String, String> extraHeaders;
   final Uri _baseUri;
 
@@ -64,6 +66,7 @@ class OpenAiResponsesClient implements LlmClient {
       'instructions': systemPrompt,
       'input': input,
       'stream': true,
+      if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
       if (reasoning.effort != ReasoningEffort.auto || reasoning.showThoughts)
         'reasoning': {
           if (reasoning.effort != ReasoningEffort.auto)
@@ -85,7 +88,7 @@ class OpenAiResponsesClient implements LlmClient {
         uri: endpointBase.resolve('responses'),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $apiKey',
+          if (apiKey.isNotEmpty) 'Authorization': 'Bearer $apiKey',
           ...extraHeaders,
         },
         body: body,
