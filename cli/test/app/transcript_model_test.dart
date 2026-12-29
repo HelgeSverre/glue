@@ -133,6 +133,51 @@ void main() {
       model.scrollBy(2); // first visible line is now 2 ("beta")
       expect(model.positionAt(1, 1)!.blockId, 'b');
     });
+
+    test('auto-scrolls when stickied to bottom, freezes view when scrolled up', () {
+      const vp = TranscriptViewport(top: 1, bottom: 3, left: 1);
+      final model = buildModel(top: 1, bottom: 3);
+      expect(model.isAtBottom, isTrue);
+      expect(model.firstVisibleLine(), 4);
+
+      // Scroll up 2 lines → reading line 2 ("beta").
+      model.scrollBy(2);
+      expect(model.isAtBottom, isFalse);
+      expect(model.firstVisibleLine(), 2);
+
+      // New lines stream in at the bottom: total grows from 7 → 13 lines.
+      model
+        ..beginFrame()
+        ..addBlock(blockId: 'a', renderedAnsi: 'alpha')
+        ..addBlock(blockId: 'b', renderedAnsi: 'beta')
+        ..addBlock(blockId: 'g', renderedAnsi: 'group')
+        ..addBlock(blockId: 's1', renderedAnsi: 'stream1\nstream2\nstream3')
+        ..addSpacer()
+        ..endFrame(vp);
+
+      // Must remain anchored at line 2 ("beta") — NOT pulled down by streaming!
+      expect(model.firstVisibleLine(), 2);
+      expect(model.positionAt(1, 1)!.blockId, 'b');
+
+      // Scroll back down to the bottom → re-stickies to follow-tail.
+      model.scrollToBottom();
+      expect(model.isAtBottom, isTrue);
+      expect(model.firstVisibleLine(), model.lineCount - 3);
+
+      // Subsequent streamed lines auto-scroll with the tail again.
+      model
+        ..beginFrame()
+        ..addBlock(blockId: 'a', renderedAnsi: 'alpha')
+        ..addBlock(blockId: 'b', renderedAnsi: 'beta')
+        ..addBlock(blockId: 'g', renderedAnsi: 'group')
+        ..addBlock(blockId: 's1', renderedAnsi: 'stream1\nstream2\nstream3')
+        ..addBlock(blockId: 's2', renderedAnsi: 'latest1\nlatest2')
+        ..addSpacer()
+        ..endFrame(vp);
+
+      expect(model.isAtBottom, isTrue);
+      expect(model.firstVisibleLine(), model.lineCount - 3);
+    });
   });
 
   group('gestures', () {

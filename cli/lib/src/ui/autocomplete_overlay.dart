@@ -1,6 +1,128 @@
+import 'dart:io';
+
 import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue_core/glue_core.dart';
+
+/// Nerd Font folder glyph (`nf-fa-folder`, U+F07B — single-cell width,
+/// supported across Nerd Fonts v2/v3 and Ghostty/WezTerm/Kitty/HelgeTerminal
+/// built-in Nerd Font symbol tables).
+const String kNerdFontFolderIcon = '\uF07B';
+
+/// Emoji fallback folder icon for terminals without Nerd Font glyphs.
+const String kEmojiFolderIcon = '📁';
+
+/// Returns the folder icon prefix and matching non-folder indent so directory
+/// and file names stay column-aligned in both Nerd Font and emoji modes.
+String directoryPrefix({required bool isDirectory, required bool useNerdFont}) {
+  if (useNerdFont) {
+    return isDirectory ? '$kNerdFontFolderIcon ' : '  ';
+  }
+  return isDirectory ? '$kEmojiFolderIcon ' : '   ';
+}
+
+bool? _cachedLocalNerdFontInstalled;
+
+/// Best-effort detection of Nerd Font support from [envVars] (plus a cached
+/// local font scan for terminals that rely on user-installed fonts).
+///
+/// Explicit overrides win:
+/// - `GLUE_NERD_FONTS=1|true|yes` (or `NERD_FONTS`) forces Nerd Font glyphs.
+/// - `GLUE_NERD_FONTS=0|false|no` forces the emoji fallback.
+bool supportsNerdFont(Map<String, String> envVars, {bool? hasLocalNerdFont}) {
+  final rawOverride = (envVars['GLUE_NERD_FONTS'] ?? envVars['NERD_FONTS'])
+      ?.trim()
+      .toLowerCase();
+  if (rawOverride == '1' || rawOverride == 'true' || rawOverride == 'yes') {
+    return true;
+  }
+  if (rawOverride == '0' || rawOverride == 'false' || rawOverride == 'no') {
+    return false;
+  }
+
+  final term = (envVars['TERM'] ?? '').toLowerCase();
+  if (term == 'dumb' || term == 'linux') return false;
+
+  final termProgram = (envVars['TERM_PROGRAM'] ?? '').toLowerCase();
+  final bundleId = (envVars['__CFBundleIdentifier'] ?? '').toLowerCase();
+
+  // Terminals with built-in Nerd Font symbol fallback or Helge Terminal.
+  if (termProgram == 'helgeterminal' ||
+      termProgram == 'ghostty' ||
+      termProgram == 'wezterm' ||
+      termProgram == 'kitty' ||
+      bundleId == 'no.helgesverre.terminal' ||
+      envVars.containsKey('HELGE_TERMINAL_INTEGRATION_DIRECTORY') ||
+      envVars.containsKey('GHOSTTY_RESOURCES_DIR') ||
+      envVars.containsKey('WEZTERM_EXECUTABLE') ||
+      envVars.containsKey('KITTY_WINDOW_ID')) {
+    return true;
+  }
+
+  // Apple Terminal.app uses Menlo/SF Mono without Nerd Font fallback by default.
+  if (termProgram == 'apple_terminal') return false;
+
+  // Modern terminals that render user-installed Nerd Fonts cleanly.
+  const fontAwareTerminals = {
+    'iterm.app',
+    'alacritty',
+    'warpterminal',
+    'vscode',
+    'rio',
+    'foot',
+    'zed',
+    'tabby',
+    'hyper',
+  };
+  if (fontAwareTerminals.contains(termProgram)) {
+    return hasLocalNerdFont ?? _detectLocalNerdFont(envVars['HOME']);
+  }
+
+  return false;
+}
+
+bool _detectLocalNerdFont(String? home) {
+  final cached = _cachedLocalNerdFontInstalled;
+  if (cached != null) return cached;
+
+  final dirs = <String>[
+    if (home != null && home.isNotEmpty) ...[
+      '$home/Library/Fonts',
+      '$home/.local/share/fonts',
+      '$home/.fonts',
+    ],
+    '/Library/Fonts',
+    '/usr/local/share/fonts',
+    '/usr/share/fonts',
+  ];
+  final pattern = RegExp(
+    r'(?:nerd\s*font|nerdfont|symbols\s*nerd|\bnf(?:mono|propo)?\b|nf(?:italic|bold|regular|medium|light)?\.(?:ttf|otf|ttc)$)',
+    caseSensitive: false,
+  );
+
+  var found = false;
+  for (final path in dirs) {
+    final dir = Directory(path);
+    if (!dir.existsSync()) continue;
+    try {
+      for (final entity in dir.listSync(followLinks: false)) {
+        final name = entity.uri.pathSegments.lastWhere(
+          (s) => s.isNotEmpty,
+          orElse: () => '',
+        );
+        if (pattern.hasMatch(name)) {
+          found = true;
+          break;
+        }
+      }
+    } on FileSystemException {
+      // Skip unreadable font directory.
+    }
+    if (found) break;
+  }
+  _cachedLocalNerdFontInstalled = found;
+  return found;
+}
 
 /// Shared obsidian/slate row renderer for all autocomplete overlays
 /// (`SlashAutocomplete`, `ShellAutocomplete`, `AtFileHint`).

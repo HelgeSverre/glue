@@ -309,8 +309,9 @@ class App {
     }
     _initCommands();
     _autocomplete = SlashAutocomplete(_commands);
-    _atHint = AtFileHint();
-    _shellComplete = ShellAutocomplete(ShellCompleter());
+    final useNerd = supportsNerdFont(_environment.vars);
+    _atHint = AtFileHint(useNerdFont: useNerd);
+    _shellComplete = ShellAutocomplete(ShellCompleter(), useNerdFont: useNerd);
   }
 
   PermissionGate get _permissionGate => PermissionGate(
@@ -626,9 +627,7 @@ class App {
         _streamingThinking = '';
       },
       clearScreen: terminal.clearScreen,
-      resetScrollOffset: () {
-        _transcript.scrollBy(-_transcript.scrollOffset);
-      },
+      resetScrollOffset: _transcript.scrollToBottom,
       clearToolUi: _toolCalls.clear,
       clearSubagentGroups: _subagentGroups.clear,
     );
@@ -904,6 +903,16 @@ class App {
 
     _transcript.addSpacer();
 
+    // Preserve sticky-scroll anchor against real painted height.
+    if (!panelActive) {
+      final overlayHeight = _shellComplete.active
+          ? _shellComplete.overlayHeight
+          : _autocomplete.active
+          ? _autocomplete.overlayHeight
+          : _atHint.overlayHeight;
+      layout.setOverlayHeight(overlayHeight);
+    }
+
     _transcript.endFrame(
       TranscriptViewport(
         top: layout.outputTop,
@@ -929,14 +938,6 @@ class App {
     }
 
     _renderedPanelLastFrame = false;
-
-    // 2. Reserve overlay space for autocomplete (before computing viewport).
-    final overlayHeight = _shellComplete.active
-        ? _shellComplete.overlayHeight
-        : _autocomplete.active
-        ? _autocomplete.overlayHeight
-        : _atHint.overlayHeight;
-    layout.setOverlayHeight(overlayHeight);
 
     // 3. Compute visible window.
     final viewportHeight = layout.outputBottom - layout.outputTop + 1;
@@ -1160,6 +1161,7 @@ class App {
   void _handleAppEvent(AppEvent event) {
     switch (event) {
       case UserSubmit(:final text):
+        _transcript.scrollToBottom();
         if (_bashMode) {
           _handleBashSubmit(text);
         } else if (text.startsWith('/')) {
@@ -1197,10 +1199,6 @@ class App {
       case UserResize():
         layout.apply();
         terminal.clearScreen();
-        // Preserve the user's scroll position across resize. The render
-        // pipeline clamps out-of-range offsets, so we don't need to recompute
-        // here — worst case the user drifts by a few lines because wrapping
-        // changed, which is much less jarring than snapping back to the tail.
         _render();
     }
   }
@@ -1267,7 +1265,7 @@ class App {
         // Ctrl+End jumps to the bottom and resumes follow-tail. Plain End is
         // reserved for the line editor (jump cursor to end of line).
         if (event case KeyEvent(key: Key.end, ctrl: true)) {
-          _transcript.scrollBy(-_transcript.scrollOffset);
+          _transcript.scrollToBottom();
           _render();
           return;
         }

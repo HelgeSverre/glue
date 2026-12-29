@@ -38,6 +38,7 @@
     providerId: '',
     approvalMode: 'confirm',
     busy: false,
+    autoScroll: true,
     sidebarCollapsed: false,
     statsCollapsed: false,
     groupBy: loadPref(PREF_GROUP, 'workspace') === 'day' ? 'day' : 'workspace',
@@ -66,6 +67,8 @@
   const pendingRpc = new Map();
   let reconnectDelay = 500;
   let activeAssistant = null;
+  let suppressScrollSync = false;
+  const STICKY_BOTTOM_EPSILON = 24;
 
   const $ = (id) => document.getElementById(id);
 
@@ -210,6 +213,7 @@
       state.touchedFiles = res.touchedFiles || [];
       state.pendingApproval = null;
       activeAssistant = null;
+      state.autoScroll = true;
       renderAll();
       scrollBottom();
     } catch (err) {
@@ -252,14 +256,12 @@
         a.thought += (p.text || '');
         a.thoughtDuration = ((performance.now() - a.thoughtStart) / 1000).toFixed(1) + 's';
         renderTranscript();
-        scrollBottomIfNear();
         break;
       }
       case 'turn.text': {
         const a = ensureAssistant();
         a.text += (p.text || '');
         renderTranscript();
-        scrollBottomIfNear();
         break;
       }
       case 'turn.tool_pending': {
@@ -267,7 +269,6 @@
         if (!a.tools.find((t) => t.id === p.callId)) {
           a.tools.push({ id: p.callId, name: p.name, arg: '', status: 'pending', output: '', diff: null });
           renderTranscript();
-          scrollBottomIfNear();
         }
         break;
       }
@@ -286,7 +287,6 @@
           renderStats();
         }
         renderTranscript();
-        scrollBottomIfNear();
         break;
       }
       case 'turn.tool_result': {
@@ -303,7 +303,6 @@
           state.pendingApproval = null;
         }
         renderTranscript();
-        scrollBottomIfNear();
         break;
       }
       case 'turn.permission_request': {
@@ -314,7 +313,6 @@
           command: p.summary || JSON.stringify(p.arguments || {}),
         };
         renderTranscript();
-        scrollBottom();
         break;
       }
       case 'turn.usage': {
@@ -343,7 +341,6 @@
           updateTopDot();
         }
         renderAll();
-        scrollBottom();
         break;
       }
       case 'turn.done': {
@@ -355,7 +352,6 @@
         if (p.sessions) state.sessions = p.sessions;
         if (p.sessionId) state.activeSessionId = p.sessionId;
         renderAll();
-        scrollBottom();
         break;
       }
       case 'session.updated': {
@@ -384,7 +380,6 @@
     if (!text) return;
     state.messages.push({ role: 'notice', text, isError });
     renderTranscript();
-    scrollBottom();
   }
 
   /* ─── Sending Prompts & Slash Commands ──────────────────────────────── */
@@ -407,6 +402,7 @@
 
     state.messages.push({ role: 'user', text: raw });
     state.busy = true;
+    state.autoScroll = true;
     activeAssistant = null;
     renderAll();
     scrollBottom();
@@ -1117,6 +1113,8 @@
     updateTopDot();
     updateSendButton();
 
+    const sc = $('transcriptScroll');
+    const prevScrollTop = sc.scrollTop;
     const root = $('transcript');
     root.innerHTML = '';
 
@@ -1241,6 +1239,28 @@
       });
       root.appendChild(card);
     }
+
+    // Sticky-to-bottom invariant: only follow new output when stickied at bottom.
+    // Otherwise restore the exact scrollTop so reading history never jumps.
+    applyScrollPosition(state.autoScroll ? sc.scrollHeight : prevScrollTop);
+    updateScrollBottomButton();
+  }
+
+  function isAtBottom(sc) {
+    return sc.scrollHeight - sc.scrollTop - sc.clientHeight <= STICKY_BOTTOM_EPSILON;
+  }
+
+  function applyScrollPosition(top) {
+    const sc = $('transcriptScroll');
+    suppressScrollSync = true;
+    sc.scrollTop = top;
+    requestAnimationFrame(() => { suppressScrollSync = false; });
+  }
+
+  function updateScrollBottomButton() {
+    const sc = $('transcriptScroll');
+    const scrollable = sc.scrollHeight - sc.clientHeight > STICKY_BOTTOM_EPSILON;
+    $('scrollBottomBtn').classList.toggle('hidden', state.autoScroll || !scrollable);
   }
 
   function updateSendButton() {
@@ -1259,15 +1279,10 @@
   }
 
   function scrollBottom() {
+    state.autoScroll = true;
     const sc = $('transcriptScroll');
-    sc.scrollTop = sc.scrollHeight;
-  }
-
-  function scrollBottomIfNear() {
-    const sc = $('transcriptScroll');
-    if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140) {
-      sc.scrollTop = sc.scrollHeight;
-    }
+    applyScrollPosition(sc.scrollHeight);
+    updateScrollBottomButton();
   }
 
   /* ─── Slash Command & @File Autocomplete ────────────────────────────── */
@@ -1665,6 +1680,14 @@
       createNewSession();
     }
   });
+
+  $('transcriptScroll').addEventListener('scroll', () => {
+    if (suppressScrollSync) return;
+    const sc = $('transcriptScroll');
+    state.autoScroll = isAtBottom(sc);
+    updateScrollBottomButton();
+  }, { passive: true });
+  $('scrollBottomBtn').addEventListener('click', scrollBottom);
 
   const savedWidth = Number(loadPref(PREF_WIDTH, '272'));
   if (Number.isFinite(savedWidth) && savedWidth >= 200) {

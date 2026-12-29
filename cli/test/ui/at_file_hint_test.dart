@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:glue/src/ui/at_file_hint.dart';
+import 'package:glue/src/ui/autocomplete_overlay.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -302,6 +303,66 @@ void main() {
       hint.update('@lib/', 5);
       expect(hint.active, isTrue);
       expect(hint.matchCount, 3);
+    });
+
+    test(
+      'uses Nerd Font folder glyph when supported and emoji fallback otherwise',
+      () {
+        final nfHint = AtFileHint(cwd: tmpDir.path, useNerdFont: true);
+        nfHint.update('@', 1);
+        final nfLines = nfHint.render(80);
+        expect(nfLines[0], contains(kNerdFontFolderIcon));
+        expect(nfLines[0], isNot(contains(kEmojiFolderIcon)));
+
+        final emojiHint = AtFileHint(cwd: tmpDir.path, useNerdFont: false);
+        emojiHint.update('@', 1);
+        final emojiLines = emojiHint.render(80);
+        expect(emojiLines[0], contains(kEmojiFolderIcon));
+        expect(emojiLines[0], isNot(contains(kNerdFontFolderIcon)));
+      },
+    );
+  });
+
+  group('supportsNerdFont', () {
+    test('honors explicit GLUE_NERD_FONTS overrides', () {
+      expect(
+        supportsNerdFont(const {'GLUE_NERD_FONTS': '1', 'TERM': 'dumb'}),
+        isTrue,
+      );
+      expect(
+        supportsNerdFont(const {
+          'GLUE_NERD_FONTS': '0',
+          'TERM_PROGRAM': 'HelgeTerminal',
+        }),
+        isFalse,
+      );
+    });
+
+    test('detects built-in Nerd Font terminals and falls back on Apple Terminal / dumb', () {
+      expect(supportsNerdFont(const {'TERM_PROGRAM': 'HelgeTerminal'}), isTrue);
+      expect(supportsNerdFont(const {'TERM_PROGRAM': 'ghostty'}), isTrue);
+      expect(supportsNerdFont(const {'TERM_PROGRAM': 'WezTerm'}), isTrue);
+      expect(supportsNerdFont(const {'KITTY_WINDOW_ID': '1'}), isTrue);
+      expect(
+        supportsNerdFont(const {'TERM_PROGRAM': 'Apple_Terminal'}),
+        isFalse,
+      );
+      expect(
+        supportsNerdFont(const {'TERM': 'dumb', 'TERM_PROGRAM': 'ghostty'}),
+        isFalse,
+      );
+      expect(
+        supportsNerdFont(const {
+          'TERM_PROGRAM': 'iTerm.app',
+        }, hasLocalNerdFont: true),
+        isTrue,
+      );
+      expect(
+        supportsNerdFont(const {
+          'TERM_PROGRAM': 'iTerm.app',
+        }, hasLocalNerdFont: false),
+        isFalse,
+      );
     });
   });
 }

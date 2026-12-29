@@ -11,6 +11,7 @@ class ShellAutocomplete
     with AutocompleteSelection
     implements AutocompleteOverlay {
   final ShellCompleter _completer;
+  final bool useNerdFont;
 
   bool _active = false;
   int _tokenStart = 0;
@@ -21,7 +22,7 @@ class ShellAutocomplete
 
   static const maxVisible = AppConstants.maxVisibleDropdownItems;
 
-  ShellAutocomplete(this._completer);
+  ShellAutocomplete(this._completer, {this.useNerdFont = false});
 
   @override
   bool get active => _active;
@@ -105,7 +106,10 @@ class ShellAutocomplete
     for (var i = 0; i < visible.length; i++) {
       final c = visible[i];
       final globalIndex = i + scrollOffset;
-      final icon = c.isDirectory ? '📁 ' : '   ';
+      final icon = directoryPrefix(
+        isDirectory: c.isDirectory,
+        useNerdFont: useNerdFont,
+      );
       lines.add(
         renderAutocompleteRow(
           primary: '$icon${c.text}',

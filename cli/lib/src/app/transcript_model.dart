@@ -86,6 +86,7 @@ class TranscriptModel {
     left: 1,
   );
   int _scrollOffset = 0;
+  int _prevLineCount = 0;
 
   /// ANSI lines to paint, in document order.
   List<String> get ansiLines => _ansiLines;
@@ -105,8 +106,12 @@ class TranscriptModel {
   /// Whether a mouse button is down and has crossed the drag threshold.
   bool get hasDrag => _dragState?.exceededThreshold ?? false;
 
-  /// How far the transcript is scrolled back from the tail.
+  /// How far the transcript is scrolled back from the tail (`0` = sticky to
+  /// the bottom, auto-scrolling as new lines stream in).
   int get scrollOffset => _scrollOffset;
+
+  /// Whether the viewport is currently stickied to the bottom tail.
+  bool get isAtBottom => _scrollOffset == 0;
 
   // ── Frame construction ────────────────────────────────────────────────
 
@@ -174,10 +179,34 @@ class TranscriptModel {
     _append(ansi: '', plain: '', blockId: null, lineStartOffset: null);
   }
 
-  /// Records the viewport this frame was painted into. Call after all rows
-  /// are added and before [firstVisibleLine].
+  /// Records the viewport this frame was painted into and preserves the user's
+  /// reading position when scrolled up.
+  ///
+  /// Sticky-to-bottom semantics:
+  /// - When [scrollOffset] is `0`, the viewport stays locked to the bottom tail
+  ///   and auto-scrolls as new lines stream in.
+  /// - When [scrollOffset] is `> 0`, the user has scrolled up to read history,
+  ///   so the top visible line stays anchored as new lines arrive at the bottom
+  ///   until the user scrolls back to the bottom (or calls [scrollToBottom]).
   void endFrame(TranscriptViewport viewport) {
+    final total = _ansiLines.length;
+    final prevTotal = _prevLineCount;
+    final prevHeight = _viewport.height;
     _viewport = viewport;
+
+    if (_scrollOffset > 0 && prevTotal > prevHeight) {
+      final prevMax = prevTotal - prevHeight;
+      final clampedPrev = _scrollOffset.clamp(0, prevMax);
+      final anchoredTop = prevTotal - prevHeight - clampedPrev;
+      final newMax = (total - viewport.height).clamp(0, total);
+      _scrollOffset = (total - viewport.height - anchoredTop).clamp(0, newMax);
+    }
+    _prevLineCount = total;
+  }
+
+  /// Jumps back to the bottom tail and re-enables sticky auto-scroll.
+  void scrollToBottom() {
+    _scrollOffset = 0;
   }
 
   void _append({

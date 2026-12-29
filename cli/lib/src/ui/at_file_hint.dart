@@ -22,6 +22,7 @@ class _TreeEntry {
 
 class AtFileHint with AutocompleteSelection implements AutocompleteOverlay {
   final String cwd;
+  final bool useNerdFont;
   static const maxVisible = AppConstants.maxVisibleDropdownItems;
 
   bool _active = false;
@@ -35,7 +36,8 @@ class AtFileHint with AutocompleteSelection implements AutocompleteOverlay {
   List<_TreeEntry>? _cachedTree;
   DateTime _cachedTreeAt = DateTime(0);
 
-  AtFileHint({String? cwd}) : cwd = cwd ?? Directory.current.path;
+  AtFileHint({String? cwd, this.useNerdFont = false})
+    : cwd = cwd ?? Directory.current.path;
 
   @override
   bool get active => _active;
@@ -268,7 +270,10 @@ class AtFileHint with AutocompleteSelection implements AutocompleteOverlay {
     for (var i = 0; i < visible.length; i++) {
       final c = visible[i];
       final globalIndex = i + scrollOffset;
-      final icon = c.isDirectory ? '📁 ' : '   ';
+      final icon = directoryPrefix(
+        isDirectory: c.isDirectory,
+        useNerdFont: useNerdFont,
+      );
       lines.add(
         renderAutocompleteRow(
           primary: '$icon${c.displayName}',
