@@ -7,7 +7,7 @@
   <title>Glue — Minimal Web UI Prototype</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
       color-scheme: dark;
@@ -38,7 +38,9 @@
       --danger-tint: rgba(248, 113, 113, 0.08);
 
       --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --mono: "Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --ui-font: var(--mono);
+      --base-size: 13px;
 
       --radius-sm: 2px;
       --radius-md: 3px;
@@ -66,7 +68,9 @@
       block-size: 100%;
       background: var(--bg-canvas);
       color: var(--text-primary);
-      font: 13.5px/1.6 var(--sans);
+      font-family: var(--ui-font);
+      font-size: var(--base-size);
+      line-height: 1.6;
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
     }
@@ -490,7 +494,7 @@
     }
 
     .thought-body {
-      font-family: var(--sans);
+      font-family: var(--ui-font);
       font-size: 12.5px;
       color: var(--text-muted);
       line-height: 1.55;
@@ -889,6 +893,126 @@
       background: var(--bg-canvas);
     }
 
+    /* ─── Floating Font Debug Overlay (Bottom-Left) ──────────────────────── */
+    .font-debug {
+      position: fixed;
+      inset-block-end: 14px;
+      inset-inline-start: 14px;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .font-debug-panel {
+      inline-size: 224px;
+      background: rgba(15, 15, 19, 0.96);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      font-family: var(--mono);
+    }
+    .font-debug-panel.hidden { display: none; }
+
+    .font-debug-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px 6px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .font-debug-list {
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      max-block-size: 230px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+
+    .font-opt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      inline-size: 100%;
+      padding: 5px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      text-align: start;
+      font-size: 12px;
+      color: var(--text-secondary);
+      transition: background 90ms ease, color 90ms ease;
+    }
+    .font-opt:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .font-opt.active {
+      background: var(--bg-elevated);
+      border-color: var(--border-subtle);
+      color: var(--text-primary);
+    }
+    .font-opt-sample {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .font-debug-controls {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .font-ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--bg-canvas);
+    }
+    .seg-btn {
+      padding: 2px 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      transition: background 90ms ease, color 90ms ease;
+    }
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.active { background: var(--bg-elevated); color: var(--text-primary); }
+
+    .font-debug-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 9px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 15, 19, 0.94);
+      border: 1px solid var(--border-default);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+    .font-debug-toggle:hover { border-color: var(--border-strong); color: var(--text-primary); }
+    .font-debug-toggle.hidden { display: none; }
+
     @media (max-width: 820px) {
       .shell { grid-template-columns: 0px minmax(0, 1fr); }
       .shell:not(.sidebar-collapsed) .sidebar {
@@ -1055,6 +1179,51 @@
       </div>
     </main>
   </div>
+
+  <!-- ─── Floating Font Debug Overlay ─── -->
+  <aside class="font-debug" aria-label="Font switcher debug overlay">
+    <section id="fontDebugPanel" class="font-debug-panel">
+      <div class="font-debug-head">
+        <span>Font Debug</span>
+        <button id="closeFontDebug" class="icon-btn" style="inline-size:20px;block-size:20px" type="button" title="Hide font overlay (⌘⇧F)" aria-label="Hide font overlay">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <line x1="3.5" y1="8" x2="12.5" y2="8"/>
+          </svg>
+        </button>
+      </div>
+      <div id="fontOptionList" class="font-debug-list"></div>
+      <div class="font-debug-controls">
+        <div class="font-ctrl-row">
+          <span>Apply</span>
+          <div class="seg-group" role="group" aria-label="Font scope">
+            <button id="scopeMono" class="seg-btn active" type="button">all mono</button>
+            <button id="scopeMix" class="seg-btn" type="button">+ inter</button>
+          </div>
+        </div>
+        <div class="font-ctrl-row">
+          <span>Size</span>
+          <div class="seg-group" role="group" aria-label="Base font size">
+            <button class="seg-btn size-btn" data-size="12" type="button">12</button>
+            <button class="seg-btn size-btn" data-size="12.5" type="button">12.5</button>
+            <button class="seg-btn size-btn active" data-size="13" type="button">13</button>
+            <button class="seg-btn size-btn" data-size="13.5" type="button">13.5</button>
+            <button class="seg-btn size-btn" data-size="14" type="button">14</button>
+          </div>
+        </div>
+        <div class="font-ctrl-row">
+          <span>Ligatures</span>
+          <div class="seg-group" role="group" aria-label="Font ligatures">
+            <button id="ligOn" class="seg-btn active" type="button">on</button>
+            <button id="ligOff" class="seg-btn" type="button">off</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <button id="openFontDebug" class="font-debug-toggle hidden" type="button" title="Open font debug overlay (⌘⇧F)">
+      <span>Aa</span>
+      <span id="fontDebugLabel">Obel Mono</span>
+    </button>
+  </aside>
 
   <script>
     const MODELS = [
@@ -1825,7 +1994,10 @@
     $('sendBtn').addEventListener('click', submitComposer);
 
     document.addEventListener('keydown', (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFontDebug();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         toggleSidebar();
       } else if ((e.metaKey || e.ctrlKey) && e.key === '.') {
@@ -1834,8 +2006,87 @@
       }
     });
 
+    /* ─── Font Debug Switcher ───────────────────────────────────────────── */
+    const MONO_FONTS = [
+      { id: 'obel',      label: 'Obel Mono',      stack: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace' },
+      { id: 'fira',      label: 'Fira Code',      stack: '"Fira Code", "FiraCode Nerd Font", ui-monospace, monospace' },
+      { id: 'jetbrains', label: 'JetBrains Mono', stack: '"JetBrains Mono", ui-monospace, monospace' },
+      { id: 'plex',      label: 'IBM Plex Mono',  stack: '"IBM Plex Mono", ui-monospace, monospace' },
+      { id: 'geist',     label: 'Geist Mono',     stack: '"Geist Mono", ui-monospace, monospace' },
+      { id: 'ioskeley',  label: 'Ioskeley Mono',  stack: '"IoskeleyMono Nerd Font", ui-monospace, monospace' },
+      { id: 'zed',       label: 'Zed Mono',       stack: '"ZedMono Nerd Font", "ZedMono NF", ui-monospace, monospace' },
+      { id: 'cascadia',  label: 'Cascadia Mono',  stack: '"Cascadia Mono", ui-monospace, monospace' },
+      { id: 'hack',      label: 'Hack',           stack: '"Hack", ui-monospace, monospace' },
+      { id: 'sf',        label: 'SF Mono',        stack: 'ui-monospace, "SF Mono", Menlo, monospace' },
+    ];
+
+    const fontState = {
+      fontId: 'obel',
+      scope: 'mono',
+      size: 13,
+      ligatures: true,
+      collapsed: false,
+    };
+
+    function applyFontState() {
+      const chosen = MONO_FONTS.find((f) => f.id === fontState.fontId) || MONO_FONTS[0];
+      const root = document.documentElement;
+      root.style.setProperty('--mono', chosen.stack);
+      root.style.setProperty('--ui-font', fontState.scope === 'mono' ? 'var(--mono)' : 'var(--sans)');
+      root.style.setProperty('--base-size', fontState.size + 'px');
+      document.body.style.fontVariantLigatures = fontState.ligatures ? 'contextual common-ligatures' : 'none';
+
+      $('fontDebugLabel').textContent = chosen.label;
+      $('scopeMono').classList.toggle('active', fontState.scope === 'mono');
+      $('scopeMix').classList.toggle('active', fontState.scope === 'mix');
+      $('ligOn').classList.toggle('active', fontState.ligatures);
+      $('ligOff').classList.toggle('active', !fontState.ligatures);
+      document.querySelectorAll('.size-btn').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.size) === fontState.size);
+      });
+      $('fontDebugPanel').classList.toggle('hidden', fontState.collapsed);
+      $('openFontDebug').classList.toggle('hidden', !fontState.collapsed);
+      renderFontOptions();
+    }
+
+    function renderFontOptions() {
+      const list = $('fontOptionList');
+      list.innerHTML = '';
+      for (const f of MONO_FONTS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'font-opt' + (f.id === fontState.fontId ? ' active' : '');
+        btn.style.fontFamily = f.stack;
+        btn.innerHTML = `<span>${escapeHtml(f.label)}</span><span class="font-opt-sample">01!=</span>`;
+        btn.addEventListener('click', () => {
+          fontState.fontId = f.id;
+          applyFontState();
+        });
+        list.appendChild(btn);
+      }
+    }
+
+    function toggleFontDebug() {
+      fontState.collapsed = !fontState.collapsed;
+      applyFontState();
+    }
+
+    $('closeFontDebug').addEventListener('click', toggleFontDebug);
+    $('openFontDebug').addEventListener('click', toggleFontDebug);
+    $('scopeMono').addEventListener('click', () => { fontState.scope = 'mono'; applyFontState(); });
+    $('scopeMix').addEventListener('click', () => { fontState.scope = 'mix'; applyFontState(); });
+    $('ligOn').addEventListener('click', () => { fontState.ligatures = true; applyFontState(); });
+    $('ligOff').addEventListener('click', () => { fontState.ligatures = false; applyFontState(); });
+    document.querySelectorAll('.size-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        fontState.size = Number(b.dataset.size);
+        applyFontState();
+      });
+    });
+
     $('toggleSidebar').classList.add('active');
     renderAll();
+    applyFontState();
   </script>
 </body>
 </html>
