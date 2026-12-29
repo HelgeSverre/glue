@@ -63,6 +63,7 @@ class GlueConfig {
     DockerConfig? dockerConfig,
     WebConfig? webConfig,
     this.observability = const ObservabilityConfig(),
+    this.contextConfig = const ContextConfig(),
     this.skillPaths = const [],
     this.approvalMode = ApprovalMode.confirm,
     this.reasoning = const ReasoningConfig(),
@@ -112,6 +113,7 @@ class GlueConfig {
   final DockerConfig dockerConfig;
   final WebConfig webConfig;
   final ObservabilityConfig observability;
+  final ContextConfig contextConfig;
   final List<String> skillPaths;
   final ApprovalMode approvalMode;
   final ReasoningConfig reasoning;
@@ -235,6 +237,7 @@ class GlueConfig {
   GlueConfig copyWith({
     ModelRef? activeModel,
     ObservabilityConfig? observability,
+    ContextConfig? contextConfig,
     ReasoningConfig? reasoning,
   }) {
     return GlueConfig(
@@ -251,6 +254,7 @@ class GlueConfig {
       dockerConfig: dockerConfig,
       webConfig: webConfig,
       observability: observability ?? this.observability,
+      contextConfig: contextConfig ?? this.contextConfig,
       skillPaths: skillPaths,
       approvalMode: approvalMode,
       reasoning: reasoning ?? this.reasoning,
@@ -379,6 +383,7 @@ class GlueConfig {
       cfg.observability,
       env,
     );
+    final contextConfig = resolveContextConfig(cfg.context, env);
     final skillPaths = resolveSkillPaths(
       cfg.skills,
       env,
@@ -460,6 +465,7 @@ class GlueConfig {
       dockerConfig: dockerConfig,
       webConfig: webConfig,
       observability: observabilityConfig,
+      contextConfig: contextConfig,
       skillPaths: skillPaths,
       approvalMode: approvalMode,
       reasoning: reasoning,

@@ -21,6 +21,7 @@ class ConfigFileMapper extends ClassMapperBase<ConfigFile> {
       DockerSectionConfigMapper.ensureInitialized();
       WebSectionConfigMapper.ensureInitialized();
       ObservabilitySectionConfigMapper.ensureInitialized();
+      ContextSectionConfigMapper.ensureInitialized();
       SkillsSectionConfigMapper.ensureInitialized();
       ReasoningSectionConfigMapper.ensureInitialized();
     }
@@ -84,6 +85,12 @@ class ConfigFileMapper extends ClassMapperBase<ConfigFile> {
       v.observability;
   static const Field<ConfigFile, ObservabilitySectionConfig> _f$observability =
       Field('observability', _$observability, opt: true);
+  static ContextSectionConfig? _$context(ConfigFile v) => v.context;
+  static const Field<ConfigFile, ContextSectionConfig> _f$context = Field(
+    'context',
+    _$context,
+    opt: true,
+  );
   static Map<String, dynamic>? _$mcp(ConfigFile v) => v.mcp;
   static const Field<ConfigFile, Map<String, dynamic>> _f$mcp = Field(
     'mcp',
@@ -142,6 +149,7 @@ class ConfigFileMapper extends ClassMapperBase<ConfigFile> {
     #docker: _f$docker,
     #web: _f$web,
     #observability: _f$observability,
+    #context: _f$context,
     #mcp: _f$mcp,
     #runtime: _f$runtime,
     #skills: _f$skills,
@@ -164,6 +172,7 @@ class ConfigFileMapper extends ClassMapperBase<ConfigFile> {
       docker: data.dec(_f$docker),
       web: data.dec(_f$web),
       observability: data.dec(_f$observability),
+      context: data.dec(_f$context),
       mcp: data.dec(_f$mcp),
       runtime: data.dec(_f$runtime),
       skills: data.dec(_f$skills),
@@ -250,6 +259,8 @@ abstract class ConfigFileCopyWith<$R, $In extends ConfigFile, $Out>
     ObservabilitySectionConfig
   >?
   get observability;
+  ContextSectionConfigCopyWith<$R, ContextSectionConfig, ContextSectionConfig>?
+  get context;
   MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
   get mcp;
   SkillsSectionConfigCopyWith<$R, SkillsSectionConfig, SkillsSectionConfig>?
@@ -270,6 +281,7 @@ abstract class ConfigFileCopyWith<$R, $In extends ConfigFile, $Out>
     DockerSectionConfig? docker,
     WebSectionConfig? web,
     ObservabilitySectionConfig? observability,
+    ContextSectionConfig? context,
     Map<String, dynamic>? mcp,
     String? runtime,
     SkillsSectionConfig? skills,
@@ -322,6 +334,9 @@ class _ConfigFileCopyWithImpl<$R, $Out>
   get observability =>
       $value.observability?.copyWith.$chain((v) => call(observability: v));
   @override
+  ContextSectionConfigCopyWith<$R, ContextSectionConfig, ContextSectionConfig>?
+  get context => $value.context?.copyWith.$chain((v) => call(context: v));
+  @override
   MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
   get mcp => $value.mcp != null
       ? MapCopyWith(
@@ -351,6 +366,7 @@ class _ConfigFileCopyWithImpl<$R, $Out>
     Object? docker = $none,
     Object? web = $none,
     Object? observability = $none,
+    Object? context = $none,
     Object? mcp = $none,
     Object? runtime = $none,
     Object? skills = $none,
@@ -369,6 +385,7 @@ class _ConfigFileCopyWithImpl<$R, $Out>
       if (docker != $none) #docker: docker,
       if (web != $none) #web: web,
       if (observability != $none) #observability: observability,
+      if (context != $none) #context: context,
       if (mcp != $none) #mcp: mcp,
       if (runtime != $none) #runtime: runtime,
       if (skills != $none) #skills: skills,
@@ -391,6 +408,7 @@ class _ConfigFileCopyWithImpl<$R, $Out>
     docker: data.get(#docker, or: $value.docker),
     web: data.get(#web, or: $value.web),
     observability: data.get(#observability, or: $value.observability),
+    context: data.get(#context, or: $value.context),
     mcp: data.get(#mcp, or: $value.mcp),
     runtime: data.get(#runtime, or: $value.runtime),
     skills: data.get(#skills, or: $value.skills),
@@ -3119,6 +3137,217 @@ class _OtelSectionConfigCopyWithImpl<$R, $Out>
   OtelSectionConfigCopyWith<$R2, OtelSectionConfig, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _OtelSectionConfigCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+class ContextSectionConfigMapper extends ClassMapperBase<ContextSectionConfig> {
+  ContextSectionConfigMapper._();
+
+  static ContextSectionConfigMapper? _instance;
+  static ContextSectionConfigMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ContextSectionConfigMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ContextSectionConfig';
+
+  static bool? _$autoCompact(ContextSectionConfig v) => v.autoCompact;
+  static const Field<ContextSectionConfig, bool> _f$autoCompact = Field(
+    'autoCompact',
+    _$autoCompact,
+    key: r'auto_compact',
+    opt: true,
+  );
+  static int? _$reserveTokens(ContextSectionConfig v) => v.reserveTokens;
+  static const Field<ContextSectionConfig, int> _f$reserveTokens = Field(
+    'reserveTokens',
+    _$reserveTokens,
+    key: r'reserve_tokens',
+    opt: true,
+  );
+  static int? _$keepRecentTokens(ContextSectionConfig v) => v.keepRecentTokens;
+  static const Field<ContextSectionConfig, int> _f$keepRecentTokens = Field(
+    'keepRecentTokens',
+    _$keepRecentTokens,
+    key: r'keep_recent_tokens',
+    opt: true,
+  );
+  static String? _$compactionModel(ContextSectionConfig v) => v.compactionModel;
+  static const Field<ContextSectionConfig, String> _f$compactionModel = Field(
+    'compactionModel',
+    _$compactionModel,
+    key: r'compaction_model',
+    opt: true,
+  );
+  static int? _$toolOutputMaxChars(ContextSectionConfig v) =>
+      v.toolOutputMaxChars;
+  static const Field<ContextSectionConfig, int> _f$toolOutputMaxChars = Field(
+    'toolOutputMaxChars',
+    _$toolOutputMaxChars,
+    key: r'tool_output_max_chars',
+    opt: true,
+  );
+  static int? _$toolOutputMaxLines(ContextSectionConfig v) =>
+      v.toolOutputMaxLines;
+  static const Field<ContextSectionConfig, int> _f$toolOutputMaxLines = Field(
+    'toolOutputMaxLines',
+    _$toolOutputMaxLines,
+    key: r'tool_output_max_lines',
+    opt: true,
+  );
+
+  @override
+  final MappableFields<ContextSectionConfig> fields = const {
+    #autoCompact: _f$autoCompact,
+    #reserveTokens: _f$reserveTokens,
+    #keepRecentTokens: _f$keepRecentTokens,
+    #compactionModel: _f$compactionModel,
+    #toolOutputMaxChars: _f$toolOutputMaxChars,
+    #toolOutputMaxLines: _f$toolOutputMaxLines,
+  };
+
+  static ContextSectionConfig _instantiate(DecodingData data) {
+    return ContextSectionConfig(
+      autoCompact: data.dec(_f$autoCompact),
+      reserveTokens: data.dec(_f$reserveTokens),
+      keepRecentTokens: data.dec(_f$keepRecentTokens),
+      compactionModel: data.dec(_f$compactionModel),
+      toolOutputMaxChars: data.dec(_f$toolOutputMaxChars),
+      toolOutputMaxLines: data.dec(_f$toolOutputMaxLines),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ContextSectionConfig fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ContextSectionConfig>(map);
+  }
+
+  static ContextSectionConfig fromJson(String json) {
+    return ensureInitialized().decodeJson<ContextSectionConfig>(json);
+  }
+}
+
+mixin ContextSectionConfigMappable {
+  String toJson() {
+    return ContextSectionConfigMapper.ensureInitialized()
+        .encodeJson<ContextSectionConfig>(this as ContextSectionConfig);
+  }
+
+  Map<String, dynamic> toMap() {
+    return ContextSectionConfigMapper.ensureInitialized()
+        .encodeMap<ContextSectionConfig>(this as ContextSectionConfig);
+  }
+
+  ContextSectionConfigCopyWith<
+    ContextSectionConfig,
+    ContextSectionConfig,
+    ContextSectionConfig
+  >
+  get copyWith =>
+      _ContextSectionConfigCopyWithImpl<
+        ContextSectionConfig,
+        ContextSectionConfig
+      >(this as ContextSectionConfig, $identity, $identity);
+  @override
+  String toString() {
+    return ContextSectionConfigMapper.ensureInitialized().stringifyValue(
+      this as ContextSectionConfig,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ContextSectionConfigMapper.ensureInitialized().equalsValue(
+      this as ContextSectionConfig,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ContextSectionConfigMapper.ensureInitialized().hashValue(
+      this as ContextSectionConfig,
+    );
+  }
+}
+
+extension ContextSectionConfigValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, ContextSectionConfig, $Out> {
+  ContextSectionConfigCopyWith<$R, ContextSectionConfig, $Out>
+  get $asContextSectionConfig => $base.as(
+    (v, t, t2) => _ContextSectionConfigCopyWithImpl<$R, $Out>(v, t, t2),
+  );
+}
+
+abstract class ContextSectionConfigCopyWith<
+  $R,
+  $In extends ContextSectionConfig,
+  $Out
+>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call({
+    bool? autoCompact,
+    int? reserveTokens,
+    int? keepRecentTokens,
+    String? compactionModel,
+    int? toolOutputMaxChars,
+    int? toolOutputMaxLines,
+  });
+  ContextSectionConfigCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  );
+}
+
+class _ContextSectionConfigCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ContextSectionConfig, $Out>
+    implements ContextSectionConfigCopyWith<$R, ContextSectionConfig, $Out> {
+  _ContextSectionConfigCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ContextSectionConfig> $mapper =
+      ContextSectionConfigMapper.ensureInitialized();
+  @override
+  $R call({
+    Object? autoCompact = $none,
+    Object? reserveTokens = $none,
+    Object? keepRecentTokens = $none,
+    Object? compactionModel = $none,
+    Object? toolOutputMaxChars = $none,
+    Object? toolOutputMaxLines = $none,
+  }) => $apply(
+    FieldCopyWithData({
+      if (autoCompact != $none) #autoCompact: autoCompact,
+      if (reserveTokens != $none) #reserveTokens: reserveTokens,
+      if (keepRecentTokens != $none) #keepRecentTokens: keepRecentTokens,
+      if (compactionModel != $none) #compactionModel: compactionModel,
+      if (toolOutputMaxChars != $none) #toolOutputMaxChars: toolOutputMaxChars,
+      if (toolOutputMaxLines != $none) #toolOutputMaxLines: toolOutputMaxLines,
+    }),
+  );
+  @override
+  ContextSectionConfig $make(CopyWithData data) => ContextSectionConfig(
+    autoCompact: data.get(#autoCompact, or: $value.autoCompact),
+    reserveTokens: data.get(#reserveTokens, or: $value.reserveTokens),
+    keepRecentTokens: data.get(#keepRecentTokens, or: $value.keepRecentTokens),
+    compactionModel: data.get(#compactionModel, or: $value.compactionModel),
+    toolOutputMaxChars: data.get(
+      #toolOutputMaxChars,
+      or: $value.toolOutputMaxChars,
+    ),
+    toolOutputMaxLines: data.get(
+      #toolOutputMaxLines,
+      or: $value.toolOutputMaxLines,
+    ),
+  );
+
+  @override
+  ContextSectionConfigCopyWith<$R2, ContextSectionConfig, $Out2>
+  $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
+      _ContextSectionConfigCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 class SkillsSectionConfigMapper extends ClassMapperBase<SkillsSectionConfig> {

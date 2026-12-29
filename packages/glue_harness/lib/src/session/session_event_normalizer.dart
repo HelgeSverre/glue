@@ -1,8 +1,11 @@
+import 'package:glue_core/glue_core.dart';
+
 enum NormalizedSessionEventKind {
   user,
   assistant,
   toolCall,
   toolResult,
+  compaction,
   subagentSpawned,
   subagentEvent,
   subagentCompleted,
@@ -15,6 +18,10 @@ class NormalizedSessionEvent {
   final String? toolName;
   final Map<String, dynamic>? toolArguments;
   final String? toolResultSummary;
+
+  /// Persisted compaction checkpoint payload when [kind] is
+  /// [NormalizedSessionEventKind.compaction].
+  final CompactionRecord? compactionRecord;
 
   // Subagent-specific fields. Populated on subagent* kinds; null otherwise.
   final String? subagentId;
@@ -32,6 +39,7 @@ class NormalizedSessionEvent {
     this.toolName,
     this.toolArguments,
     this.toolResultSummary,
+    this.compactionRecord,
     this.subagentId,
     this.parentSubagentId,
     this.subagentIndex,
@@ -74,6 +82,13 @@ class NormalizedSessionEvent {
     toolCallId: callId,
     toolResultSummary: summary,
   );
+
+  factory NormalizedSessionEvent.compaction(CompactionRecord record) =>
+      NormalizedSessionEvent._(
+        kind: NormalizedSessionEventKind.compaction,
+        text: record.summary,
+        compactionRecord: record,
+      );
 
   factory NormalizedSessionEvent.subagentSpawned({
     required String subagentId,
@@ -159,6 +174,10 @@ NormalizedSessionEvent? normalizeSessionEvent(Map<String, dynamic> event) {
         content: content,
         summary: summary,
       );
+    case 'compaction':
+      final record = CompactionRecord.tryFromJson(event);
+      if (record == null) return null;
+      return NormalizedSessionEvent.compaction(record);
     case 'subagent_spawned':
       final id = (event['subagent_id'] as String? ?? '').trim();
       final task = (event['task'] as String? ?? '').trim();

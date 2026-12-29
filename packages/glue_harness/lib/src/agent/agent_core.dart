@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/src/context/context_manager.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/redaction.dart';
+import 'package:glue_strategies/glue_strategies.dart' show OverflowClassifier;
 
 // Re-export the data types and event vocabulary that were originally
 // declared here. Consumers that import this file continue to get the
@@ -65,6 +67,18 @@ class AgentCore {
   /// Optional predicate to exclude tools before sending to the LLM.
   bool Function(Tool)? toolFilter;
 
+  /// Optional durable context-window manager.
+  ///
+  /// When set, handles pre-call auto-compaction, reactive one-shot overflow
+  /// recovery, hybrid provider-anchor token estimation, and execution-time
+  /// tool-output spill-to-disk. The raw [_conversation] is never mutated by
+  /// compaction — only the LLM-facing projection changes.
+  ContextManager? contextManager;
+
+  /// Optional provider returning the on-disk `conversation.jsonl` path so
+  /// compaction checkpoints include a `<transcript-path>` recovery pointer.
+  String? Function()? transcriptPathProvider;
+
   /// Tools to send to the LLM, filtered by [toolFilter] when set.
   List<Tool> get allowedTools {
     if (toolFilter == null) return tools.values.toList();
@@ -119,8 +133,12 @@ class AgentCore {
   /// Adds a message directly to the conversation history.
   void addMessage(Message message) => _conversation.add(message);
 
-  /// Clear all conversation history (for session fork).
-  void clearConversation() => _conversation.clear();
+  /// Clear all conversation history (for session fork / `/clear`).
+  void clearConversation() {
+    _conversation.clear();
+    contextManager?.reset();
+    lastTurnInputTokens = 0;
+  }
 
   /// Runs a [userMessage] through the agent loop.
   ///
@@ -149,6 +167,7 @@ class AgentCore {
     );
 
     var iterations = 0;
+    var overflowRetried = false;
     try {
       while (true) {
         // Max-turn guard (M5). At the top of each pass the conversation is in
@@ -165,6 +184,48 @@ class AgentCore {
         }
         iterations++;
 
+        // Proactive auto-compaction before hitting the provider's hard limit.
+        final cm = contextManager;
+        if (cm != null &&
+            cm.shouldAutoCompact(_conversation, tools: allowedTools)) {
+          yield AgentNotice('Compacting conversation context…', kind: 'info');
+          try {
+            final result = await cm.compact(
+              _conversation,
+              activeClient: llm,
+              tools: allowedTools,
+              reason: 'auto',
+              transcriptPath: transcriptPathProvider?.call(),
+            );
+            if (result.usage != null) {
+              stats.record(result.usage!);
+              yield AgentUsage(result.usage!);
+            }
+            if (result.compacted) {
+              lastTurnInputTokens = 0;
+              yield AgentNotice(
+                'Compacted context (~${result.tokensBefore} → '
+                '~${result.tokensAfter} tokens).',
+                kind: 'info',
+              );
+              if (cm.isThrashingHalted) {
+                yield AgentNotice(
+                  'Auto-compaction paused because context stayed near capacity '
+                  'after compaction. Use /compact or /clear to free space.',
+                  kind: 'warning',
+                );
+              }
+            }
+          } on Object catch (e) {
+            yield AgentNotice(
+              'Auto-compaction failed ($e) — continuing with current context.',
+              kind: 'warning',
+            );
+          }
+        }
+
+        final prepared = cm?.buildActiveView(_conversation) ?? _conversation;
+
         final assistantText = StringBuffer();
         final toolCalls = <ToolCall>[];
         final toolFutures = <Future<ToolResult>>[];
@@ -174,7 +235,7 @@ class AgentCore {
           parent: _traceParent,
           attributes: {
             'openinference.span.kind': 'AGENT',
-            'llm.message_count': _conversation.length,
+            'llm.message_count': prepared.length,
             'llm.tool_count': allowedTools.length,
             'llm.model_name': modelId,
           },
@@ -186,10 +247,10 @@ class AgentCore {
           attributes: {
             'openinference.span.kind': 'LLM',
             'llm.model_name': modelId,
-            'llm.input_messages.count': _conversation.length,
+            'llm.input_messages.count': prepared.length,
             'llm.tools.count': allowedTools.length,
             'input.value': redactBody(
-              _conversationSummary(_conversation),
+              _conversationSummary(prepared),
               maxBytes: 65536,
             ),
           },
@@ -202,15 +263,16 @@ class AgentCore {
         var cacheCreationTokens = 0;
         var sawCacheStats = false;
         var textDeltaCount = 0;
+        var emittedOutput = false;
+        var retryAfterOverflow = false;
+        UsageInfo? lastUsageThisIteration;
         final reasoningArtifacts = <Map<String, dynamic>>[];
 
         try {
-          await for (final chunk in llm.stream(
-            _conversation,
-            tools: allowedTools,
-          )) {
+          await for (final chunk in llm.stream(prepared, tools: allowedTools)) {
             switch (chunk) {
               case TextDelta(:final text):
+                emittedOutput = true;
                 textDeltaCount++;
                 if (textDeltaCount == 1) {
                   llmSpan?.addEvent('llm.first_token');
@@ -225,12 +287,14 @@ class AgentCore {
               case ReasoningArtifactChunk(:final artifact):
                 reasoningArtifacts.add(artifact);
               case ToolCallStart(:final id, :final name):
+                emittedOutput = true;
                 llmSpan?.addEvent(
                   'llm.tool_call.start',
                   attributes: {'tool_call.id': id, 'tool.name': name},
                 );
                 yield AgentToolCallPending(id: id, name: name);
               case ToolCallComplete(:final toolCall):
+                emittedOutput = true;
                 toolCalls.add(toolCall);
                 llmSpan?.addEvent(
                   'llm.tool_call.complete',
@@ -247,6 +311,7 @@ class AgentCore {
                 yield AgentNotice(message, kind: kind);
               case final UsageInfo usage:
                 stats.record(usage);
+                lastUsageThisIteration = usage;
                 inputTokens += usage.inputTokens;
                 outputTokens += usage.outputTokens;
                 if (usage.cacheReadTokens != null) {
@@ -280,11 +345,50 @@ class AgentCore {
             kind: 'warning',
           );
           continue;
+        } on Object catch (e) {
+          // Reactive one-shot overflow recovery: if the provider rejected the
+          // prompt before any partial output was streamed, compact and retry.
+          if (!overflowRetried &&
+              !emittedOutput &&
+              cm != null &&
+              OverflowClassifier.classify(e) != null) {
+            overflowRetried = true;
+            yield AgentNotice(
+              'Context window exceeded — compacting conversation and retrying…',
+              kind: 'warning',
+            );
+            final result = await cm.compact(
+              _conversation,
+              activeClient: llm,
+              tools: allowedTools,
+              reason: 'overflow',
+              force: true,
+              transcriptPath: transcriptPathProvider?.call(),
+            );
+            if (result.usage != null) {
+              stats.record(result.usage!);
+              yield AgentUsage(result.usage!);
+            }
+            if (result.compacted) {
+              lastTurnInputTokens = 0;
+              yield AgentNotice(
+                'Compacted context (~${result.tokensBefore} → '
+                '~${result.tokensAfter} tokens); retrying turn.',
+                kind: 'info',
+              );
+              retryAfterOverflow = true;
+            } else {
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
         } finally {
           // Billed input this turn = what the model saw. Gauge numerator.
-          // The tools-not-supported path `continue`s with both counters at 0,
-          // so a retry simply overwrites this on the next real turn.
-          lastTurnInputTokens = inputTokens + cacheReadTokens;
+          // On retry paths counters are 0, so the next real turn overwrites.
+          if (inputTokens > 0 || cacheReadTokens > 0) {
+            lastTurnInputTokens = inputTokens + cacheReadTokens;
+          }
           if (_obs != null && llmSpan != null && _obs.activeSpan == llmSpan) {
             _obs.activeSpan = previousActive;
           }
@@ -322,18 +426,42 @@ class AgentCore {
           }
         }
 
+        if (retryAfterOverflow) {
+          for (final completer in _pendingToolResults.values) {
+            if (!completer.isCompleted) {
+              completer.completeError(
+                StateError('context overflow — retrying after compaction'),
+              );
+            }
+          }
+          _pendingToolResults.clear();
+          continue;
+        }
+        overflowRetried = false;
+
         // Skip a turn that produced neither visible text nor tool calls —
         // e.g. a thinking-only turn (thinking is not appended to
         // assistantText). Appending it would send Anthropic a `content: []`
         // assistant message and 400 the next request (M8).
         final assistantMessageText = assistantText.toString();
-        if (assistantMessageText.isNotEmpty || toolCalls.isNotEmpty) {
+        final appendedAssistant =
+            assistantMessageText.isNotEmpty || toolCalls.isNotEmpty;
+        if (appendedAssistant) {
           _conversation.add(
             Message.assistant(
               text: assistantMessageText,
               toolCalls: toolCalls,
               reasoningArtifacts: reasoningArtifacts,
             ),
+          );
+        }
+
+        // Anchor hybrid token estimation on authoritative provider usage.
+        if (cm != null && lastUsageThisIteration != null) {
+          cm.estimator.recordProviderUsage(
+            lastUsageThisIteration,
+            sentMessageCount: prepared.length,
+            assistantMessageAppended: appendedAssistant,
           );
         }
 
@@ -362,17 +490,34 @@ class AgentCore {
         // synthetic [cancelled] results and 400 the next request.
         if (_aborted) break;
 
-        // Add results to conversation and yield events
+        // Add results to conversation (spilling oversized outputs at execution
+        // time so the active prefix stays strictly append-only) and yield events.
         for (var i = 0; i < toolCalls.length; i++) {
+          final rawResult = results[i];
+          final spilled = cm?.spillToolOutput(
+            callId: toolCalls[i].id.value,
+            toolName: toolCalls[i].name,
+            content: rawResult.content,
+          );
+          final effectiveResult = (spilled != null && spilled.spilled)
+              ? ToolResult(
+                  callId: rawResult.callId,
+                  content: spilled.content,
+                  summary: rawResult.summary,
+                  success: rawResult.success,
+                  contentParts: rawResult.contentParts,
+                  metadata: rawResult.metadata,
+                )
+              : rawResult;
           _conversation.add(
             Message.toolResult(
               callId: toolCalls[i].id,
-              content: results[i].content,
+              content: effectiveResult.content,
               toolName: toolCalls[i].name,
-              contentParts: results[i].contentParts,
+              contentParts: effectiveResult.contentParts,
             ),
           );
-          yield AgentToolResult(results[i]);
+          yield AgentToolResult(effectiveResult);
         }
         if (iterationSpan != null) {
           _obs!.endSpan(

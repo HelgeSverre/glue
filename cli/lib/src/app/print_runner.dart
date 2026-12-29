@@ -15,6 +15,7 @@ import 'package:glue/src/input/file_expander.dart';
 import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
+import 'package:path/path.dart' as p;
 
 /// Everything the headless path needs from the surface.
 class PrintRunRequest {
@@ -191,6 +192,18 @@ class PrintRunner {
       // Idempotent: reuses the store set up by a resume/continue above,
       // otherwise lazily creates a fresh one so the run is persisted.
       request.ensureSession();
+      final cm = request.agent.contextManager;
+      if (cm != null) {
+        cm.onCompacted = (record) {
+          request.ensureSession();
+          request.session.logEvent('compaction', record.toJson());
+        };
+        cm.sessionDirProvider = () => request.session.currentStore?.sessionDir;
+      }
+      request.agent.transcriptPathProvider = () {
+        final dir = request.session.currentStore?.sessionDir;
+        return dir != null ? p.join(dir, 'conversation.jsonl') : null;
+      };
       request.session.logEvent('user_message', {'text': expanded});
 
       turnSpan = request.observability?.startSpan(

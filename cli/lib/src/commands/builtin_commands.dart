@@ -1,5 +1,6 @@
 import 'package:glue/src/commands/slash/approve.dart';
 import 'package:glue/src/commands/slash/clear.dart';
+import 'package:glue/src/commands/slash/compact.dart';
 import 'package:glue/src/commands/slash/config.dart';
 import 'package:glue/src/commands/slash/copy.dart';
 import 'package:glue/src/commands/slash/debug.dart';
@@ -33,6 +34,7 @@ class BuiltinCommands {
     return SlashCommandRegistry()..registerAll([
       HelpCommand(ctx),
       ClearCommand(ctx),
+      CompactCommand(ctx),
       CopyCommand(ctx),
       ExitCommand(ctx),
       ToolsCommand(ctx),

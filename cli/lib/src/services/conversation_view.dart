@@ -119,6 +119,14 @@ class ConversationView {
         case NormalizedSessionEventKind.toolResult:
           _blocks.add(ConversationEntry.toolResult(entry.visibleText));
 
+        case NormalizedSessionEventKind.compaction:
+          final rec = entry.compactionRecord;
+          final detail = rec != null
+              ? 'Compacted context (~${rec.tokensBefore} → '
+                    '~${rec.tokensAfter} tokens).'
+              : 'Compacted earlier conversation context.';
+          _blocks.add(ConversationEntry.system(detail));
+
         case NormalizedSessionEventKind.subagentSpawned:
           final id = entry.subagentId!;
           final group = SubagentGroup(

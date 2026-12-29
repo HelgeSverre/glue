@@ -1,8 +1,12 @@
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/agent/agent_core.dart';
 import 'package:glue_harness/src/agent/agent_manager.dart';
 import 'package:glue_harness/src/agent/prompts.dart';
 import 'package:glue_harness/src/agent/tool_registry.dart';
 import 'package:glue_harness/src/config/glue_config.dart';
+import 'package:glue_harness/src/context/compaction_prompt.dart';
+import 'package:glue_harness/src/context/context_budget.dart';
+import 'package:glue_harness/src/context/context_manager.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
 import 'package:glue_harness/src/observability/debug_controller.dart';
@@ -205,6 +209,56 @@ class ServiceLocator {
         .catalogData
         .providers[config.activeModel.providerId]
         ?.models[config.activeModel.modelId];
+
+    // Wire durable context-window management onto the agent. Uses cache-safe
+    // in-place compaction on the active model by default, with an optional
+    // override from `context.compaction_model` and standalone fallback.
+    final initialBudget = ContextBudget.resolve(
+      modelDef: activeModelDef,
+      discoveredContextWindow: llm is ContextWindowAware
+          ? (llm as ContextWindowAware).contextWindow
+          : null,
+      config: config.contextConfig,
+    );
+    final overrideRefStr = config.contextConfig.compactionModel?.trim();
+    ModelRef? overrideCompactionRef;
+    if (overrideRefStr != null && overrideRefStr.isNotEmpty) {
+      overrideCompactionRef = ModelRef.tryParse(overrideRefStr);
+    }
+    agent.contextManager = ContextManager.standard(
+      budget: initialBudget,
+      config: config.contextConfig,
+      overrideClientFactory: overrideCompactionRef == null
+          ? null
+          : () {
+              try {
+                return LlmClientFactory(
+                  config.copyWith(reasoning: const ReasoningConfig()),
+                ).createFor(
+                  overrideCompactionRef!,
+                  systemPrompt: CompactionPrompt.standaloneSystemPrompt,
+                );
+              } on ConfigError {
+                // Fall back to active model if override model is misconfigured.
+                return null;
+              }
+            },
+      standaloneClientFactory: () {
+        try {
+          return LlmClientFactory(
+            config.copyWith(reasoning: const ReasoningConfig()),
+          ).createFor(
+            config.activeModel,
+            systemPrompt: CompactionPrompt.standaloneSystemPrompt,
+          );
+        } on ConfigError {
+          return null;
+        }
+      },
+      obs: obs,
+      systemPrompt: systemPrompt,
+    );
+
     if (activeModelDef != null &&
         activeModelDef.capabilities.isNotEmpty &&
         !activeModelDef.capabilities.contains('tools')) {

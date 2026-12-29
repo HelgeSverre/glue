@@ -243,6 +243,29 @@ ObservabilityConfig resolveObservabilityConfig(
   );
 }
 
+// ─── Context window & compaction ──────────────────────────────────────────
+
+ContextConfig resolveContextConfig(
+  ContextSectionConfig? section,
+  Map<String, String> env,
+) {
+  final autoCompactEnv = env['GLUE_AUTO_COMPACT'];
+  final autoCompact = autoCompactEnv != null
+      ? (envBool(autoCompactEnv) ?? true)
+      : (section?.autoCompact ?? true);
+
+  return ContextConfig(
+    autoCompact: autoCompact,
+    reserveTokens: section?.reserveTokens,
+    keepRecentTokens: section?.keepRecentTokens,
+    compactionModel: section?.compactionModel,
+    toolOutputMaxChars:
+        section?.toolOutputMaxChars ?? ContextConfig.defaultToolOutputMaxChars,
+    toolOutputMaxLines:
+        section?.toolOutputMaxLines ?? ContextConfig.defaultToolOutputMaxLines,
+  );
+}
+
 // ─── Skills ────────────────────────────────────────────────────────────────
 
 List<String> resolveSkillPaths(

@@ -1,155 +1,60 @@
-# Context Window Management
+# Context Window Management & Compaction
 
-Glue automatically fits conversations into the LLM's context budget before each call using a three-tier pipeline. The original `_conversation` list is **never mutated** — only the view sent to the provider is affected.
+Glue manages long multi-turn sessions using a **cache-preserving, durable checkpoint** architecture across cloud prompt-cached APIs (Anthropic, OpenAI, Gemini) and local single-slot KV-cached engines (Malm, Ollama).
 
-**Visual explainer:** [context-window.html](./context-window.html)  
-**Source:** `cli/lib/src/context/` (branch: `copilot/add-context-window-management-system`)
+**Research & design rationale:** [2026-12-29-context-compaction-research-and-design.md](../plans/2026-12-29-context-compaction-research-and-design.md)  
+**Source:** `packages/glue_core/lib/src/context_config.dart`, `packages/glue_strategies/lib/src/llm/overflow_classifier.dart`, `packages/glue_harness/lib/src/context/`, `cli/lib/src/commands/slash/compact.dart`
 
 ---
 
 ## How it works
 
-Before every LLM call, `AgentCore` passes the conversation through `ContextManager.prepareForLlm()`. Three tiers are applied in order of increasing aggressiveness:
-
-```
-_conversation (full, never mutated)
-    │
-    ▼ prepareForLlm()
-┌─────────────────────────────────────────────────┐
-│  Tier 1 · Always                                │
-│  ToolResultTrimmer                              │
-│  Replace old (> toolResultTrimAfter turns)      │
-│  large (> 200 tokens) tool results              │
-│  with compact placeholders. Zero LLM cost.      │
-└──────────────────────┬──────────────────────────┘
-                       │
-              estimated > 80% of inputBudget?
-                       │ YES
-                       ▼
-┌─────────────────────────────────────────────────┐
-│  Tier 2 · When > 80%                            │
-│  ConversationCompactor                          │
-│  Summarize all but last keepRecentTurns         │
-│  user turns using a small model.                │
-│  Inserts a synthetic summary message.           │
-└──────────────────────┬──────────────────────────┘
-                       │
-           still > 95% after compaction?
-                       │ YES
-                       ▼
-┌─────────────────────────────────────────────────┐
-│  Tier 3 · When > 95%                            │
-│  SlidingWindowTrimmer                           │
-│  Drop oldest complete turns until              │
-│  estimate drops to the 80% target.              │
-│  Prepend "[N messages removed]" marker.         │
-└──────────────────────┬──────────────────────────┘
-                       │
-                       ▼
-           LLM receives trimmed view
-```
-
-Two additional paths exist outside the normal tiers:
-
-- **Provider overflow:** If the LLM rejects mid-stream with a context error, `OverflowClassifier` detects the provider-specific message, triggers an emergency trim to 60% of budget, and retries the current turn once. The `overflowRetried` flag prevents infinite loops.
-- **Manual `/compact`:** The `/compact` slash command calls `forceCompact()`, which runs Tier 2 unconditionally regardless of current usage level. Useful to clear headroom before starting a new task.
+1. **Strictly append-only prefix between compactions:** Glue never mutates earlier tool outputs retroactively (which would bust Anthropic/OpenAI prompt caches and force full cold prefills on local KV-cached engines). Instead, oversized tool outputs are bounded **once at execution time** (`ToolOutputSpiller`) before entering history, with the full raw output spilled to `<sessionDir>/tool-outputs/<callId>.txt` and a head+tail preview pointing to that file (`skill` tool outputs are permanently exempt).
+2. **Hybrid anchor + trailing-delta token accounting (`ContextEstimator`):** Anchors on authoritative provider-reported occupancy (`inputTokens + cacheReadTokens + cacheCreationTokens + outputTokens + reasoningTokens`) and adds `ceil(chars / 4)` + media estimates (`1,500` tokens/image) only for messages appended after the anchor. Invalidated cleanly on compaction, `/clear`, or `/model` switch.
+3. **Proactive auto-compaction & cache-safe in-place summarization:** When estimated occupancy reaches `contextWindow - reserveTokens`:
+   - **Attempt 1 (cache-safe in-place):** Appends the structured compaction prompt directly onto the warm active prefix (same active model, system prompt, tools, and conversation) — reusing warm cloud prompt caches and local KV prefixes.
+   - **Attempt 2 (flattened progressive-shrink fallback):** If the warm prefix exceeds summarizer headroom, reactive overflow occurred, `context.compaction_model` is overridden, or Attempt 1 emitted tool calls, Glue degrades a standalone `<conversation>` transcript across 4 levels (`full → outputsClipped → outputsRemoved → userAndAssistantOnly`) and up to 4 shrink factors (`1.0 → 0.85 → 0.65 → 0.45`).
+4. **Anchored iterative summary + deterministic artifact ledger (`ArtifactLedger`):**
+   - Consolidates any prior checkpoint incrementally across 6 structured Markdown sections (`Objective`, `Constraints & Preferences`, `Progress`, `Key Decisions`, `Next Steps`, `Critical Context`) with a prompt-injection guard and 1 structure-validation retry nudge.
+   - Deterministically extracts file paths from read/write/edit tool calls and activated skills, appending `<read-files>`, `<modified-files>`, `<active-skills>`, and `<transcript-path>` (pointing to `conversation.jsonl` for recoverable lookup).
+5. **Token-budgeted cut point + split-turn safety (`CompactionCutPoint`):** Walks backwards up to `keepRecentTokens`, cutting only at valid `user` or `assistant` boundaries (never `toolResult`), so even single-user 40-tool-call coding loops compact cleanly without orphaning tool pairs or producing consecutive user roles. Reasoning artifacts are stripped across the compaction seam.
+6. **Durable persistence & safety guards:**
+   - Persisted as an append-only `type: "compaction"` event in `conversation.jsonl`. Raw conversation history stays intact for scrollback, `/history`, `/share`, and `/usage`; `/resume` and `/fork` restore the latest checkpoint automatically.
+   - Aborts non-forced compaction if the summary did not shrink context; bounds reactive `OverflowClassifier` compact-and-retry to 1 attempt per turn; halts auto-compaction via a thrashing circuit breaker after 2 consecutive compactions that stay ≥90% of `compactAt`.
 
 ---
 
-## Budget arithmetic
+## Budget defaults
 
-Given a model with a 200K context window (e.g. `claude-sonnet-4-6`):
-
-| Value | Formula | Result |
-|---|---|---|
-| `contextWindowTokens` | — | 200,000 |
-| `reservedHeadroom` | `maxOutputTokens` (8192) + tool schemas (1024) | 9,216 |
-| `inputBudget` | `contextWindow − reservedHeadroom` | 190,784 |
-| `compactAt` | `inputBudget × compactThreshold` | ~152,627 (80%) |
-| `criticalAt` | `inputBudget × criticalThreshold` | ~181,245 (95%) |
-
-Source: `cli/lib/src/context/context_budget.dart · ContextBudget.fromModelDef()`
-
----
-
-## Token estimation
-
-`ContextEstimator` uses a character-based heuristic (~4 chars/token) and self-calibrates via an exponential moving average after each turn:
-
-```
-calibrationRatio = 0.7 × old + 0.3 × (actual / raw)
-```
-
-Actual token counts come from the provider's `UsageInfo.inputTokens` reported after each successful LLM call. The calibration keeps estimates accurate even as the model's tokenization differs from the simple heuristic.
-
-Source: `cli/lib/src/context/context_estimator.dart`
+| Window | Default `reserve_tokens` | Auto-compact trigger (`compactAt`) | Default `keep_recent_tokens` |
+|---|---:|---:|---:|
+| **64K** (`65,536`, e.g. Malm Qwen4) | `16,000` | `49,536` (~75.6%) | `16,384` |
+| **128K** (`128,000`, e.g. OpenAI) | `19,200` (15%) | `108,800` (85%) | `20,000` |
+| **200K** (`200,000`, e.g. Claude) | `30,000` (15%) | `170,000` (85%) | `20,000` |
+| **8K** (`8,192`, small local) | `2,730` | `5,462` (66.7%) | `2,048` |
 
 ---
 
 ## Configuration
 
-All thresholds are configurable in `~/.glue/config.yaml`:
+All knobs are optional in `~/.glue/config.yaml` (`GLUE_AUTO_COMPACT` env var overrides `auto_compact`):
 
 ```yaml
 context:
-  auto_compact: true          # enable Tier 2 (summarization)
-  compact_threshold: 0.80     # fire Tier 2 at 80% of inputBudget
-  critical_threshold: 0.95    # fire Tier 3 at 95%
-  keep_recent_turns: 4        # always keep last 4 user turns verbatim
-  tool_result_trim_after: 3   # trim tool results older than 3 turns
+  auto_compact: true
+  reserve_tokens: 16000          # omit for automatic scaling
+  keep_recent_tokens: 20000      # omit for automatic scaling
+  compaction_model: null         # omit for cache-safe in-place active model
+  tool_output_max_chars: 40000   # execution-time spill-to-disk char cap (0 disables)
+  tool_output_max_lines: 1500    # execution-time spill-to-disk line cap (0 disables)
 ```
-
-| Key | Default | Effect |
-|---|---|---|
-| `auto_compact` | `true` | Enable Tier 2 summarization. Set `false` to use Tier 1+3 only (e.g. when no small model is configured). |
-| `compact_threshold` | `0.80` | Fraction of `inputBudget` that triggers Tier 2. |
-| `critical_threshold` | `0.95` | Fraction that triggers Tier 3 after Tier 2 is insufficient. |
-| `keep_recent_turns` | `4` | User turns always kept verbatim, never compacted or dropped. |
-| `tool_result_trim_after` | `3` | Tier 1 truncates tool results older than this many turns. |
-
-Source: `cli/lib/src/context/context_config.dart`, `cli/lib/src/config/glue_config.dart`
 
 ---
 
 ## Manual compaction
 
-Type `/compact` inside a running Glue session to force Tier 2 compaction at any time:
-
 ```
-/compact    Summarize older conversation to free context space
+/compact [optional focus instructions]
 ```
 
-The response shows how many tokens were freed:
-
-```
-Compacted: freed ~48,200 tokens (summary ~580 tokens).
-```
-
-Source: `cli/lib/src/app.dart · /compact slash command`
-
----
-
-## Key design decisions
-
-- **Non-destructive:** `_conversation` is never mutated. `prepareForLlm()` returns a new list.
-- **Tier 2 is optional:** If no small model is configured, the system falls back to Tier 1 + Tier 3 gracefully.
-- **One-shot overflow retry:** `overflowRetried` resets per user turn, so each turn gets at most one emergency retry.
-- **Emergency target is 60%:** Aggressive enough that the retry reliably succeeds even if the estimator is off.
-- **Observability:** Spans are emitted for `context.compact`, `context.compact_failed`, `context.sliding_window`, and `context.small_model_unavailable`.
-
----
-
-## Source map
-
-| File | Responsibility |
-|---|---|
-| `context/context_manager.dart` | Master orchestrator: `prepareForLlm`, `emergencyTrim`, `forceCompact` |
-| `context/context_budget.dart` | Token budget math from model definition |
-| `context/context_estimator.dart` | Character-heuristic estimation + EMA calibration |
-| `context/context_config.dart` | Configuration value object |
-| `context/tool_result_trimmer.dart` | Tier 1: truncate old large tool results |
-| `context/conversation_compactor.dart` | Tier 2: summarize with small model |
-| `context/sliding_window_trimmer.dart` | Tier 3: drop oldest complete turns |
-| `context/overflow_handler.dart` | Provider-specific overflow error classification |
-| `agent/agent_core.dart` | Integration point: calls `prepareForLlm` and handles overflow retry |
-| `app.dart` | `/compact` slash command registration |
+Forces compaction immediately (only when idle), persists the checkpoint to `conversation.jsonl`, records compaction token usage under role `compaction`, resets the thrashing breaker, and prints the token reduction and tracked file count.

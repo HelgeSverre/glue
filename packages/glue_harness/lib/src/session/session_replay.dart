@@ -63,6 +63,7 @@ SessionReplay replayEventsIntoAgent(
   String? firstAssistantMessage;
   String? latestAssistantMessage;
   final toolNames = <String>[];
+  CompactionRecord? latestCompaction;
 
   String? pendingAssistantText;
   var pendingToolCalls = <ToolCall>[];
@@ -129,6 +130,12 @@ SessionReplay replayEventsIntoAgent(
           );
         }
 
+      case NormalizedSessionEventKind.compaction:
+        flushPending();
+        if (event.compactionRecord != null) {
+          latestCompaction = event.compactionRecord;
+        }
+
       case NormalizedSessionEventKind.subagentSpawned:
       case NormalizedSessionEventKind.subagentEvent:
       case NormalizedSessionEventKind.subagentCompleted:
@@ -145,6 +152,13 @@ SessionReplay replayEventsIntoAgent(
   // next request. Repair the replayed history the same way the cancel path
   // does before we hand it back to the model (H2).
   agent.ensureToolResultsComplete();
+
+  // Restore the latest durable compaction checkpoint so resumed/forked
+  // sessions pick up from the compacted projection instead of immediately
+  // overflowing on turn 1.
+  if (latestCompaction != null) {
+    agent.contextManager?.restoreCompaction(latestCompaction);
+  }
 
   return SessionReplay(
     entries: normalized,

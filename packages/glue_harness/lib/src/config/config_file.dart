@@ -18,6 +18,7 @@ class ConfigFile with ConfigFileMappable {
   final DockerSectionConfig? docker;
   final WebSectionConfig? web;
   final ObservabilitySectionConfig? observability;
+  final ContextSectionConfig? context;
   final Map<String, dynamic>? mcp;
   final String? runtime;
   final SkillsSectionConfig? skills;
@@ -36,6 +37,7 @@ class ConfigFile with ConfigFileMappable {
     this.docker,
     this.web,
     this.observability,
+    this.context,
     this.mcp,
     this.runtime,
     this.skills,
@@ -254,4 +256,23 @@ class SkillsSectionConfig with SkillsSectionConfigMappable {
   final List<String>? paths;
 
   const SkillsSectionConfig({this.paths});
+}
+
+@MappableClass()
+class ContextSectionConfig with ContextSectionConfigMappable {
+  final bool? autoCompact;
+  final int? reserveTokens;
+  final int? keepRecentTokens;
+  final String? compactionModel;
+  final int? toolOutputMaxChars;
+  final int? toolOutputMaxLines;
+
+  const ContextSectionConfig({
+    this.autoCompact,
+    this.reserveTokens,
+    this.keepRecentTokens,
+    this.compactionModel,
+    this.toolOutputMaxChars,
+    this.toolOutputMaxLines,
+  });
 }

@@ -25,6 +25,7 @@ export 'package:glue_core/src/agent_event.dart';
 export 'package:glue_core/src/app_constants.dart';
 export 'package:glue_core/src/best_effort.dart';
 export 'package:glue_core/src/content_part.dart';
+export 'package:glue_core/src/context_config.dart';
 export 'package:glue_core/src/glue_home.dart';
 export 'package:glue_core/src/ids.dart';
 export 'package:glue_core/src/llm_client.dart';

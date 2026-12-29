@@ -65,6 +65,19 @@ title_generation_enabled: true
 # `GLUE_ANTHROPIC_PROMPT_CACHE` overrides.
 anthropic_prompt_cache: true
 
+# Context-window compaction and oversized tool-output spill-to-disk.
+# Defaults scale automatically to the active model's context_window (e.g.
+# 16K reserve / 16K kept tail on 64K local models; 15% reserve / 20K tail on
+# 200K+ cloud models) and run cache-safe in-place compaction on the active
+# model. `GLUE_AUTO_COMPACT` overrides auto_compact.
+# context:
+#   auto_compact: true
+#   reserve_tokens: 16000          # omit for automatic scaling
+#   keep_recent_tokens: 20000      # omit for automatic scaling
+#   compaction_model: null         # omit to compact in-place on active model
+#   tool_output_max_chars: 40000   # spill larger tool outputs to session disk
+#   tool_output_max_lines: 1500
+
 # Maximum tool-output lines surfaced to the model from a single `bash` call.
 # Output beyond this is truncated; the model sees a "[output truncated]" tail.
 # bash:

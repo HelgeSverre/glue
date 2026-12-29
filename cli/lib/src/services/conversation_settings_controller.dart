@@ -1,5 +1,6 @@
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
+import 'package:path/path.dart' as p;
 
 enum SettingsChangeOrigin { user, sessionRestore }
 
@@ -53,7 +54,25 @@ class ConversationSettingsController {
   }) : _clientBuilder =
            clientBuilder ??
            ((config, prompt) =>
-               LlmClientFactory(config).createFromConfig(systemPrompt: prompt));
+               LlmClientFactory(config)
+                   .createFromConfig(systemPrompt: prompt)) {
+    _bindContextManager();
+  }
+
+  void _bindContextManager() {
+    final cm = agent.contextManager;
+    if (cm != null) {
+      cm.onCompacted = (record) {
+        ensureSession?.call();
+        session.logEvent('compaction', record.toJson());
+      };
+      cm.sessionDirProvider = () => session.currentStore?.sessionDir;
+    }
+    agent.transcriptPathProvider = () {
+      final dir = session.currentStore?.sessionDir;
+      return dir != null ? p.join(dir, 'conversation.jsonl') : null;
+    };
+  }
 
   final GlueConfig? Function() configGetter;
   final void Function(GlueConfig config) configSetter;
@@ -271,6 +290,22 @@ class ConversationSettingsController {
   String _apply(GlueConfig config, LlmClient llm, {required bool updateModel}) {
     agent.llm = llm;
     agent.modelId = config.activeModel.modelId;
+    if (updateModel) {
+      final activeDef = config
+          .catalogData
+          .providers[config.activeModel.providerId]
+          ?.models[config.activeModel.modelId];
+      agent.contextManager?.updateBudget(
+        ContextBudget.resolve(
+          modelDef: activeDef,
+          discoveredContextWindow: llm is ContextWindowAware
+              ? (llm as ContextWindowAware).contextWindow
+              : null,
+          config: config.contextConfig,
+        ),
+        systemPrompt: systemPrompt,
+      );
+    }
     configSetter(config);
     modelIdSetter(config.activeModel.modelId);
     try {

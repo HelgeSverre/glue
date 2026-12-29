@@ -75,6 +75,10 @@ class ShareTranscriptBuilder {
               nestingLevel: 0,
             ),
           );
+        case NormalizedSessionEventKind.compaction:
+          // Compaction checkpoints are internal projection boundaries; the
+          // exported transcript renders the full human conversation verbatim.
+          continue;
         case NormalizedSessionEventKind.subagentSpawned:
           final parent = resolveParent(event);
           final children = <ShareEntry>[];
