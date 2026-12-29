@@ -10,6 +10,10 @@ import FeatureStatus from "./components/FeatureStatus.vue";
 import ConfigSnippet from "./components/ConfigSnippet.vue";
 import InstallSnippet from "./components/InstallSnippet.vue";
 import Home from "./components/Home.vue";
+import RuntimesPage from "./components/pages/RuntimesPage.vue";
+import WebToolsPage from "./components/pages/WebToolsPage.vue";
+import ModelsPage from "./components/pages/ModelsPage.vue";
+import SessionsPage from "./components/pages/SessionsPage.vue";
 
 const theme: Theme = {
   extends: DefaultTheme,
@@ -22,6 +26,10 @@ const theme: Theme = {
     app.component("ConfigSnippet", ConfigSnippet);
     app.component("InstallSnippet", InstallSnippet);
     app.component("Home", Home);
+    app.component("RuntimesPage", RuntimesPage);
+    app.component("WebToolsPage", WebToolsPage);
+    app.component("ModelsPage", ModelsPage);
+    app.component("SessionsPage", SessionsPage);
   },
 };
 

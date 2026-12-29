@@ -6,7 +6,11 @@ const { frontmatter } = useData();
 const route = useRoute();
 const menuOpen = ref(false);
 
-const isHome = computed(() => frontmatter.value.pageClass === "page-home");
+const isCustomPage = computed(
+  () =>
+    frontmatter.value.pageClass === "page-home" ||
+    frontmatter.value.layout === "page",
+);
 
 const primaryNav = [
   { idx: "1", label: "Docs", href: "/docs/getting-started/installation" },
@@ -163,7 +167,7 @@ watch(
 
     <!-- Main editorial canvas -->
     <div class="ms-main">
-      <div v-if="isHome" class="ms-inner ms-inner-home">
+      <div v-if="isCustomPage" class="ms-inner ms-inner-home">
         <slot />
       </div>
       <article v-else class="ms-inner ms-doc vp-doc">

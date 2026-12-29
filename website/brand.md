@@ -7,121 +7,184 @@ aside: false
 outline: false
 ---
 
+<script setup>
+import { ref } from 'vue'
+
+const copiedHex = ref(null)
+const swatches = [
+  { role: 'Accent', hex: '#FACC15', darkText: true },
+  { role: 'Canvas', hex: '#09090B', darkText: false },
+  { role: 'Surface', hex: '#0F0F13', darkText: false },
+  { role: 'Border', hex: '#1D1D24', darkText: false },
+  { role: 'Text', hex: '#ECECF0', darkText: true },
+  { role: 'Muted', hex: '#9A9AA8', darkText: true },
+  { role: 'Success', hex: '#4ADE80', darkText: true },
+  { role: 'Error', hex: '#F87171', darkText: true },
+]
+
+async function copyHex(hex) {
+  try {
+    await navigator.clipboard.writeText(hex)
+    copiedHex.value = hex
+    setTimeout(() => { if (copiedHex.value === hex) copiedHex.value = null }, 1200)
+  } catch {}
+}
+</script>
+
 # Brand
 
-Glue's visual identity is intentionally quiet. The product is a terminal agent —
-the marks and the website get out of its way.
+Glue's visual identity stays out of the product's way. Written **Glue** (never
+all-caps); the CLI binary is `glue`.
 
-## Name
+## Marks & wordmarks
 
-Written **Glue**. Never all-caps, never stylized. The CLI binary is `glue`.
-
-## Mark
-
-<div class="brand-row">
-  <figure>
-    <img src="/brand/symbol-yellow.svg" alt="Glue symbol (yellow)" width="96" height="96" />
-    <figcaption>Symbol · yellow</figcaption>
+<div class="b-grid">
+  <figure class="b-tile b-dark">
+    <img src="/brand/symbol-yellow.svg" alt="Glue symbol yellow" width="64" height="64" />
+    <figcaption><a href="/brand/symbol-yellow.svg">symbol-yellow.svg</a></figcaption>
   </figure>
-  <figure>
-    <img src="/brand/symbol-dark.svg" alt="Glue symbol (dark)" width="96" height="96" />
-    <figcaption>Symbol · dark</figcaption>
+  <figure class="b-tile b-light">
+    <img src="/brand/symbol-dark.svg" alt="Glue symbol dark" width="64" height="64" />
+    <figcaption><a href="/brand/symbol-dark.svg">symbol-dark.svg</a></figcaption>
   </figure>
-  <figure>
-    <img src="/brand/symbol-white.svg" alt="Glue symbol (white)" width="96" height="96" />
-    <figcaption>Symbol · white</figcaption>
+  <figure class="b-tile b-dark">
+    <img src="/brand/symbol-white.svg" alt="Glue symbol white" width="64" height="64" />
+    <figcaption><a href="/brand/symbol-white.svg">symbol-white.svg</a></figcaption>
   </figure>
-</div>
-
-## Wordmark
-
-<div class="brand-row">
-  <figure>
-    <img src="/brand/wordmark-yellow.svg" alt="Glue wordmark (yellow)" height="40" />
-    <figcaption>Wordmark · yellow</figcaption>
+  <figure class="b-tile b-dark">
+    <img src="/brand/wordmark-yellow.svg" alt="Glue wordmark yellow" height="32" />
+    <figcaption><a href="/brand/wordmark-yellow.svg">wordmark-yellow.svg</a></figcaption>
   </figure>
-  <figure>
-    <img src="/brand/wordmark-dark.svg" alt="Glue wordmark (dark)" height="40" />
-    <figcaption>Wordmark · dark</figcaption>
+  <figure class="b-tile b-light">
+    <img src="/brand/wordmark-dark.svg" alt="Glue wordmark dark" height="32" />
+    <figcaption><a href="/brand/wordmark-dark.svg">wordmark-dark.svg</a></figcaption>
   </figure>
-  <figure>
-    <img src="/brand/wordmark-white.svg" alt="Glue wordmark (white)" height="40" />
-    <figcaption>Wordmark · white</figcaption>
+  <figure class="b-tile b-dark">
+    <img src="/brand/wordmark-white.svg" alt="Glue wordmark white" height="32" />
+    <figcaption><a href="/brand/wordmark-white.svg">wordmark-white.svg</a></figcaption>
   </figure>
 </div>
 
-## Color
+## Palette
 
-Yellow is an **accent**, not decoration. Use it sparingly for focus states,
-primary actions, and the mark itself. Everything else stays on quiet obsidian
-neutrals with dimmed hairline borders and no decorative left accent stripes.
+Yellow is an **accent**, not decoration — reserved for focus states, marks, and
+primary actions. Click any swatch to copy its hex value.
 
-| Role                 | Hex                        |
-| -------------------- | -------------------------- |
-| Accent               | `#FACC15`                  |
-| Accent soft          | `rgba(250, 204, 21, 0.12)` |
-| Canvas (dark)        | `#09090B`                  |
-| Surface (dark)       | `#0F0F13`                  |
-| Surface (light)      | `#FFFFFF`                  |
-| Text primary (dark)  | `#ECECF0`                  |
-| Text primary (light) | `#111111`                  |
-| Divider              | `#1D1D24`                  |
-| Success              | `#4ADE80`                  |
-| Warning              | `#EAB308`                  |
-| Error                | `#F87171`                  |
-| Info                 | `#60A5FA`                  |
+<div class="swatch-grid">
+  <button
+    v-for="s in swatches"
+    :key="s.hex"
+    type="button"
+    class="swatch"
+    @click="copyHex(s.hex)"
+  >
+    <span class="swatch-chip" :style="{ background: s.hex }" />
+    <span class="swatch-meta">
+      <strong>{{ s.role }}</strong>
+      <code>{{ copiedHex === s.hex ? 'copied ✓' : s.hex }}</code>
+    </span>
+  </button>
+</div>
 
-## Typography
+## Typography & voice
 
-- **Inter** — body text (400 / 500 / 600).
-- **JetBrains Mono** — code, terminal blocks, monospace labels.
-
-Do not use uppercase styling on headings. Do not stretch letter-spacing. The
-default theme metrics are the canonical ones.
+- **JetBrains Mono** — display headlines, code, terminal blocks, monospace labels.
+- **Inter** — readable prose and descriptions.
+- Say what Glue does; prefer commands and examples over hype. Avoid decorative left accent stripes.
 
 <!--@include: ./generated/brand-tokens.md-->
 
-## Voice
-
-- Say what Glue does; show commands and config; avoid marketing hype.
-- Prefer examples over claims.
-- Admit what is local, what is Docker, what is future work.
-
-Banned words: _autonomous developer_, _10x_, _magic_, _revolutionary_.
-
-## Downloads
-
-- [`symbol-yellow.svg`](/brand/symbol-yellow.svg) · [`symbol-dark.svg`](/brand/symbol-dark.svg) · [`symbol-white.svg`](/brand/symbol-white.svg)
-- [`wordmark-yellow.svg`](/brand/wordmark-yellow.svg) · [`wordmark-dark.svg`](/brand/wordmark-dark.svg) · [`wordmark-white.svg`](/brand/wordmark-white.svg)
-- [`logo-yellow.svg`](/brand/logo-yellow.svg) · [`logo-dark-bg.svg`](/brand/logo-dark-bg.svg) · [`logo-light-bg.svg`](/brand/logo-light-bg.svg)
-
 <style scoped>
-.brand-row {
-  display: flex;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-  padding: 1rem 1.25rem;
-  background: var(--vp-c-bg-soft);
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  margin: 1rem 0;
+.b-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-inline-start: 1px solid var(--vp-c-divider);
+  border-block-start: 1px solid var(--vp-c-divider);
+  margin: 1.5rem 0;
 }
 
-.brand-row figure {
+@media (max-width: 720px) {
+  .b-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.b-tile {
   margin: 0;
-  text-align: center;
+  border-inline-end: 1px solid var(--vp-c-divider);
+  border-block-end: 1px solid var(--vp-c-divider);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2rem 1rem 0.85rem;
+  gap: 1.5rem;
 }
 
-.brand-row figcaption {
-  margin-top: 0.5rem;
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.75rem;
-  color: var(--vp-c-text-3);
-}
+.b-dark { background: #0f0f13; }
+.b-light { background: #f4f4f6; }
 
-.brand-row img {
+.b-tile img {
   display: block;
   max-width: 100%;
   height: auto;
+}
+
+.b-tile figcaption {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+}
+
+.b-light figcaption a { color: #18181b; }
+
+.swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-inline-start: 1px solid var(--vp-c-divider);
+  border-block-start: 1px solid var(--vp-c-divider);
+  margin: 1.5rem 0;
+}
+
+@media (max-width: 720px) {
+  .swatch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.swatch {
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-inline-end: 1px solid var(--vp-c-divider);
+  border-block-end: 1px solid var(--vp-c-divider);
+  background: #0f0f13;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.swatch-chip {
+  display: block;
+  inline-size: 100%;
+  block-size: 56px;
+  border-block-end: 1px solid var(--vp-c-divider);
+}
+
+.swatch-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.65rem 0.75rem;
+  gap: 0.5rem;
+}
+
+.swatch-meta strong {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--vp-c-text-1);
+}
+
+.swatch-meta code {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  color: var(--vp-c-text-3);
+  background: transparent;
+  padding: 0;
 }
 </style>

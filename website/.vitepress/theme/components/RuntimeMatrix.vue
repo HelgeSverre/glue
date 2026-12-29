@@ -116,7 +116,7 @@ function cellLabel(c: Cell) {
 .rm-table td {
   border-bottom: 1px solid var(--vp-c-divider);
   border-inline-end: 1px solid var(--vp-c-divider);
-  padding: 0.55rem 0.7rem;
+  padding: 0.5rem 0.58rem;
   text-align: center;
   vertical-align: middle;
 }
@@ -141,8 +141,17 @@ function cellLabel(c: Cell) {
 }
 
 .rm-table th:first-child {
-  min-inline-size: 185px;
-  max-inline-size: 240px;
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  background: var(--glue-surface);
+  min-inline-size: 168px;
+  max-inline-size: 210px;
+}
+
+.rm-table thead th:first-child {
+  background: var(--glue-canvas);
+  z-index: 3;
 }
 
 .rm-cap-head {

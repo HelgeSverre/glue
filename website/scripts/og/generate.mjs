@@ -146,10 +146,10 @@ const DEFAULTS = {
 // frontmatter title (which would read like a doc heading).
 const ROUTE_OVERRIDES = {
   "/": {
-    eyebrow: "GLUE · TERMINAL CODING AGENT",
-    title: "A small coding agent for the terminal.",
+    eyebrow: "GLUE · LOCAL CODING AGENT",
+    title: "The local coding agent.",
     subtitle:
-      "Edits files, runs shell, drives a browser. Runs on your host or in a Docker sandbox.",
+      "Edits code, runs shell, drives a browser. Terminal TUI, local glue web UI, and ACP server.",
   },
 };
 
