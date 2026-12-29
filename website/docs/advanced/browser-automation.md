@@ -129,12 +129,11 @@ doesn't touch your host:
 | High-volume scraping              | `daytona` / `sprites` / `modal` runtime + `steel` / `browserbase` browser |
 | Agent-driven multi-step workflows | Any runtime + `steel`, `browserbase`, `anchor`, or `hyperbrowser`         |
 
-## Providers we're evaluating
+## Providers under evaluation
 
-More backend options are tracked in the backlog — see
-[TASK-28: Evaluate and add new browser-automation providers](https://github.com/helgesverre/glue/blob/main/backlog/tasks/task-28%20-%20Evaluate-and-add-browser-automation-providers.md).
-Next up: a first-party platform browser (Cloudflare Browser Rendering) and
-a residential-proxy scraping backend (Bright Data Scraping Browser).
+Additional browser backends under consideration include first-party platform
+browsers (such as Cloudflare Browser Rendering) and residential-proxy scraping
+browsers (such as Bright Data Scraping Browser).
 
 ## See also
 

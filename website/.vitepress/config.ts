@@ -127,7 +127,7 @@ export default defineConfig({
   title: "Glue",
   titleTemplate: ":title · Glue",
   description:
-    "A small terminal coding agent. Edits files, runs shell, drives a browser when the task calls for it. Runs on your host or in a Docker sandbox.",
+    "A small coding agent for the terminal — with a local Web UI and ACP server. Edits files, runs shell, drives a browser when needed, and runs on host, Docker, or cloud sandboxes.",
   cleanUrls: true,
   lastUpdated: false,
   appearance: "force-dark",
@@ -149,7 +149,7 @@ export default defineConfig({
       "link",
       { rel: "icon", type: "image/svg+xml", href: "/brand/symbol-yellow.svg" },
     ],
-    ["meta", { name: "theme-color", content: "#0A0A0B" }],
+    ["meta", { name: "theme-color", content: "#09090B" }],
 
     // OpenGraph / Twitter defaults. transformPageData below fills in the
     // per-page title, description, url, and image.
@@ -170,7 +170,7 @@ export default defineConfig({
     const description =
       (pageData.description as string | undefined) ??
       pageData.frontmatter.description ??
-      "A small terminal coding agent. Edits files, runs shell, drives a browser when the task calls for it. Runs on your host or in a Docker sandbox.";
+      "A small coding agent for the terminal — with a local Web UI and ACP server. Edits files, runs shell, drives a browser when needed, and runs on host, Docker, or cloud sandboxes.";
 
     const slug = ogSlugFor(pageData.relativePath);
     const ogImage = `https://getglue.dev/og/${slug}.png`;
@@ -208,6 +208,7 @@ export default defineConfig({
       {
         text: "Concepts",
         items: [
+          { text: "Web UI", link: "/docs/using-glue/web-ui" },
           { text: "Runtimes", link: "/runtimes" },
           { text: "Models", link: "/models" },
           { text: "Web Tools", link: "/web" },

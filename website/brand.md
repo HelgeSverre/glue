@@ -52,22 +52,24 @@ Written **Glue**. Never all-caps, never stylized. The CLI binary is `glue`.
 
 ## Color
 
-Yellow is an **accent**, not decoration. Use it for focus states, the
-`shipping` status pill, and the mark itself. Everything else is neutral.
+Yellow is an **accent**, not decoration. Use it sparingly for focus states,
+primary actions, and the mark itself. Everything else stays on quiet obsidian
+neutrals with dimmed hairline borders and no decorative left accent stripes.
 
 | Role                 | Hex                        |
 | -------------------- | -------------------------- |
 | Accent               | `#FACC15`                  |
 | Accent soft          | `rgba(250, 204, 21, 0.12)` |
-| Surface (dark)       | `#0A0A0B`                  |
+| Canvas (dark)        | `#09090B`                  |
+| Surface (dark)       | `#0F0F13`                  |
 | Surface (light)      | `#FFFFFF`                  |
-| Text primary (dark)  | `#E6E6E6`                  |
+| Text primary (dark)  | `#ECECF0`                  |
 | Text primary (light) | `#111111`                  |
-| Divider              | `#222326`                  |
-| Success              | `#22C55E`                  |
+| Divider              | `#1D1D24`                  |
+| Success              | `#4ADE80`                  |
 | Warning              | `#EAB308`                  |
-| Error                | `#EF4444`                  |
-| Info                 | `#3B82F6`                  |
+| Error                | `#F87171`                  |
+| Info                 | `#60A5FA`                  |
 
 ## Typography
 

@@ -27,46 +27,54 @@ function cellLabel(c: Cell) {
 </script>
 
 <template>
-  <div class="rm-wrap">
-    <table class="rm-table">
-      <caption v-if="caption" class="rm-caption">
-        {{
-          caption
-        }}
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Runtime</th>
-          <th
-            v-for="cap in capabilities"
-            :key="cap"
-            scope="col"
-            class="rm-cap-head"
-          >
-            {{ cap }}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="row in rows" :key="row.runtime">
-          <th scope="row" class="rm-row-head">
-            <div class="rm-runtime">{{ row.runtime }}</div>
-            <div v-if="row.status" class="rm-status" :data-status="row.status">
-              {{ row.status }}
-            </div>
-            <div v-if="row.notes" class="rm-notes">{{ row.notes }}</div>
-          </th>
-          <td
-            v-for="cap in capabilities"
-            :key="cap"
-            :data-cell="row.capabilities[cap] ?? 'no'"
-            :title="`${row.runtime} · ${cap}: ${row.capabilities[cap] ?? 'no'}`"
-          >
-            {{ cellLabel(row.capabilities[cap] ?? "no") }}
-          </td>
-        </tr>
-      </tbody>
-    </table>
+  <div class="rm-shell">
+    <div class="rm-wrap">
+      <table class="rm-table">
+        <caption v-if="caption" class="rm-caption">
+          {{
+            caption
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Runtime</th>
+            <th
+              v-for="cap in capabilities"
+              :key="cap"
+              scope="col"
+              class="rm-cap-head"
+            >
+              {{ cap }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in rows" :key="row.runtime">
+            <th scope="row" class="rm-row-head">
+              <div class="rm-runtime-row">
+                <span class="rm-runtime">{{ row.runtime }}</span>
+                <span
+                  v-if="row.status"
+                  class="rm-status"
+                  :data-status="row.status"
+                >
+                  {{ row.status }}
+                </span>
+              </div>
+              <div v-if="row.notes" class="rm-notes">{{ row.notes }}</div>
+            </th>
+            <td
+              v-for="cap in capabilities"
+              :key="cap"
+              :data-cell="row.capabilities[cap] ?? 'no'"
+              :title="`${row.runtime} · ${cap}: ${row.capabilities[cap] ?? 'no'}`"
+            >
+              {{ cellLabel(row.capabilities[cap] ?? "no") }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div class="rm-legend" aria-label="Legend">
       <span><b>✓</b> yes</span>
       <span><b>◐</b> partial</span>
@@ -77,61 +85,96 @@ function cellLabel(c: Cell) {
 </template>
 
 <style scoped>
+.rm-shell {
+  margin: 1rem 0 1.5rem;
+}
+
 .rm-wrap {
   overflow-x: auto;
-  margin: 1rem 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--glue-surface);
 }
 
 .rm-table {
-  width: 100%;
+  inline-size: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  margin: 0;
 }
 
 .rm-caption {
   caption-side: bottom;
   text-align: left;
-  padding-top: 0.5rem;
+  padding: 0.6rem 0.85rem;
+  border-top: 1px solid var(--vp-c-divider);
   color: var(--vp-c-text-3);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .rm-table th,
 .rm-table td {
-  border: 1px solid var(--vp-c-divider);
+  border-bottom: 1px solid var(--vp-c-divider);
+  border-inline-end: 1px solid var(--vp-c-divider);
   padding: 0.55rem 0.7rem;
   text-align: center;
   vertical-align: middle;
 }
 
+.rm-table th:last-child,
+.rm-table td:last-child {
+  border-inline-end: none;
+}
+
+.rm-table tbody tr:last-child th,
+.rm-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.rm-table tbody tr:hover th,
+.rm-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.rm-table thead th {
+  background: var(--glue-canvas);
+}
+
 .rm-table th:first-child {
-  width: 200px;
-  min-width: 180px;
-  max-width: 220px;
+  min-inline-size: 185px;
+  max-inline-size: 240px;
 }
 
 .rm-cap-head {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--vp-c-text-3);
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
 .rm-row-head {
   text-align: left;
+  font-weight: 400;
+}
+
+.rm-runtime-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
 }
 
 .rm-runtime {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.84rem;
   font-weight: 600;
+  color: var(--vp-c-text-1);
 }
 
 .rm-status {
-  display: inline-block;
-  margin-top: 0.15rem;
   font-family: var(--vp-font-family-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--vp-c-text-3);
   text-transform: lowercase;
 }
@@ -142,14 +185,12 @@ function cellLabel(c: Cell) {
 .rm-status[data-status="experimental"] {
   color: var(--glue-accent);
 }
-.rm-status[data-status="planned"] {
-  color: var(--vp-c-text-3);
-}
 
 .rm-notes {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--vp-c-text-3);
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
+  line-height: 1.4;
 }
 
 .rm-table td[data-cell="yes"] {
@@ -159,24 +200,23 @@ function cellLabel(c: Cell) {
 .rm-table td[data-cell="partial"] {
   color: var(--glue-accent);
 }
-.rm-table td[data-cell="planned"] {
-  color: var(--vp-c-text-3);
-}
+.rm-table td[data-cell="planned"],
 .rm-table td[data-cell="no"] {
   color: var(--vp-c-text-3);
 }
 
 .rm-legend {
-  margin-top: 0.5rem;
+  margin-top: 0.55rem;
   display: flex;
   gap: 1rem;
+  flex-wrap: wrap;
   font-family: var(--vp-font-family-mono);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--vp-c-text-3);
 }
 
 .rm-legend b {
-  margin-right: 0.3rem;
+  margin-inline-end: 0.3rem;
   color: var(--vp-c-text-2);
 }
 </style>

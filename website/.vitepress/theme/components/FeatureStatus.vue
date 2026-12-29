@@ -16,40 +16,35 @@ defineProps<{
 .fs-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
+  gap: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
   font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-size: 0.7rem;
+  font-weight: 500;
   line-height: 1.4;
   border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
+  background: var(--glue-surface);
   color: var(--vp-c-text-2);
   vertical-align: baseline;
   text-transform: lowercase;
-  letter-spacing: 0.02em;
 }
 
 .fs-dot {
-  width: 6px;
-  height: 6px;
+  inline-size: 5px;
+  block-size: 5px;
   border-radius: 50%;
   background: currentColor;
 }
 
 .fs-pill[data-status="shipping"] {
   color: var(--glue-success);
-  border-color: color-mix(
-    in srgb,
-    var(--glue-success) 35%,
-    var(--vp-c-divider)
-  );
+  border-color: color-mix(in srgb, var(--glue-success) 26%, var(--vp-c-divider));
 }
 
 .fs-pill[data-status="experimental"] {
   color: var(--glue-accent);
-  border-color: color-mix(in srgb, var(--glue-accent) 40%, var(--vp-c-divider));
+  border-color: color-mix(in srgb, var(--glue-accent) 28%, var(--vp-c-divider));
 }
 
 .fs-pill[data-status="planned"] {

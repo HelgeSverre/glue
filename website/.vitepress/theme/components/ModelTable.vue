@@ -12,20 +12,9 @@ defineProps<{
   caption?: string;
 }>();
 
-const CAP_ICONS: Record<string, string> = {
-  chat: "💬",
-  tools: "🔧",
-  vision: "👁",
-  files: "📎",
-  json: "{}",
-  reasoning: "🧠",
-  coding: "⌨",
-  local: "🖥",
-  browser: "🌐",
-};
-
-function capIcon(cap: string) {
-  return CAP_ICONS[cap] ?? cap;
+function displayCaps(caps?: string[]) {
+  if (!caps) return [];
+  return caps.filter((c) => c !== "chat");
 }
 </script>
 
@@ -40,7 +29,6 @@ function capIcon(cap: string) {
       <thead>
         <tr>
           <th scope="col">Model</th>
-          <th scope="col">Provider</th>
           <th scope="col">Capabilities</th>
           <th scope="col">Notes</th>
         </tr>
@@ -57,16 +45,13 @@ function capIcon(cap: string) {
               >★</span
             >
           </td>
-          <td>{{ m.provider }}</td>
           <td class="mt-caps">
             <span
-              v-for="c in m.capabilities ?? []"
+              v-for="c in displayCaps(m.capabilities)"
               :key="c"
               class="mt-cap"
-              :title="c"
+              >{{ c }}</span
             >
-              {{ capIcon(c) }}
-            </span>
           </td>
           <td class="mt-notes">{{ m.notes ?? "" }}</td>
         </tr>
@@ -78,65 +63,92 @@ function capIcon(cap: string) {
 <style scoped>
 .mt-wrap {
   overflow-x: auto;
-  margin: 1rem 0;
+  margin: 1rem 0 1.5rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--glue-surface);
 }
 
 .mt-table {
-  width: 100%;
+  inline-size: 100%;
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
+  margin: 0;
 }
 
 .mt-caption {
   caption-side: bottom;
   text-align: left;
-  padding-top: 0.5rem;
+  padding: 0.6rem 0.85rem;
+  border-top: 1px solid var(--vp-c-divider);
   color: var(--vp-c-text-3);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .mt-table th,
 .mt-table td {
   border-bottom: 1px solid var(--vp-c-divider);
-  padding: 0.6rem 0.75rem;
+  padding: 0.65rem 0.85rem;
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
+}
+
+.mt-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.mt-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.015);
 }
 
 .mt-table th {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: var(--vp-c-text-3);
-  font-weight: 600;
+  font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
+  background: var(--glue-canvas);
+}
+
+.mt-id {
+  white-space: nowrap;
 }
 
 .mt-id code {
   font-family: var(--vp-font-family-mono);
-  background: var(--vp-c-bg-soft);
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  background: transparent;
+  padding: 0;
+  color: var(--vp-c-text-1);
   font-size: 0.82rem;
 }
 
 .mt-badge {
-  margin-left: 0.35rem;
+  margin-inline-start: 0.4rem;
   color: var(--glue-accent);
+  font-size: 0.78rem;
 }
 
 .mt-caps {
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
 }
 
 .mt-cap {
-  display: inline-block;
-  margin-right: 0.4rem;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 4px;
+  padding: 0.08rem 0.38rem;
 }
 
 .mt-notes {
   color: var(--vp-c-text-2);
-  font-size: 0.85rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
 }
 </style>

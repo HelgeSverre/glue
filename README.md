@@ -45,7 +45,6 @@ Run `glue web` to open a loopback-authenticated browser workspace (`http://127.0
 | [`schemas/`](schemas/)     | JSON Schemas for persisted session metadata (`meta-v5`) and transcript events (`conversation-event-v1`)    |
 | [`website/`](website/)     | Unified marketing + docs site (VitePress) — served at `getglue.dev`                                        |
 | [`docs/`](docs/)           | Canonical reference docs (`docs/reference/models.yaml`, config, sessions, TUI), architecture notes & ADRs  |
-| [`backlog/`](backlog/)     | Backlog.md task and milestone tracking                                                                     |
 
 ## Quick start
 

@@ -146,7 +146,7 @@ Everything else you need to wire Glue into your setup.
 <h3>Local Web UI</h3>
 <FeatureStatus status="shipping" />
 </div>
-<p>Run <code>glue web</code> to open a local browser workspace on port <code>4583</code> backed by the exact same harness — browse and replay sessions, review diffs, attach images, and manage providers.</p>
+<p>Run <code>glue web</code> to open a local browser workspace on port <code>4583</code> backed by the exact same harness — browse and replay sessions, review diffs, attach images, and manage providers. <a href="/docs/using-glue/web-ui">Web UI guide →</a></p>
 </article>
 
 <article class="feature-card">
@@ -241,27 +241,26 @@ margin: 0.75rem 0 0;
 
 .feature-card {
 border: 1px solid var(--vp-c-divider);
-border-radius: 10px;
-padding: 1.5rem 1.5rem 1.35rem;
-background: var(--vp-c-bg-soft, #16171A);
-transition: border-color 150ms ease, transform 150ms ease, background 150ms ease;
-min-height: 168px;
+border-radius: 6px;
+padding: 1.25rem 1.35rem;
+background: var(--glue-surface);
+transition: border-color 140ms ease;
+min-height: 152px;
 display: grid;
 grid-template-rows: auto auto 1fr;
-gap: 0.6rem;
+gap: 0.5rem;
 }
 
 .feature-card:hover {
-border-color: color-mix(in srgb, var(--glue-accent) 35%, var(--vp-c-divider));
-transform: translateY(-1px);
+border-color: var(--glue-border-strong);
 }
 
 .fc-icon {
 font-family: var(--vp-font-family-mono);
-font-size: 1.6rem;
+font-size: 0.95rem;
 line-height: 1;
-color: var(--glue-accent);
-margin-bottom: 0.15rem;
+color: var(--vp-c-text-3);
+margin-bottom: 0.1rem;
 }
 
 .fc-head {

@@ -2,6 +2,8 @@
 
 `glue web` launches a local browser-based workspace backed by the same Glue harness, tools, runtimes, and session store as the terminal TUI. All static HTML, CSS, and JavaScript assets are compiled directly into the `glue` binary.
 
+![Glue Web UI workspace showing project-grouped sessions, inline image attachment, unified diff, and live Context & Stats panel](/media/glue-web.png)
+
 ## Quick start
 
 ```bash
@@ -64,6 +66,8 @@ Toggle the collapsible **Context & Stats** card from the top bar (`⌘.`) to ins
 
 - **`/skills` modal:** Open the Skills dialog (or run `/skills [name|diagnostics]`) to browse, filter, and activate discovered Agent Skills, and inspect cause-grouped discovery diagnostics.
 - **In-browser provider auth:** `glue web` starts even if no provider credentials are configured yet. Open the **Providers** dialog to enter API keys, run OAuth device-code sign-in (such as GitHub Copilot), test connections, or disconnect stored credentials in `~/.glue/credentials.json`.
+
+![Glue Web UI Skills modal showing discovered project skills, filter input, and activation control](/media/glue-web-skills.png)
 
 ## See also
 

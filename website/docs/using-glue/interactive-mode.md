@@ -2,6 +2,8 @@
 
 Glue runs as an interactive terminal UI. Type messages, run slash commands, attach files or images, or switch into bash mode (`!`). Responses stream in real time, independent tool calls execute in parallel, and you can queue follow-up prompts while the agent is busy.
 
+![Glue interactive TUI showing live thinking, in-place tool calls, syntax-colored inline diff, and minimal B2 status footer](/media/glue-tui-chat.png)
+
 ## Slash Commands
 
 | Command     | Aliases    | Description                                                                        |
