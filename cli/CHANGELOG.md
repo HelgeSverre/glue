@@ -4,6 +4,83 @@ All notable changes to Glue CLI will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
+### Added
+
+- **Cache-safe durable context compaction and `/compact [focus]`.** Long
+  multi-turn sessions now stay inside the active model's context window
+  without busting cloud prompt caches or local KV prefix caches:
+  - **Append-only prefix + execution-time spill-to-disk:** oversized tool
+    outputs (above `40,000` chars or `1,500` lines by default; `skill` tool
+    exempt) are truncated once at execution time with a head+tail preview
+    pointing to the full raw output saved under
+    `<sessionDir>/tool-outputs/`.
+  - **Hybrid anchor + delta token accounting:** tracks full billed occupancy
+    (`input + cache_read + cache_creation + output + reasoning`) from the
+    latest provider response plus local deltas for trailing messages and
+    images, updating budgets automatically when switching models via
+    `/model`.
+  - **In-place cache-safe compaction + progressive overflow fallback:**
+    auto-compacts at `contextWindow - reserveTokens` (`16K` reserve on 64K
+    local models; `15%` reserve on 200K+ cloud models) by appending the
+    structured checkpoint prompt onto the warm active prefix, falling back
+    to 4-level progressive transcript degradation and reactive shrink steps
+    if a request overflows.
+  - **Anchored iterative checkpoints + deterministic artifact ledger:**
+    consolidates prior checkpoints across 6 structured sections with a
+    prompt-injection guard, tracks `<read-files>`, `<modified-files>`,
+    `<active-skills>`, and `<transcript-path>` deterministically, strips
+    invalidated reasoning artifacts across the compaction boundary, and
+    supports single-user multi-tool split turns.
+  - **Durable persistence:** compaction checkpoints are saved as append-only
+    `compaction` events in `conversation.jsonl` and restored automatically
+    on `/resume`, `--continue`, and `/fork` without mutating raw history.
+  - **Manual control & configuration:** run `/compact [optional focus]` when
+    idle, or tune `context:` settings (`auto_compact`, `reserve_tokens`,
+    `keep_recent_tokens`, `compaction_model`, `tool_output_max_chars`,
+    `tool_output_max_lines`) in `~/.glue/config.yaml` (`GLUE_AUTO_COMPACT`
+    env override).
+  - **Reactive overflow recovery:** classifies context-window and `413`
+    payload overflows across Anthropic, OpenAI, Gemini, Ollama, Malm,
+    Bedrock, Groq, xAI, and llama.cpp (excluding rate-limit/throttling 429s)
+    for one-shot compact-and-retry, guarded by a thrashing circuit breaker.
+
+### Changed
+
+- **Dart SDK 3.14.5 & dependency refresh.** Upgraded workspace SDK constraints
+  to `>=3.14.0 <4.0.0`, refreshed all workspace Dart and website npm
+  dependencies, and completed the monorepo decomposition pass (extracting
+  `glue_jsonrpc`, transcript replay, headless `PrintRunner`, and modular
+  `doctor`/`session`/`mcp`/`oauth` components).
+
+### Fixed
+
+- **Local `~/.glue/models.yaml` overlays accept minimal provider-only files
+  without clobbering bundled defaults (#80).** Local overlays may now omit
+  `version:` and `defaults:`, `defaults:` entries merge field-by-field
+  instead of clearing unset bundled defaults, and parse errors are surfaced
+  in `glue doctor`, startup notices, and unknown-provider config errors.
+
+- **OpenAI-compatible clients forward `max_output_tokens`, omit empty
+  `Authorization` headers, and surface `finish_reason: "length"` (#79).**
+  Requests now pass the model's configured output limit
+  (`max_completion_tokens` / `max_tokens` / `max_output_tokens`), skip
+  sending `Authorization: Bearer ` for unauthenticated local servers
+  (`auth: { api_key: none }`), emit a user-visible truncation notice when a
+  reply hits `finish_reason: "length"`, and fail explicitly if a tool call
+  is truncated mid-arguments.
+
+- **`--debug` logs successful OpenAI-compatible SSE HTTP spans (#78).**
+  `LoggingHttpClient` now finalizes and writes the HTTP span when a
+  downstream SSE reader cancels after `data: [DONE]` before EOF, fixing
+  0-byte `http-*.jsonl` logs.
+
+- **Headless `--print` / `--json` runs return accurate non-zero exit codes.**
+  Failed runs no longer exit `0`, bare `--resume` exits `64` (`EX_USAGE`),
+  missing or locked sessions exit `1`, and `--json` uses one unified
+  envelope across success and failure paths.
+
 ## [0.9.1] - 2026-10-08
 
 ### Added
