@@ -9,6 +9,8 @@ void main() {
         description: 'A test skill.',
         license: 'MIT',
         compatibility: 'any',
+        argumentHint: '<target>',
+        disableModelInvocation: true,
         allowedTools: ['Read', 'Bash'],
         metadata: {'author': 'me'},
         skillDir: '/s/test',
@@ -19,6 +21,8 @@ void main() {
       expect(meta.description, 'A test skill.');
       expect(meta.license, 'MIT');
       expect(meta.compatibility, 'any');
+      expect(meta.argumentHint, '<target>');
+      expect(meta.disableModelInvocation, isTrue);
       expect(meta.allowedTools, ['Read', 'Bash']);
       expect(meta.metadata, {'author': 'me'});
       expect(meta.skillDir, '/s/test');
@@ -85,15 +89,18 @@ void main() {
       );
     });
 
-    test('throws on missing name', () {
+    test('defaults missing name to directory with warning', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\ndescription: foo\n---\nbody',
+        '/s/x',
+        '/s/x/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, 'x');
+      expect(result.meta.description, 'foo');
       expect(
-        () => parseSkillFrontmatter(
-          '---\ndescription: foo\n---\nbody',
-          '/s/x',
-          '/s/x/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
+        result.warnings.map((w) => w.code),
+        contains('missing-skill-name'),
       );
     });
 
@@ -109,77 +116,128 @@ void main() {
       );
     });
 
-    test('throws on uppercase name', () {
+    test('throws on invalid YAML frontmatter', () {
       expect(
         () => parseSkillFrontmatter(
-          '---\nname: MySkill\ndescription: foo\n---\n',
-          '/s/MySkill',
-          '/s/MySkill/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
-      );
-    });
-
-    test('throws on name with consecutive hyphens', () {
-      expect(
-        () => parseSkillFrontmatter(
-          '---\nname: my--skill\ndescription: foo\n---\n',
-          '/s/my--skill',
-          '/s/my--skill/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
-      );
-    });
-
-    test('throws on name starting with hyphen', () {
-      expect(
-        () => parseSkillFrontmatter(
-          '---\nname: -skill\ndescription: foo\n---\n',
-          '/s/-skill',
-          '/s/-skill/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
-      );
-    });
-
-    test('throws on name not matching directory', () {
-      expect(
-        () => parseSkillFrontmatter(
-          '---\nname: skill-a\ndescription: foo\n---\n',
-          '/s/skill-b',
-          '/s/skill-b/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
-      );
-    });
-
-    test('throws on name exceeding 64 chars', () {
-      final longName = 'a' * 65;
-      expect(
-        () => parseSkillFrontmatter(
-          '---\nname: $longName\ndescription: foo\n---\n',
-          '/s/$longName',
-          '/s/$longName/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
-      );
-    });
-
-    test('throws on description exceeding 1024 chars', () {
-      final longDesc = 'a' * 1025;
-      expect(
-        () => parseSkillFrontmatter(
-          '---\nname: x\ndescription: $longDesc\n---\n',
+          '---\nname: [unclosed\n---\n',
           '/s/x',
           '/s/x/SKILL.md',
           SkillSource.global,
         ),
         throwsA(isA<SkillParseError>()),
+      );
+    });
+
+    test('throws on invalid allowed-tools type', () {
+      expect(
+        () => parseSkillFrontmatter(
+          '---\nname: x\ndescription: foo\nallowed-tools:\n  nested: map\n---\n',
+          '/s/x',
+          '/s/x/SKILL.md',
+          SkillSource.global,
+        ),
+        throwsA(isA<SkillParseError>()),
+      );
+    });
+
+    test('warns on uppercase name while still loading skill', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: MySkill\ndescription: foo\n---\n',
+        '/s/MySkill',
+        '/s/MySkill/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, 'MySkill');
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('invalid-skill-name'),
+      );
+    });
+
+    test('warns on name with consecutive hyphens while loading', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: my--skill\ndescription: foo\n---\n',
+        '/s/my--skill',
+        '/s/my--skill/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, 'my--skill');
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('invalid-skill-name'),
+      );
+    });
+
+    test('warns on name starting with hyphen while loading', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: -skill\ndescription: foo\n---\n',
+        '/s/-skill',
+        '/s/-skill/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, '-skill');
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('invalid-skill-name'),
+      );
+    });
+
+    test('warns on name not matching directory while loading', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: skill-a\ndescription: foo\n---\n',
+        '/s/skill-b',
+        '/s/skill-b/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, 'skill-a');
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('skill-name-mismatch'),
+      );
+    });
+
+    test('warns on name exceeding 64 chars while loading', () {
+      final longName = 'a' * 65;
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: $longName\ndescription: foo\n---\n',
+        '/s/$longName',
+        '/s/$longName/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, longName);
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('invalid-skill-name'),
+      );
+    });
+
+    test('warns on description exceeding 1024 chars while loading', () {
+      final longDesc = 'a' * 1025;
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: x\ndescription: $longDesc\n---\n',
+        '/s/x',
+        '/s/x/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.description.length, 1025);
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('description-too-long'),
+      );
+    });
+
+    test('warns on compatibility exceeding 500 chars while loading', () {
+      final longCompat = 'c' * 501;
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\nname: x\ndescription: foo\ncompatibility: $longCompat\n---\n',
+        '/s/x',
+        '/s/x/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.compatibility?.length, 501);
+      expect(
+        result.warnings.map((w) => w.code),
+        contains('compatibility-too-long'),
       );
     });
 
@@ -205,16 +263,36 @@ void main() {
       expect(meta.name, 'x');
     });
 
-    test('throws on unknown frontmatter fields', () {
-      expect(
-        () => parseSkillFrontmatter(
-          '---\nname: x\ndescription: foo\nunknown: bar\n---\n',
-          '/s/x',
-          '/s/x/SKILL.md',
-          SkillSource.global,
-        ),
-        throwsA(isA<SkillParseError>()),
+    test('tolerates extension frontmatter fields without errors', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '---\n'
+            'name: x\n'
+            'description: foo\n'
+            'version: 1.2.3\n'
+            'argument-hint: "[--fast] <target>"\n'
+            'disable-model-invocation: true\n'
+            'unknown: bar\n'
+            '---\n',
+        '/s/x',
+        '/s/x/SKILL.md',
+        SkillSource.global,
       );
+      expect(result.warnings, isEmpty);
+      expect(result.meta.argumentHint, '[--fast] <target>');
+      expect(result.meta.disableModelInvocation, isTrue);
+      expect(result.meta.metadata['version'], '1.2.3');
+      expect(result.meta.metadata['unknown'], 'bar');
+    });
+
+    test('strips UTF-8 BOM before frontmatter delimiter', () {
+      final result = parseSkillFrontmatterWithWarnings(
+        '\uFEFF---\nname: bom-skill\ndescription: Works with BOM.\n---\nbody',
+        '/s/bom-skill',
+        '/s/bom-skill/SKILL.md',
+        SkillSource.global,
+      );
+      expect(result.meta.name, 'bom-skill');
+      expect(result.warnings, isEmpty);
     });
 
     test('single char name is valid', () {

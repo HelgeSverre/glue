@@ -393,7 +393,7 @@ void main() {
       },
     );
 
-    test('/skills surfaces discovery diagnostics to interactive users', () {
+    test('/skills surfaces grouped diagnostics when no skills load', () {
       final env = _isolatedEnv();
       final badDir = Directory('${env.cwd}/.glue/skills/bad-skill')
         ..createSync(recursive: true);
@@ -412,15 +412,88 @@ void main() {
 
       expect(result, '');
       final transcript = fx.blocks.map((entry) => entry.text).join('\n');
-      expect(transcript, contains('Skill discovery diagnostics'));
+      expect(transcript, contains('Skill diagnostics'));
       expect(transcript, contains('invalid-skill'));
     });
 
-    test('/skills <name> returns the activating banner inline', () {
-      final fx = _CommandTestFixture();
+    test('/skills keeps diagnostics inside panel without spamming transcript when skills exist', () {
+      final env = _isolatedEnv();
+      final goodDir = Directory('${env.cwd}/.glue/skills/good-skill')
+        ..createSync(recursive: true);
+      File('${goodDir.path}/SKILL.md').writeAsStringSync(
+        '---\nname: good-skill\ndescription: Valid skill.\n---\nBody.',
+      );
+      final badDir = Directory('${env.cwd}/.glue/skills/bad-skill')
+        ..createSync(recursive: true);
+      File('${badDir.path}/SKILL.md').writeAsStringSync('bad');
+
+      final fx = _CommandTestFixture(
+        environment: env,
+        skills: SkillRuntime(
+          cwd: env.cwd,
+          home: env.home,
+          extraPathsProvider: () => const [],
+        ),
+      );
       final registry = createRegistry(fixture: fx);
+
+      final result = registry.execute('/skills');
+
+      expect(result, '');
+      expect(fx.blocks, isEmpty);
+      expect(fx.dockManager.panels, isNotEmpty);
+      final rendered = fx.dockManager.panels.first.render(90, 14).join('\n');
+      expect(rendered, contains('good-skill'));
+      expect(rendered, contains('1 issue · Tab'));
+    });
+
+    test('/skills diagnostics prints grouped diagnostics inline', () {
+      final env = _isolatedEnv();
+      final badDir = Directory('${env.cwd}/.glue/skills/bad-skill')
+        ..createSync(recursive: true);
+      File('${badDir.path}/SKILL.md').writeAsStringSync('bad');
+      final fx = _CommandTestFixture(
+        environment: env,
+        skills: SkillRuntime(
+          cwd: env.cwd,
+          home: env.home,
+          extraPathsProvider: () => const [],
+        ),
+      );
+      final registry = createRegistry(fixture: fx);
+
+      final result = registry.execute('/skills diagnostics')!;
+
+      expect(result, contains('! Skill diagnostics'));
+      expect(result, contains('invalid-skill'));
+    });
+
+    test('/skills <name> activates cleanly with a 1-line meta row', () async {
+      final env = _isolatedEnv();
+      final goodDir = Directory('${env.cwd}/.glue/skills/code-review')
+        ..createSync(recursive: true);
+      File('${goodDir.path}/SKILL.md').writeAsStringSync(
+        '---\nname: code-review\ndescription: Review changes.\n---\nBody.',
+      );
+      final runtime = SkillRuntime(
+        cwd: env.cwd,
+        home: env.home,
+        extraPathsProvider: () => const [],
+      );
+      final fx = _CommandTestFixture(
+        environment: env,
+        skills: runtime,
+        agent: AgentCore(llm: _NoopLlm(), tools: {'skill': SkillTool(runtime)}),
+      );
+      final registry = createRegistry(fixture: fx);
+
       final result = registry.execute('/skills code-review');
       expect(result, 'Activating skill "code-review"...');
+
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(fx.blocks, hasLength(1));
+      expect(fx.blocks.first.kind, EntryKind.system);
+      expect(fx.blocks.first.text, '✓ skill  code-review  (activated)');
     });
 
     test('/runtime short-circuits when config is not wired', () {

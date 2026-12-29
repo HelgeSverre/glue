@@ -34,6 +34,7 @@ class SkillRegistry {
     final diagnostics = <SkillDiagnostic>[];
     final seen = <String, SkillMeta>{};
     final scannedDirs = <String>{};
+    final seenCanonicalSkillDirs = <String>{};
 
     void addDiagnostic(SkillDiagnostic diagnostic) {
       diagnostics.add(diagnostic);
@@ -51,6 +52,9 @@ class SkillRegistry {
         for (final entry in entries) {
           final name = p.basename(entry.path);
           if (name.startsWith('.')) continue;
+          if (!seenCanonicalSkillDirs.add(_canonicalPath(entry.path))) {
+            continue;
+          }
           File? skillFile;
           final upper = File(p.join(entry.path, 'SKILL.md'));
           final lower = File(p.join(entry.path, 'skill.md'));
@@ -71,12 +75,16 @@ class SkillRegistry {
 
           try {
             final content = skillFile.readAsStringSync();
-            final parsed = parseSkillFrontmatter(
+            final parseResult = parseSkillFrontmatterWithWarnings(
               content,
               entry.path,
               skillFile.path,
               source,
             );
+            for (final warning in parseResult.warnings) {
+              addDiagnostic(warning);
+            }
+            final parsed = parseResult.meta;
             final resources = _discoverResources(entry.path);
             if (resources.truncated) {
               addDiagnostic(
@@ -84,7 +92,7 @@ class SkillRegistry {
                   severity: SkillDiagnosticSeverity.warning,
                   code: 'skill-resources-truncated',
                   message:
-                      'Resource listing for "${parsed.name}" was truncated at $_maxResourcesPerSkill files.',
+                      'Resource listing truncated at $_maxResourcesPerSkill files.',
                   path: entry.path,
                   skillName: parsed.name,
                 ),
@@ -101,8 +109,7 @@ class SkillRegistry {
                   severity: SkillDiagnosticSeverity.warning,
                   code: 'skill-shadowed',
                   message:
-                      'Skill "${meta.name}" from ${source.label} was shadowed by '
-                      '${existing.source.label} at ${existing.skillDir}.',
+                      'Duplicate in ${source.label}; shadowed by ${existing.source.label}.',
                   path: meta.skillDir,
                   skillName: meta.name,
                 ),

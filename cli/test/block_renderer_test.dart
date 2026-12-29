@@ -188,6 +188,22 @@ void main() {
       expect(output, contains('\x1b]8;;https://example.com/docs\x07'));
       expect(output, contains('https://example.com/docs'));
     });
+
+    test('styles structured meta prefixes with semantic glyph colors', () {
+      final output = renderer.renderSystem(
+        '✓ skill  code-review  (activated)\n'
+        '! Skill diagnostics · 1 error\n'
+        '  ✗ invalid-skill  Missing description\n'
+        '  · Open /skills and press Tab',
+      );
+      expect(output, contains('\x1b[38;5;78m✓\x1b[39m'));
+      expect(output, contains('\x1b[38;5;214m!\x1b[39m'));
+      expect(output, contains('\x1b[38;5;203m✗\x1b[39m'));
+      expect(output, contains('\x1b[38;5;240m·\x1b[39m'));
+      for (final line in output.split('\n')) {
+        expect(stripAnsi(line).length, lessThanOrEqualTo(80));
+      }
+    });
   });
 
   group('word wrapping', () {

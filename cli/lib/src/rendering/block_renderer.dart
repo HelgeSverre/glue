@@ -214,17 +214,55 @@ class BlockRenderer {
     return lines.map((l) => '      ${l.styled.dim.cyan}').join('\n');
   }
 
-  /// Render a system message block.
+  /// Render a system / meta notice block.
   ///
-  /// Styles each line separately: the app splits blocks into lines to scroll
-  /// them, so a single SGR pair around the whole block would leave every line
-  /// but the first unstyled once the block is partially scrolled.
+  /// Lines prefixed with a semantic marker (`✓ `, `✗ `, `! `, `· `) receive
+  /// structured glyph tinting and crisp visual hierarchy; plain messages stay
+  /// calm gray. Styles each line separately so partial scrolling never drops
+  /// styling.
   String renderSystem(String text) {
-    return wrapIndented(
-      linkifyUrls(text),
-      _inner - 1,
-    ).split('\n').map((line) => ' ${line.styled.gray}').join('\n');
+    if (text.isEmpty) return ' ${''.styled.gray}';
+    final out = <String>[];
+    for (final rawLine in text.split('\n')) {
+      final trimmedLeft = rawLine.trimLeft();
+      final indent = rawLine.substring(0, rawLine.length - trimmedLeft.length);
+      if (_hasMetaPrefix(trimmedLeft)) {
+        final glyph = trimmedLeft[0];
+        final rest = trimmedLeft.substring(2);
+        final styledGlyph = switch (glyph) {
+          '✓' => glyph.styled.fg256(78).toString(),
+          '✗' => glyph.styled.fg256(203).toString(),
+          '!' => glyph.styled.fg256(214).toString(),
+          _ => glyph.styled.fg256(240).toString(),
+        };
+        final bodyStyle = indent.isEmpty && (glyph == '!' || glyph == '✓')
+            ? (String s) => s.styled.fg256(252).toString()
+            : (String s) => s.styled.fg256(245).toString();
+        final wrapped = wrapIndented(
+          linkifyUrls(rest),
+          (_inner - 1 - indent.length - 2).clamp(8, _inner),
+        ).split('\n');
+        for (var i = 0; i < wrapped.length; i++) {
+          if (i == 0) {
+            out.add(' $indent$styledGlyph ${bodyStyle(wrapped[i])}');
+          } else {
+            out.add(' $indent  ${wrapped[i].styled.fg256(240)}');
+          }
+        }
+      } else {
+        final wrapped = wrapIndented(linkifyUrls(rawLine), _inner - 1);
+        for (final line in wrapped.split('\n')) {
+          out.add(' ${line.styled.gray}');
+        }
+      }
+    }
+    return out.join('\n');
   }
+
+  static bool _hasMetaPrefix(String s) =>
+      s.length >= 2 &&
+      s[1] == ' ' &&
+      (s[0] == '✓' || s[0] == '✗' || s[0] == '!' || s[0] == '·');
 
   String renderBash(String command, String output, {int maxLines = 50}) {
     final boxWidth = _inner;

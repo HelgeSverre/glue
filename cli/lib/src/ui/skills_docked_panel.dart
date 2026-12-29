@@ -2,13 +2,127 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:glue/src/rendering/ansi_utils.dart';
-import 'package:glue_harness/glue_harness.dart';
+import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/terminal.dart';
 import 'package:glue/src/ui/docked_panel.dart';
-import 'package:glue/src/ui/panel_modal.dart';
+import 'package:glue_harness/glue_harness.dart';
 
+/// A deduplicated group of skill discovery diagnostics sharing the same
+/// severity, code, and message.
+class SkillDiagnosticGroup {
+  const SkillDiagnosticGroup({
+    required this.severity,
+    required this.code,
+    required this.message,
+    required this.items,
+  });
+
+  final SkillDiagnosticSeverity severity;
+  final String code;
+  final String message;
+  final List<SkillDiagnostic> items;
+
+  int get count => items.length;
+}
+
+/// Groups raw [diagnostics] by `(severity, code, message)` with errors ordered
+/// before warnings and largest groups first.
+List<SkillDiagnosticGroup> groupSkillDiagnostics(
+  List<SkillDiagnostic> diagnostics,
+) {
+  final buckets = <String, List<SkillDiagnostic>>{};
+  for (final d in diagnostics) {
+    final key = '${d.severity.name}|${d.code}|${d.message}';
+    (buckets[key] ??= <SkillDiagnostic>[]).add(d);
+  }
+  final groups = buckets.values
+      .map(
+        (items) => SkillDiagnosticGroup(
+          severity: items.first.severity,
+          code: items.first.code,
+          message: items.first.message,
+          items: List.unmodifiable(items),
+        ),
+      )
+      .toList(growable: false);
+
+  groups.sort((a, b) {
+    if (a.severity != b.severity) {
+      return a.severity == SkillDiagnosticSeverity.error ? -1 : 1;
+    }
+    final countCmp = b.count.compareTo(a.count);
+    if (countCmp != 0) return countCmp;
+    return a.code.compareTo(b.code);
+  });
+  return groups;
+}
+
+/// Formats skill discovery diagnostics as a compact, cause-grouped meta block
+/// suitable for the transcript (instead of repeating identical errors line by
+/// line).
+String formatGroupedSkillDiagnostics(
+  List<SkillDiagnostic> diagnostics, {
+  String homeDir = '',
+  int maxGroups = 6,
+  int maxNamesPerGroup = 4,
+}) {
+  if (diagnostics.isEmpty) return '· No skill discovery diagnostics.';
+  final groups = groupSkillDiagnostics(diagnostics);
+  final errors = diagnostics
+      .where((d) => d.severity == SkillDiagnosticSeverity.error)
+      .length;
+  final warnings = diagnostics.length - errors;
+  final summaryParts = <String>[
+    if (errors > 0) '$errors ${errors == 1 ? 'error' : 'errors'}',
+    if (warnings > 0) '$warnings ${warnings == 1 ? 'warning' : 'warnings'}',
+  ];
+
+  final lines = <String>[
+    '! Skill diagnostics · ${summaryParts.join(', ')} (${groups.length} ${groups.length == 1 ? 'cause' : 'causes'})',
+  ];
+
+  for (final group in groups.take(maxGroups)) {
+    final glyph = group.severity == SkillDiagnosticSeverity.error ? '✗' : '!';
+    final countSuffix = group.count > 1 ? ' (×${group.count})' : '';
+    lines.add('  $glyph ${group.code}  ${group.message}$countSuffix');
+
+    final labels = <String>[];
+    for (final item in group.items.take(maxNamesPerGroup)) {
+      final name = item.skillName;
+      if (name != null && name.isNotEmpty) {
+        labels.add(name);
+      } else if (item.path != null && item.path!.isNotEmpty) {
+        labels.add(_shortenHome(item.path!, homeDir));
+      }
+    }
+    if (labels.isNotEmpty) {
+      final extra = group.count - labels.length;
+      final tail = extra > 0 ? ', +$extra more' : '';
+      lines.add('    ${labels.join(', ')}$tail');
+    }
+  }
+
+  if (groups.length > maxGroups) {
+    lines.add('  · +${groups.length - maxGroups} more diagnostic groups');
+  }
+  lines.add('  · Open /skills and press Tab to inspect full paths');
+  return lines.join('\n');
+}
+
+String _shortenHome(String path, String homeDir) {
+  if (homeDir.isEmpty) return path;
+  if (path == homeDir) return '~';
+  if (path.startsWith('$homeDir/')) return '~${path.substring(homeDir.length)}';
+  return path;
+}
+
+/// Bottom floating obsidian sheet for browsing and activating Agent Skills,
+/// with an inline `Tab` grouped diagnostics view so warnings/errors never spam
+/// the chat transcript.
 class SkillsDockedPanel extends DockedPanel {
   final List<SkillMeta> _skills = [];
+  final List<SkillDiagnostic> _diagnostics = [];
+  final String homeDir;
 
   @override
   DockEdge edge;
@@ -20,28 +134,45 @@ class SkillsDockedPanel extends DockedPanel {
   final int extent;
 
   bool _visible;
+  bool _diagnosticsMode = false;
   int _scrollOffset = 0;
   int _selectedIndex = 0;
+  int _diagScrollOffset = 0;
+  int _diagSelectedIndex = 0;
   int _lastVisibleHeight = 0;
   String _query = '';
   Completer<String?> _selectionCompleter = Completer<String?>();
 
   SkillsDockedPanel({
     required List<SkillMeta> skills,
+    List<SkillDiagnostic> diagnostics = const [],
+    this.homeDir = '',
     this.edge = DockEdge.bottom,
     this.mode = DockMode.floating,
     this.extent = 14,
     this._visible = false,
   }) {
-    updateSkills(skills);
+    updateSkills(skills, diagnostics: diagnostics);
   }
 
   Future<String?> get selection => _selectionCompleter.future;
 
-  void updateSkills(List<SkillMeta> skills) {
+  /// Whether the inline grouped diagnostics tab is currently active.
+  bool get showingDiagnostics => _diagnosticsMode;
+
+  void updateSkills(
+    List<SkillMeta> skills, {
+    List<SkillDiagnostic>? diagnostics,
+  }) {
     _skills
       ..clear()
       ..addAll(skills);
+    if (diagnostics != null) {
+      _diagnostics
+        ..clear()
+        ..addAll(diagnostics);
+    }
+    if (_diagnostics.isEmpty) _diagnosticsMode = false;
     final maxIndex = max(0, _skills.length - 1);
     _selectedIndex = _selectedIndex.clamp(0, maxIndex);
     _normalizeSelectionForQuery();
@@ -56,8 +187,11 @@ class SkillsDockedPanel extends DockedPanel {
   @override
   void show() {
     _visible = true;
+    _diagnosticsMode = false;
     _query = '';
     _scrollOffset = 0;
+    _diagScrollOffset = 0;
+    _diagSelectedIndex = 0;
     _normalizeSelectionForQuery();
     if (_selectionCompleter.isCompleted) {
       _selectionCompleter = Completer<String?>();
@@ -67,6 +201,7 @@ class SkillsDockedPanel extends DockedPanel {
   @override
   void dismiss() {
     _visible = false;
+    _diagnosticsMode = false;
     if (!_selectionCompleter.isCompleted) {
       _selectionCompleter.complete(null);
     }
@@ -75,6 +210,10 @@ class SkillsDockedPanel extends DockedPanel {
   @override
   bool handleEvent(TerminalEvent event) {
     if (!_visible) return false;
+
+    if (_diagnosticsMode) {
+      return _handleDiagnosticsEvent(event);
+    }
 
     final filtered = _filteredIndices();
     final visibleHeight = _visibleListHeight;
@@ -113,9 +252,7 @@ class SkillsDockedPanel extends DockedPanel {
         final selectedPos = _selectedPosition(filtered);
         final nextPos = max(0, selectedPos - 1);
         _selectedIndex = filtered[nextPos];
-        if (nextPos < _scrollOffset) {
-          _scrollOffset = nextPos;
-        }
+        if (nextPos < _scrollOffset) _scrollOffset = nextPos;
         return true;
       case KeyEvent(key: Key.down):
         if (filtered.isEmpty) return true;
@@ -143,6 +280,12 @@ class SkillsDockedPanel extends DockedPanel {
         _selectedIndex = filtered[nextPos];
         _scrollOffset = min(maxScroll, _scrollOffset + visibleHeight);
         return true;
+      case KeyEvent(key: Key.tab) || KeyEvent(key: Key.ctrlD)
+          when _diagnostics.isNotEmpty:
+        _diagnosticsMode = true;
+        _diagSelectedIndex = 0;
+        _diagScrollOffset = 0;
+        return true;
       case CharEvent(:final char, alt: false) when _isSearchChar(char):
         _query += char.toLowerCase();
         _scrollOffset = 0;
@@ -153,202 +296,343 @@ class SkillsDockedPanel extends DockedPanel {
     }
   }
 
+  bool _handleDiagnosticsEvent(TerminalEvent event) {
+    final groups = groupSkillDiagnostics(_diagnostics);
+    final visibleHeight = _visibleListHeight;
+    final maxScroll = max(0, groups.length - visibleHeight);
+
+    switch (event) {
+      case KeyEvent(key: Key.escape) ||
+          KeyEvent(key: Key.enter) ||
+          KeyEvent(key: Key.tab) ||
+          KeyEvent(key: Key.ctrlD):
+        _diagnosticsMode = false;
+        return true;
+      case KeyEvent(key: Key.up):
+        if (groups.isEmpty) return true;
+        _diagSelectedIndex = max(0, _diagSelectedIndex - 1);
+        if (_diagSelectedIndex < _diagScrollOffset) {
+          _diagScrollOffset = _diagSelectedIndex;
+        }
+        return true;
+      case KeyEvent(key: Key.down):
+        if (groups.isEmpty) return true;
+        _diagSelectedIndex = min(groups.length - 1, _diagSelectedIndex + 1);
+        if (_diagSelectedIndex >= _diagScrollOffset + visibleHeight) {
+          _diagScrollOffset = _diagSelectedIndex - visibleHeight + 1;
+        }
+        return true;
+      case KeyEvent(key: Key.pageUp):
+        if (groups.isEmpty) return true;
+        _diagSelectedIndex = max(0, _diagSelectedIndex - visibleHeight);
+        _diagScrollOffset = max(0, _diagScrollOffset - visibleHeight);
+        return true;
+      case KeyEvent(key: Key.pageDown):
+        if (groups.isEmpty) return true;
+        _diagSelectedIndex = min(
+          groups.length - 1,
+          _diagSelectedIndex + visibleHeight,
+        );
+        _diagScrollOffset = min(maxScroll, _diagScrollOffset + visibleHeight);
+        return true;
+      default:
+        return true;
+    }
+  }
+
   @override
   List<String> render(int width, int height) {
-    final safeWidth = max(3, width);
-    final safeHeight = max(3, height);
-    final border = renderBorder(
-      PanelStyle.simple,
-      safeWidth,
-      safeHeight,
-      _query.isEmpty ? 'SKILLS' : 'SKILLS /$_query',
-    );
-    final contentHeight = safeHeight - 2;
-    final contentWidth = max(1, safeWidth - 4);
-    _lastVisibleHeight = contentHeight;
+    final safeW = max(12, width);
+    final safeH = max(4, height);
+    // Reserve 3 rows: top hairline, header bar, sub-hairline divider.
+    final listH = max(1, safeH - 3);
+    _lastVisibleHeight = listH;
 
-    final leftWidth = contentWidth > 48
-        ? (contentWidth * 0.35).floor().clamp(24, contentWidth - 24)
-        : (contentWidth ~/ 2).clamp(1, contentWidth - 1);
-    const dividerWidth = 1;
-    final rightWidth = max(1, contentWidth - leftWidth - dividerWidth);
+    if (_diagnosticsMode && _diagnostics.isNotEmpty) {
+      return _renderDiagnosticsSheet(safeW, safeH, listH);
+    }
+    return _renderSkillsSheet(safeW, safeH, listH);
+  }
+
+  List<String> _renderSkillsSheet(int width, int height, int listH) {
+    final leftW = width > 52
+        ? (width * 0.36).floor().clamp(24, width - 26)
+        : (width ~/ 2).clamp(6, width - 6);
+    final rightW = max(4, width - leftW - 1);
 
     final filtered = _filteredIndices();
     _normalizeSelectionForQuery();
 
-    final listHeight = _visibleListHeight;
-    final maxScroll = max(0, filtered.length - listHeight);
-    _scrollOffset = min(_scrollOffset, maxScroll);
-
-    final leftItems = _buildLeftItems(filtered);
+    final maxScroll = max(0, filtered.length - listH);
+    _scrollOffset = _scrollOffset.clamp(0, maxScroll);
     final selectedIndex = _selectedIndexForFiltered(filtered);
-    final rightLines = _buildDetail(selectedIndex, rightWidth);
+    final detailLines = _buildDetail(selectedIndex, rightW);
 
-    final hasOverflow = filtered.length > listHeight;
-    final totalPages = listHeight > 0
-        ? (filtered.length + listHeight - 1) ~/ listHeight
-        : 1;
-    final currentPage = (_scrollOffset ~/ max(listHeight, 1)) + 1;
+    final totalPages = max(1, (filtered.length + listH - 1) ~/ listH);
+    final currentPage = (_scrollOffset ~/ listH) + 1;
 
-    const divider = '\x1b[2m│\x1b[0m';
-    const leftBorder = '\x1b[2m│\x1b[0m';
-    const rightBorder = '\x1b[2m│\x1b[0m';
+    final rows = <String>[];
+    // Row 0: dim top hairline separating floating obsidian sheet from chat.
+    rows.add(('─' * width).styled.fg256(238).toString());
 
-    final lines = <String>[];
-    for (var row = 0; row < safeHeight; row++) {
-      if (row == 0) {
-        lines.add(border.first);
-        continue;
-      }
-      if (row == safeHeight - 1) {
-        lines.add(
-          hasOverflow
-              ? splicePageIndicator(border.last, currentPage, totalPages)
-              : border.last,
-        );
-        continue;
-      }
+    // Row 1: header bar on obsidian surface.
+    final queryPart = _query.isEmpty
+        ? '  ${'/ filter (${_skills.length})'.styled.fg256(240)}'
+        : '  ${'/$_query'.styled.fg256(252)} ${'(${filtered.length}/${_skills.length})'.styled.fg256(240)}';
+    final diagBadge = _diagnostics.isEmpty
+        ? ''
+        : '  ${' ! ${_diagnostics.length} ${_diagNoun()} · Tab '.styled.fg256(214).bg256(236)}$_obsBg';
+    final hLeft =
+        ' ${'●'.styled.yellow} ${'Skills'.styled.bold.brightWhite}$queryPart$diagBadge';
+    final pageSuffix = filtered.length > listH
+        ? '  ${'$currentPage/$totalPages'.styled.fg256(245)}'
+        : '';
+    final hRight =
+        '${'↑↓ navigate · Enter activate · Esc close'.styled.fg256(240)}$pageSuffix ';
+    rows.add(_justifyOnObsidian(hLeft, hRight, width));
 
-      final contentRow = row - 1;
-
-      String leftContent;
-      String rightContent;
-
-      if (contentRow == 0) {
-        leftContent = ansiFit(
-          _buildFilterRow(leftWidth, filtered.length),
-          leftWidth,
-        );
-        rightContent = ansiFit(
-          '\x1b[2mType to filter | Enter select | Esc close\x1b[0m',
-          rightWidth,
-        );
-        lines.add('$leftBorder $leftContent$divider$rightContent $rightBorder');
-        continue;
-      }
-
-      final leftPos = _scrollOffset + contentRow - 1;
-
-      if (leftPos < leftItems.length) {
-        final padded = ansiFit(leftItems[leftPos], leftWidth);
-        if (leftPos < filtered.length && filtered[leftPos] == selectedIndex) {
-          leftContent = '\x1b[7m${stripAnsi(padded)}\x1b[27m';
-        } else {
-          leftContent = padded;
-        }
-      } else {
-        leftContent = ' ' * leftWidth;
-      }
-
-      final detailRow = contentRow - 1;
-      if (detailRow < rightLines.length) {
-        rightContent = ansiFit(rightLines[detailRow], rightWidth);
-      } else {
-        rightContent = ' ' * rightWidth;
-      }
-
-      lines.add('$leftBorder $leftContent$divider$rightContent $rightBorder');
-    }
-
-    return lines;
-  }
-
-  List<String> _buildLeftItems(List<int> filteredIndices) {
-    if (filteredIndices.isEmpty) {
-      return ['\x1b[2mNo matching skills\x1b[0m'];
-    }
-
-    final filteredSkills = filteredIndices.map((i) => _skills[i]).toList();
-    final maxNameLen = filteredSkills.fold<int>(
-      0,
-      (current, skill) =>
-          skill.name.length > current ? skill.name.length : current,
+    // Row 2: sub-divider with ┬ joining vertical pane split.
+    rows.add(
+      '${'─' * leftW}┬${'─' * rightW}'.styled.fg256(238).bg256(234).toString(),
     );
 
-    return filteredSkills
-        .map(
-          (skill) =>
-              '${skill.name.padRight(maxNameLen)}  ${_sourceTag(skill.source)}',
-        )
-        .toList(growable: false);
+    // Rows 3..height-1: left list │ right detail.
+    for (var r = 0; r < listH; r++) {
+      final listPos = _scrollOffset + r;
+      final String leftCell;
+      if (filtered.isEmpty && r == 0) {
+        final msg = _skills.isEmpty
+            ? '   No skills found'
+            : '   No matching skills';
+        leftCell = ansiFit(
+          msg.styled.fg256(240).toString(),
+          leftW,
+        ).styled.bg256(234).toString();
+      } else if (listPos < filtered.length) {
+        final skillIdx = filtered[listPos];
+        final skill = _skills[skillIdx];
+        final isSel = skillIdx == selectedIndex;
+        leftCell = _renderSkillRow(skill, leftW, selected: isSel);
+      } else {
+        leftCell = (' ' * leftW).styled.bg256(234).toString();
+      }
+
+      final detailRaw = r < detailLines.length ? detailLines[r] : '';
+      final rightCell = ansiFit(detailRaw, rightW).styled.bg256(234).toString();
+      final sep = '│'.styled.fg256(238).bg256(234).toString();
+      rows.add('$leftCell$sep$rightCell');
+    }
+
+    return rows;
+  }
+
+  List<String> _renderDiagnosticsSheet(int width, int height, int listH) {
+    final groups = groupSkillDiagnostics(_diagnostics);
+    final leftW = width > 56
+        ? (width * 0.44).floor().clamp(26, width - 26)
+        : (width ~/ 2).clamp(6, width - 6);
+    final rightW = max(4, width - leftW - 1);
+
+    final maxSel = max(0, groups.length - 1);
+    _diagSelectedIndex = _diagSelectedIndex.clamp(0, maxSel);
+    final maxScroll = max(0, groups.length - listH);
+    _diagScrollOffset = _diagScrollOffset.clamp(0, maxScroll);
+
+    final activeGroup = groups.isNotEmpty ? groups[_diagSelectedIndex] : null;
+    final detailLines = activeGroup == null
+        ? <String>[]
+        : _buildDiagnosticDetail(activeGroup, rightW);
+
+    final rows = <String>[
+      ('─' * width).styled.fg256(238).toString(),
+      _justifyOnObsidian(
+        ' ${'!'.styled.fg256(214)} ${'Skill diagnostics'.styled.bold.brightWhite}  ${'(${_diagnostics.length} in ${groups.length} ${groups.length == 1 ? 'cause' : 'causes'})'.styled.fg256(240)}',
+        '${'↑↓ inspect · '.styled.fg256(240)}${'Tab'.styled.fg256(252)}${' skills · Esc back '.styled.fg256(240)}',
+        width,
+      ),
+      '${'─' * leftW}┬${'─' * rightW}'.styled.fg256(238).bg256(234).toString(),
+    ];
+
+    for (var r = 0; r < listH; r++) {
+      final pos = _diagScrollOffset + r;
+      final String leftCell;
+      if (pos < groups.length) {
+        final g = groups[pos];
+        final isSel = pos == _diagSelectedIndex;
+        final bg = isSel ? _selBg : _obsBg;
+        final lead = isSel ? ' ${'▸'.styled.yellow} ' : '   ';
+        final glyph = g.severity == SkillDiagnosticSeverity.error
+            ? '✗'.styled.fg256(203).toString()
+            : '!'.styled.fg256(214).toString();
+        final countTag = '×${g.count} '.styled.fg256(240).toString();
+        final availMsg = max(6, leftW - 6 - visibleLength(countTag));
+        final msgCut = ansiTruncate(stripControlChars(g.message), availMsg);
+        final styledMsg = isSel
+            ? msgCut.styled.bold.brightWhite.toString()
+            : msgCut.styled.fg256(252).toString();
+        final left = '$lead$glyph $styledMsg';
+        final gap = max(
+          1,
+          leftW - visibleLength(left) - visibleLength(countTag),
+        );
+        final fitted = ansiFit('$left${' ' * gap}$countTag', leftW);
+        leftCell = '$bg$fitted\x1b[49m';
+      } else {
+        leftCell = (' ' * leftW).styled.bg256(234).toString();
+      }
+
+      final detailRaw = r < detailLines.length ? detailLines[r] : '';
+      final rightCell = ansiFit(detailRaw, rightW).styled.bg256(234).toString();
+      final sep = '│'.styled.fg256(238).bg256(234).toString();
+      rows.add('$leftCell$sep$rightCell');
+    }
+
+    return rows;
+  }
+
+  String _renderSkillRow(SkillMeta skill, int width, {required bool selected}) {
+    final bg = selected ? _selBg : _obsBg;
+    final lead = selected ? ' ${'▸'.styled.yellow} ' : '   ';
+    final srcText = '${skill.source.label} ';
+    final srcStyled = _isProjectSource(skill.source)
+        ? srcText.styled.fg256(78).toString()
+        : (selected ? srcText.styled.fg256(245) : srcText.styled.fg256(240))
+              .toString();
+    final availName = max(4, width - 4 - visibleLength(srcText));
+    final nameCut = ansiTruncate(stripControlChars(skill.name), availName);
+    final nameStyled = selected
+        ? nameCut.styled.bold.brightWhite.toString()
+        : nameCut.styled.fg256(252).toString();
+    final left = '$lead$nameStyled';
+    final gap = max(1, width - visibleLength(left) - visibleLength(srcStyled));
+    final fitted = ansiFit('$left${' ' * gap}$srcStyled', width);
+    return '$bg$fitted\x1b[49m';
   }
 
   List<String> _buildDetail(int index, int width) {
     if (_skills.isEmpty || index < 0 || index >= _skills.length) {
-      return ['No skills found.'];
+      return ['  ${'No skills found.'.styled.fg256(240)}'];
     }
     final skill = _skills[index];
     final lines = <String>[];
 
-    const bold = '\x1b[1m';
-    const dim = '\x1b[2m';
-    const label = '\x1b[32m';
-    const rst = '\x1b[0m';
+    // Title + subtle source badge aligned to the right.
+    final badgeText = ' ${skill.source.label} ';
+    final badgeStyled = _isProjectSource(skill.source)
+        ? '${badgeText.styled.fg256(78).bg256(236)}$_obsBg '
+        : '${badgeText.styled.fg256(245).bg256(236)}$_obsBg ';
+    final maxTitleW = max(4, width - visibleLength(badgeStyled) - 3);
+    final clippedTitle = ansiTruncate(stripControlChars(skill.name), maxTitleW);
+    final titleLeft = '  ${clippedTitle.styled.bold.brightWhite}';
+    final titleGap = max(
+      1,
+      width - visibleLength(titleLeft) - visibleLength(badgeStyled),
+    );
+    lines.add('$titleLeft${' ' * titleGap}$badgeStyled');
+    lines.add('');
 
-    lines.add('$bold${skill.name}$rst');
-    lines.add('');
-    lines.addAll(_wrapText(skill.description, width));
-    lines.add('');
-    lines.add('${label}Source$rst      $dim${skill.skillDir}$rst');
-    if (skill.license != null) {
-      lines.add('${label}License$rst    $dim${skill.license}$rst');
+    // Wrapped description with 2-column horizontal padding.
+    final wrapW = max(10, width - 4);
+    for (final line in _wrapText(stripControlChars(skill.description), wrapW)) {
+      lines.add('  ${line.styled.fg256(248)}');
     }
-    if (skill.compatibility != null) {
-      lines.add('${label}Requires$rst   $dim${skill.compatibility}$rst');
+    lines.add('');
+
+    void addMeta(String key, String value) {
+      final cleanVal = stripControlChars(value)
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      final clipped = ansiTruncate(cleanVal, max(8, width - 15));
+      lines.add(
+        '  ${key.padRight(10).styled.fg256(240)} ${clipped.styled.fg256(245)}',
+      );
+    }
+
+    addMeta('Source', _shortenHome(skill.skillDir, homeDir));
+    if (skill.argumentHint != null && skill.argumentHint!.isNotEmpty) {
+      addMeta('Args', skill.argumentHint!);
     }
     if (skill.allowedTools.isNotEmpty) {
-      lines.add(
-        '${label}Tools$rst      $dim${skill.allowedTools.join(', ')}$rst',
-      );
+      addMeta('Tools', skill.allowedTools.join(', '));
     }
     if (skill.resources.isNotEmpty) {
-      lines.add(
-        '${label}Resources$rst  $dim${_resourceSummary(skill.resources.length)}$rst',
-      );
+      addMeta('Resources', _resourceSummary(skill.resources.length));
+    }
+    if (skill.license != null) {
+      addMeta('License', skill.license!);
+    }
+    if (skill.compatibility != null) {
+      addMeta('Requires', skill.compatibility!);
     }
     for (final entry in skill.metadata.entries) {
-      final key = entry.key[0].toUpperCase() + entry.key.substring(1);
-      final pad = ' ' * max(1, 11 - key.length);
-      lines.add('$label$key$rst$pad$dim${entry.value}$rst');
+      final key = entry.key.isEmpty
+          ? entry.key
+          : '${entry.key[0].toUpperCase()}${entry.key.substring(1)}';
+      addMeta(key, entry.value);
     }
     return lines;
   }
 
-  String _sourceTag(SkillSource source) {
-    const cyan = '\x1b[36m';
-    const green = '\x1b[32m';
-    const rst = '\x1b[0m';
-
-    final color = switch (source) {
-      SkillSource.project ||
-      SkillSource.projectAgents ||
-      SkillSource.projectClaude => green,
-      _ => cyan,
-    };
-    return '$color${source.label}$rst';
+  List<String> _buildDiagnosticDetail(SkillDiagnosticGroup group, int width) {
+    final glyph = group.severity == SkillDiagnosticSeverity.error
+        ? '✗'.styled.fg256(203).toString()
+        : '!'.styled.fg256(214).toString();
+    final lines = <String>[
+      '  $glyph ${group.code.styled.bold.brightWhite}  ${'(${group.count} affected)'.styled.fg256(240)}',
+    ];
+    for (final w in _wrapText(
+      stripControlChars(group.message),
+      max(10, width - 4),
+    )) {
+      lines.add('  ${w.styled.fg256(248)}');
+    }
+    lines.add('');
+    lines.add('  ${'Affected skills'.styled.fg256(240)}');
+    for (final item in group.items.take(6)) {
+      final label = item.skillName ?? 'skill';
+      lines.add('  ${stripControlChars(label).styled.fg256(252)}');
+      if (item.path != null && item.path!.isNotEmpty) {
+        final pShort = ansiTruncate(
+          stripControlChars(_shortenHome(item.path!, homeDir)),
+          max(10, width - 6),
+        );
+        lines.add('    ${pShort.styled.fg256(240)}');
+      }
+    }
+    if (group.items.length > 6) {
+      lines.add('  ${'… +${group.items.length - 6} more'.styled.fg256(240)}');
+    }
+    return lines;
   }
 
-  String _resourceSummary(int count) {
-    return '$count resource file${count == 1 ? '' : 's'}';
+  String _justifyOnObsidian(String left, String right, int width) {
+    final lv = visibleLength(left);
+    final rv = visibleLength(right);
+    final gap = width - lv - rv;
+    final combined = gap >= 1
+        ? '$left${' ' * gap}$right'
+        : ansiFit(left, width);
+    return '$_obsBg${ansiFit(combined, width)}\x1b[49m';
   }
 
-  String _buildFilterRow(int width, int filteredCount) {
-    if (_skills.isEmpty) {
-      return ansiFit('\x1b[2mNo skills available\x1b[0m', width);
-    }
-    if (_query.isEmpty) {
-      return ansiFit(
-        '\x1b[2m/ filter  (${_skills.length} skills)\x1b[0m',
-        width,
-      );
-    }
-    return ansiFit(
-      '\x1b[2m/$_query  ($filteredCount/${_skills.length})\x1b[0m',
-      width,
+  String _diagNoun() {
+    final hasErrors = _diagnostics.any(
+      (d) => d.severity == SkillDiagnosticSeverity.error,
     );
+    final singular = _diagnostics.length == 1;
+    if (hasErrors) return singular ? 'issue' : 'issues';
+    return singular ? 'warning' : 'warnings';
   }
 
-  int get _visibleListHeight => max(1, _lastVisibleHeight - 1);
+  bool _isProjectSource(SkillSource source) =>
+      source == SkillSource.project ||
+      source == SkillSource.projectAgents ||
+      source == SkillSource.projectClaude;
+
+  String _resourceSummary(int count) =>
+      '$count resource file${count == 1 ? '' : 's'}';
+
+  int get _visibleListHeight => max(1, _lastVisibleHeight);
 
   List<int> _filteredIndices() {
     if (_skills.isEmpty) return const [];
@@ -411,21 +695,20 @@ class SkillsDockedPanel extends DockedPanel {
 
   String _skillSearchText(SkillMeta skill) {
     final metadata = skill.metadata.entries
-        .map((entry) {
-          return '${entry.key} ${entry.value}';
-        })
+        .map((entry) => '${entry.key} ${entry.value}')
         .join(' ');
-    return '${skill.name} ${skill.description} ${skill.source.name} '
+    return '${skill.name} ${skill.description} ${skill.source.label} '
             '${skill.skillDir} $metadata'
         .toLowerCase();
   }
 
   List<String> _wrapText(String text, int width) {
     if (width <= 0) return <String>[text];
-    final words = text.split(' ');
+    final words = text.replaceAll(RegExp(r'\s+'), ' ').trim().split(' ');
     final lines = <String>[];
     var current = '';
     for (final word in words) {
+      if (word.isEmpty) continue;
       if (current.isEmpty) {
         current = word;
       } else if (current.length + 1 + word.length <= width) {
@@ -438,4 +721,7 @@ class SkillsDockedPanel extends DockedPanel {
     if (current.isNotEmpty) lines.add(current);
     return lines;
   }
+
+  static const String _obsBg = '\x1b[48;5;234m';
+  static const String _selBg = '\x1b[48;5;237m';
 }

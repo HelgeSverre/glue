@@ -71,12 +71,14 @@ class SkillParseError implements Exception {
   String toString() => 'SkillParseError: $message';
 }
 
-/// Parsed metadata from a skill's YAML frontmatter.
+/// Parsed metadata from a skill's YAML frontmatter (Agent Skills specification).
 class SkillMeta {
   final String name;
   final String description;
   final String? license;
   final String? compatibility;
+  final String? argumentHint;
+  final bool disableModelInvocation;
   final List<String> allowedTools;
   final Map<String, String> metadata;
   final List<SkillResource> resources;
@@ -89,6 +91,8 @@ class SkillMeta {
     required this.description,
     this.license,
     this.compatibility,
+    this.argumentHint,
+    this.disableModelInvocation = false,
     this.allowedTools = const [],
     this.metadata = const {},
     this.resources = const [],
@@ -103,6 +107,8 @@ class SkillMeta {
       description: description,
       license: license,
       compatibility: compatibility,
+      argumentHint: argumentHint,
+      disableModelInvocation: disableModelInvocation,
       allowedTools: allowedTools,
       metadata: metadata,
       resources: resources ?? this.resources,
@@ -113,19 +119,50 @@ class SkillMeta {
   }
 }
 
-const _allowedFields = {
+/// Result of lenient Agent Skills frontmatter parsing: the loaded [meta] plus
+/// any non-fatal specification warnings.
+class SkillParseResult {
+  final SkillMeta meta;
+  final List<SkillDiagnostic> warnings;
+
+  const SkillParseResult({required this.meta, this.warnings = const []});
+}
+
+const _coreFields = {
   'name',
   'description',
   'license',
   'allowed-tools',
   'metadata',
   'compatibility',
+  'argument-hint',
+  'disable-model-invocation',
 };
 
 final _namePattern = RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$');
 
-/// Parses YAML frontmatter from a SKILL.md file into a [SkillMeta].
+/// Parses YAML frontmatter from a `SKILL.md` file into a [SkillMeta].
+///
+/// Follows the Agent Skills client implementation guidelines (lenient parsing):
+/// hard-fails only when frontmatter/YAML is unreadable or `description` is
+/// missing; tolerates ecosystem extension fields (such as `version` or
+/// `argument-hint`) and surfaces soft constraint issues as warnings via
+/// [parseSkillFrontmatterWithWarnings].
 SkillMeta parseSkillFrontmatter(
+  String content,
+  String skillDir,
+  String skillMdPath,
+  SkillSource source,
+) => parseSkillFrontmatterWithWarnings(
+  content,
+  skillDir,
+  skillMdPath,
+  source,
+).meta;
+
+/// Leniently parses `SKILL.md` frontmatter per the `agentskills.io` client
+/// specification, returning both [SkillMeta] and any non-fatal warnings.
+SkillParseResult parseSkillFrontmatterWithWarnings(
   String content,
   String skillDir,
   String skillMdPath,
@@ -142,65 +179,129 @@ SkillMeta parseSkillFrontmatter(
     throw SkillParseError('Frontmatter is not a valid YAML map');
   }
 
-  final keys = parsed.keys.cast<String>().toSet();
-  final unknown = keys.difference(_allowedFields);
-  if (unknown.isNotEmpty) {
-    throw SkillParseError('Unknown frontmatter fields: ${unknown.join(', ')}');
-  }
-
-  final name = _requiredStringField(parsed, 'name');
-  if (name.length > 64) {
-    throw SkillParseError('Name exceeds 64 characters');
-  }
-
-  if (!_namePattern.hasMatch(name)) {
-    throw SkillParseError(
-      'Invalid name "$name": must be lowercase alphanumeric with hyphens',
-    );
-  }
-  if (name.contains('--')) {
-    throw SkillParseError(
-      'Invalid name "$name": consecutive hyphens not allowed',
-    );
-  }
-
+  final warnings = <SkillDiagnostic>[];
   final dirName = p.basename(p.normalize(skillDir));
-  if (name != dirName) {
-    throw SkillParseError('Name "$name" does not match directory "$dirName"');
+
+  final rawName = parsed['name'];
+  final String name;
+  if (rawName is String && rawName.trim().isNotEmpty) {
+    name = rawName.trim();
+  } else if (dirName.isNotEmpty && dirName != '.' && dirName != '/') {
+    name = dirName;
+    warnings.add(
+      SkillDiagnostic(
+        severity: SkillDiagnosticSeverity.warning,
+        code: 'missing-skill-name',
+        message: 'Missing "name" field; defaulted to directory "$dirName".',
+        path: skillMdPath,
+        skillName: name,
+      ),
+    );
+  } else {
+    throw SkillParseError('Missing or empty "name" field');
+  }
+
+  if (name.length > 64) {
+    warnings.add(
+      SkillDiagnostic(
+        severity: SkillDiagnosticSeverity.warning,
+        code: 'invalid-skill-name',
+        message: 'Name "$name" exceeds 64 characters.',
+        path: skillMdPath,
+        skillName: name,
+      ),
+    );
+  } else if (!_namePattern.hasMatch(name) || name.contains('--')) {
+    warnings.add(
+      SkillDiagnostic(
+        severity: SkillDiagnosticSeverity.warning,
+        code: 'invalid-skill-name',
+        message:
+            'Name "$name" should be lowercase alphanumeric with single hyphens.',
+        path: skillMdPath,
+        skillName: name,
+      ),
+    );
+  }
+
+  if (dirName.isNotEmpty && name != dirName) {
+    warnings.add(
+      SkillDiagnostic(
+        severity: SkillDiagnosticSeverity.warning,
+        code: 'skill-name-mismatch',
+        message: 'Name "$name" does not match directory "$dirName".',
+        path: skillMdPath,
+        skillName: name,
+      ),
+    );
   }
 
   final description = _requiredStringField(parsed, 'description');
   if (description.length > 1024) {
-    throw SkillParseError('Description exceeds 1024 characters');
+    warnings.add(
+      SkillDiagnostic(
+        severity: SkillDiagnosticSeverity.warning,
+        code: 'description-too-long',
+        message: 'Description exceeds 1024 characters (${description.length}).',
+        path: skillMdPath,
+        skillName: name,
+      ),
+    );
   }
 
   final compatibility = parsed['compatibility']?.toString();
   if (compatibility != null && compatibility.length > 500) {
-    throw SkillParseError('Compatibility exceeds 500 characters');
+    warnings.add(
+      SkillDiagnostic(
+        severity: SkillDiagnosticSeverity.warning,
+        code: 'compatibility-too-long',
+        message:
+            'Compatibility exceeds 500 characters (${compatibility.length}).',
+        path: skillMdPath,
+        skillName: name,
+      ),
+    );
   }
 
   final license = parsed['license']?.toString();
+  final argumentHint = parsed['argument-hint']?.toString();
+  final disableModelInvocation = parsed['disable-model-invocation'] == true;
   final allowedTools = _parseAllowedTools(parsed['allowed-tools']);
 
   final rawMetadata = parsed['metadata'];
-  final metadata = rawMetadata is YamlMap
-      ? Map.fromEntries(
-          rawMetadata.entries.map(
-            (entry) => MapEntry(entry.key.toString(), entry.value.toString()),
-          ),
-        )
-      : <String, String>{};
+  final metadata = <String, String>{
+    if (rawMetadata is YamlMap)
+      for (final entry in rawMetadata.entries)
+        entry.key.toString(): entry.value.toString(),
+  };
 
-  return SkillMeta(
-    name: name,
-    description: description,
-    license: license,
-    compatibility: compatibility,
-    allowedTools: allowedTools,
-    metadata: metadata,
-    skillDir: skillDir,
-    skillMdPath: skillMdPath,
-    source: source,
+  // Leniently preserve scalar ecosystem extension fields (e.g. `version`,
+  // `author`, `model`) in metadata without rejecting cross-client skills.
+  for (final entry in parsed.entries) {
+    final key = entry.key.toString();
+    if (_coreFields.contains(key) || metadata.containsKey(key)) continue;
+    final val = entry.value;
+    if (val is String || val is num || val is bool) {
+      final str = val.toString().trim();
+      if (str.isNotEmpty) metadata[key] = str;
+    }
+  }
+
+  return SkillParseResult(
+    meta: SkillMeta(
+      name: name,
+      description: description,
+      license: license,
+      compatibility: compatibility,
+      argumentHint: argumentHint,
+      disableModelInvocation: disableModelInvocation,
+      allowedTools: allowedTools,
+      metadata: metadata,
+      skillDir: skillDir,
+      skillMdPath: skillMdPath,
+      source: source,
+    ),
+    warnings: warnings,
   );
 }
 
@@ -212,10 +313,10 @@ String loadSkillBody(String skillMdPath) {
 
 String _requiredStringField(YamlMap parsed, String field) {
   final value = parsed[field];
-  if (value is! String || value.isEmpty) {
+  if (value is! String || value.trim().isEmpty) {
     throw SkillParseError('Missing or empty "$field" field');
   }
-  return value;
+  return value.trim();
 }
 
 List<String> _parseAllowedTools(Object? value) {
@@ -237,7 +338,10 @@ List<String> _parseAllowedTools(Object? value) {
 }
 
 _SkillContent _splitSkillContent(String content) {
-  final lines = content.replaceAll('\r\n', '\n').split('\n');
+  final normalized = content.startsWith('\uFEFF')
+      ? content.substring(1)
+      : content;
+  final lines = normalized.replaceAll('\r\n', '\n').split('\n');
   if (lines.isEmpty || lines.first.trimRight() != '---') {
     throw SkillParseError('Missing frontmatter delimiter');
   }

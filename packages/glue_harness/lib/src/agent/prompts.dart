@@ -55,7 +55,10 @@ Guidelines:
       }
     }
 
-    if (skills.isNotEmpty) {
+    final modelVisibleSkills = skills
+        .where((s) => !s.disableModelInvocation)
+        .toList(growable: false);
+    if (modelVisibleSkills.isNotEmpty) {
       buf.write('\n\n## Skills\n\n');
       buf.write(
         'The following skills provide specialized instructions for specific tasks.\n',
@@ -68,7 +71,7 @@ Guidelines:
         '- After loading a skill, follow its SKILL.md instructions and only load referenced files as needed.\n\n',
       );
       buf.write('<available_skills>\n');
-      for (final s in skills) {
+      for (final s in modelVisibleSkills) {
         buf.write('  <skill>\n');
         buf.write('    <name>${_escapeXml(s.name)}</name>\n');
         buf.write(

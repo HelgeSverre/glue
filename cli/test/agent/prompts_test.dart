@@ -7,12 +7,14 @@ SkillMeta _skill({
   required String name,
   required String description,
   required String path,
+  bool disableModelInvocation = false,
   List<String> allowedTools = const [],
   List<SkillResource> resources = const [],
 }) {
   return SkillMeta(
     name: name,
     description: description,
+    disableModelInvocation: disableModelInvocation,
     allowedTools: allowedTools,
     resources: resources,
     skillDir: path.replaceAll('/SKILL.md', ''),
@@ -201,4 +203,28 @@ void main() {
     expect(prompt, contains('If a named skill is unavailable'));
     expect(prompt, contains('After loading a skill, follow its SKILL.md'));
   });
+
+  test(
+    'build excludes disable-model-invocation skills from available_skills',
+    () {
+      final prompt = Prompts.build(
+        cwd: tmpDir.path,
+        skills: [
+          _skill(
+            name: 'visible-skill',
+            description: 'Visible to model',
+            path: '/tmp/skills/visible-skill/SKILL.md',
+          ),
+          _skill(
+            name: 'manual-only',
+            description: 'Only explicit /skills activation',
+            path: '/tmp/skills/manual-only/SKILL.md',
+            disableModelInvocation: true,
+          ),
+        ],
+      );
+      expect(prompt, contains('<name>visible-skill</name>'));
+      expect(prompt, isNot(contains('<name>manual-only</name>')));
+    },
+  );
 }

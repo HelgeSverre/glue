@@ -347,5 +347,64 @@ void main() {
       expect(registry.length, 1);
       expect(registry.list().first.name, 'visible-skill');
     });
+
+    test('loads skills with ecosystem extension fields cleanly', () {
+      final skillsDir = p.join(tempDir.path, '.agents', 'skills');
+      final dir = Directory(p.join(skillsDir, 'higgsfield-generate'))
+        ..createSync(recursive: true);
+      File(p.join(dir.path, 'SKILL.md')).writeAsStringSync(
+        '---\n'
+        'name: higgsfield-generate\n'
+        'description: Generate media assets.\n'
+        'version: 2.0.0\n'
+        'argument-hint: "<prompt>"\n'
+        '---\nBody.\n',
+      );
+
+      final registry = discover();
+
+      expect(registry.length, 1);
+      final skill = registry.findByName('higgsfield-generate')!;
+      expect(skill.argumentHint, '<prompt>');
+      expect(skill.metadata['version'], '2.0.0');
+      expect(registry.diagnostics(), isEmpty);
+    });
+
+    test('loads skill with name mismatch and records non-fatal warning', () {
+      final skillsDir = p.join(tempDir.path, '.glue', 'skills');
+      final dir = Directory(p.join(skillsDir, 'folder-name'))
+        ..createSync(recursive: true);
+      File(p.join(dir.path, 'SKILL.md')).writeAsStringSync(
+        '---\nname: different-name\ndescription: Still loads.\n---\nBody.\n',
+      );
+
+      final registry = discover();
+
+      expect(registry.findByName('different-name'), isNotNull);
+      expect(registry.diagnostics(), hasLength(1));
+      expect(
+        registry.diagnostics().first.severity,
+        SkillDiagnosticSeverity.warning,
+      );
+      expect(registry.diagnostics().first.code, 'skill-name-mismatch');
+    });
+
+    test('deduplicates symlinked skill directories across roots without false shadowed warning', () {
+      final agentsSkills = p.join(tempDir.path, '.agents', 'skills');
+      createSkill(agentsSkills, 'shared-skill');
+      final claudeSkills = Directory(p.join(tempDir.path, '.claude', 'skills'))
+        ..createSync(recursive: true);
+      Link(p.join(claudeSkills.path, 'shared-skill'))
+          .createSync(p.join(agentsSkills, 'shared-skill'));
+
+      final registry = discover();
+
+      expect(registry.length, 1);
+      expect(
+        registry.findByName('shared-skill')?.source,
+        SkillSource.projectAgents,
+      );
+      expect(registry.diagnostics(), isEmpty);
+    });
   });
 }
