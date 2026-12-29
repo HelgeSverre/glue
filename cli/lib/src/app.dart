@@ -959,7 +959,7 @@ class App {
         outputBottom: layout.outputBottom,
         outputLeft: layout.outputLeft,
         outputRight: layout.outputRight,
-        overlayTop: layout.overlayTop,
+        overlayTop: layout.dividerRow,
       ),
       terminalColumns: terminal.columns,
     );

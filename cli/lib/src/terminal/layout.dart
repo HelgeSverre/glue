@@ -11,8 +11,9 @@ import 'package:glue/src/terminal/terminal.dart';
 /// ┌──────────────────────────────┐
 /// │  Output Zone (scrollable)    │ ← uses terminal's native scroll
 /// │  ...                         │
-/// ├──────────────────────────────┤
-/// │  Overlay Zone (0-N lines)    │ ← autocomplete popup, etc.
+/// │  ┌────────────────────────┐  │
+/// │  │ Overlay (0-N lines)    │  │ ← floats ON TOP of bottom output rows
+/// │  └────────────────────────┘  │   (zero layout shift of transcript)
 /// ├──────────────────────────────┤
 /// │  Hairline Divider (1 line)   │ ← dim rule separating input
 /// │  Input Zone (1-N lines)      │ ← prompt & multiline editor
@@ -21,7 +22,7 @@ import 'package:glue/src/terminal/terminal.dart';
 /// ```
 ///
 /// The scroll region trick keeps output scrolling naturally while the
-/// overlay, input divider, input area, and status footer stay pinned.
+/// floating overlay, input divider, input area, and status footer stay pinned.
 class Layout {
   final Terminal terminal;
 
@@ -42,12 +43,15 @@ class Layout {
   int get outputTop => 1 + _dockTop;
 
   /// Last row of the scrollable output zone.
+  ///
+  /// Intentionally independent of [_overlayHeight]: autocomplete popups float
+  /// over the bottom rows of the output zone instead of shifting the chat
+  /// transcript upward.
   int get outputBottom =>
       (terminal.rows -
               _statusHeight -
               _inputHeight -
               _dividerHeight -
-              _overlayHeight -
               _dockBottom)
           .clamp(outputTop, terminal.rows);
 
@@ -64,11 +68,14 @@ class Layout {
   /// Height of the output zone.
   int get outputHeight => outputBottom - outputTop + 1;
 
-  /// First row of the overlay zone (between output and input divider).
-  int get overlayTop => outputBottom + _dockBottom + 1;
+  /// Last row of the floating overlay zone (immediately above [dividerRow]).
+  int get overlayBottom => (dividerRow - 1).clamp(outputTop, dividerRow);
 
-  /// Last row of the overlay zone.
-  int get overlayBottom => overlayTop + _overlayHeight - 1;
+  /// First row of the floating overlay zone (floats over the bottom rows of
+  /// the output zone without shifting the transcript).
+  int get overlayTop => _overlayHeight > 0
+      ? (overlayBottom - _overlayHeight + 1).clamp(outputTop, overlayBottom)
+      : dividerRow;
 
   /// Row where the hairline divider above the input prompt is painted.
   int get dividerRow => (inputTop - _dividerHeight).clamp(1, terminal.rows);
@@ -117,17 +124,15 @@ class Layout {
     apply();
   }
 
-  /// Update the overlay zone height. Call before rendering.
+  /// Update the floating overlay height. Call before rendering.
   ///
-  /// Only calls [apply] if the height actually changed to avoid flicker.
+  /// Because the overlay floats on top of the bottom rows of the output zone,
+  /// changing its height never alters [outputBottom] or the scroll region.
   void setOverlayHeight(int lines) {
-    final clamped = lines.clamp(
-      0,
-      terminal.rows ~/ AppConstants.inputAreaDivisor,
-    );
-    if (clamped == _overlayHeight) return;
+    final maxByRatio = terminal.rows ~/ AppConstants.inputAreaDivisor;
+    final maxAllowed = maxByRatio < outputHeight ? maxByRatio : outputHeight;
+    final clamped = lines.clamp(0, maxAllowed < 0 ? 0 : maxAllowed);
     _overlayHeight = clamped;
-    apply();
   }
 
   // ── Zone rendering helpers ────────────────────────────────────────────
@@ -157,19 +162,26 @@ class Layout {
     terminal.restoreCursor();
   }
 
-  /// Paint the overlay zone with pre-rendered lines.
+  /// Paint the floating overlay directly on top of the bottom rows of the
+  /// output zone (no layout shift). When active and room permits, draws a
+  /// subtle top hairline directly above the overlay to separate it from the
+  /// transcript text behind it.
   void paintOverlay(List<String> lines) {
+    if (_overlayHeight <= 0) return;
+
+    if (overlayTop > outputTop) {
+      terminal.moveTo(overlayTop - 1, outputLeft);
+      terminal.write('\x1b[38;5;238m${'─' * outputWidth}\x1b[39m');
+    }
+
     for (var i = 0; i < _overlayHeight; i++) {
-      terminal.moveTo(overlayTop + i, 1);
-      terminal.clearLine();
+      terminal.moveTo(overlayTop + i, outputLeft);
       if (i < lines.length) {
-        terminal.moveTo(overlayTop + i, outputLeft);
         final truncated = ansiTruncate(lines[i], outputWidth);
         terminal.write(truncated);
         final padding = outputWidth - visibleLength(truncated);
         if (padding > 0) terminal.write(' ' * padding);
       } else {
-        terminal.moveTo(overlayTop + i, outputLeft);
         terminal.write(' ' * outputWidth);
       }
     }

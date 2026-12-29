@@ -1,0 +1,101 @@
+import 'package:glue/src/terminal/layout.dart';
+import 'package:glue/src/terminal/terminal.dart';
+import 'package:test/test.dart';
+
+class _FakeTerminal extends Terminal {
+  _FakeTerminal({required this.columns, required this.rows});
+
+  @override
+  final int columns;
+
+  @override
+  final int rows;
+
+  final List<String> ops = [];
+
+  @override
+  void moveTo(int row, int col) => ops.add('move:$row,$col');
+
+  @override
+  void clearLine() => ops.add('clearLine');
+
+  @override
+  void write(String text) => ops.add('write:$text');
+
+  @override
+  void setScrollRegion(int top, int bottom) => ops.add('scroll:$top,$bottom');
+}
+
+void main() {
+  group('Layout (B2 footer & floating overlay)', () {
+    test('places hairline, input prompt, and status footer at bottom', () {
+      final term = _FakeTerminal(columns: 80, rows: 30);
+      final layout = Layout(term);
+
+      expect(layout.statusRow, 30);
+      expect(layout.inputBottom, 29);
+      expect(layout.inputTop, 29);
+      expect(layout.dividerRow, 28);
+      expect(layout.outputTop, 1);
+      expect(layout.outputBottom, 27);
+      expect(layout.outputHeight, 27);
+    });
+
+    test(
+      'overlay floats on top of output zone without shifting outputBottom',
+      () {
+        final term = _FakeTerminal(columns: 80, rows: 30);
+        final layout = Layout(term);
+
+        final initialBottom = layout.outputBottom;
+        final initialHeight = layout.outputHeight;
+
+        layout.setOverlayHeight(6);
+
+        // Output zone must NOT shrink or shift upward when an overlay opens.
+        expect(layout.outputBottom, initialBottom);
+        expect(layout.outputHeight, initialHeight);
+
+        // Overlay floats directly above the hairline divider (rows 22..27).
+        expect(layout.overlayBottom, layout.dividerRow - 1);
+        expect(layout.overlayTop, layout.overlayBottom - 5);
+        expect(layout.overlayTop, 22);
+        expect(layout.overlayBottom, 27);
+
+        // Dismissing restores overlay cleanly without moving outputBottom.
+        layout.setOverlayHeight(0);
+        expect(layout.outputBottom, initialBottom);
+        expect(layout.overlayTop, layout.dividerRow);
+      },
+    );
+
+    test('paintOverlay paints a top hairline and rows over outputLeft..outputRight', () {
+      final term = _FakeTerminal(columns: 40, rows: 20);
+      final layout = Layout(term)..setOverlayHeight(2);
+      term.ops.clear();
+
+      layout.paintOverlay(['/model', '/compact']);
+
+      // Hairline sits one row above overlayTop (row 15 for rows=20 -> divider=18, overlay=16..17).
+      expect(term.ops, contains('move:15,1'));
+      expect(term.ops, contains('move:16,1'));
+      expect(term.ops, contains('move:17,1'));
+      // Must not call clearLine() so side-docked panels stay intact.
+      expect(term.ops, isNot(contains('clearLine')));
+    });
+
+    test(
+      'multiline input shifts dividerRow and outputBottom upward cleanly',
+      () {
+        final term = _FakeTerminal(columns: 80, rows: 30);
+        final layout = Layout(term)..setInputHeight(3);
+
+        expect(layout.statusRow, 30);
+        expect(layout.inputBottom, 29);
+        expect(layout.inputTop, 27);
+        expect(layout.dividerRow, 26);
+        expect(layout.outputBottom, 25);
+      },
+    );
+  });
+}
