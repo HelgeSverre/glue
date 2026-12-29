@@ -18,7 +18,7 @@ import 'package:glue/src/terminal/terminal.dart';
 import 'package:glue/src/ui/autocomplete_overlay.dart';
 import 'package:glue/src/ui/prompt_attachment_strip.dart';
 import 'package:glue/src/ui/surface_palette.dart';
-import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
 
 /// Owns runtime progressive terminal capabilities and stateful protocol helpers
 /// for an interactive [App] session.
@@ -455,6 +455,41 @@ class TerminalEnhancements {
       );
       if (lines.isNotEmpty) {
         entries.add(ConversationEntry.inlineImage(label, lines));
+      }
+    }
+    return entries;
+  }
+
+  /// Loads persisted PNG [attachments] from [sessionDir] and builds inline
+  /// Kitty placeholder entries for TUI session replay (`--resume` / `/resume`).
+  List<ConversationEntry> replayImageEntries(
+    String sessionDir,
+    List<SessionImageAttachment> attachments, {
+    required int outputWidth,
+    int maxRows = 10,
+  }) {
+    if (attachments.isEmpty || !capabilities.kittyPlaceholders) {
+      return const [];
+    }
+    final maxCols = (outputWidth - 6).clamp(8, 60);
+    final entries = <ConversationEntry>[];
+    for (final att in attachments) {
+      final rel = att.path;
+      if (rel == null) continue;
+      final bytes = SessionAttachmentStore.readBytes(
+        sessionDir: sessionDir,
+        relativePath: rel,
+      );
+      if (bytes == null) continue;
+      final lines = createInlineImageLines(
+        bytes,
+        mimeType: att.mimeType,
+        label: att.name,
+        maxCols: maxCols,
+        maxRows: maxRows,
+      );
+      if (lines.isNotEmpty) {
+        entries.add(ConversationEntry.inlineImage(att.name, lines));
       }
     }
     return entries;

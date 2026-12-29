@@ -122,6 +122,16 @@ class ShareHtmlRenderer {
   String _entryBody(ShareEntry entry) {
     switch (entry.kind) {
       case ShareEntryKind.user:
+        final buf = StringBuffer();
+        if (entry.text.isNotEmpty) {
+          buf.write(
+            '<div class="share-entry-body">${escapeShareHtml(entry.text)}</div>',
+          );
+        }
+        if (entry.images.isNotEmpty) {
+          buf.write(_renderUserImages(entry.images));
+        }
+        return buf.toString();
       case ShareEntryKind.subagentMessage:
         return '<div class="share-entry-body">${escapeShareHtml(entry.text)}</div>';
       case ShareEntryKind.assistant:
@@ -134,6 +144,45 @@ class ShareHtmlRenderer {
         final children = entry.children.map(_entry).join();
         return '<div class="share-entry-body">${escapeShareHtml(entry.text)}</div><div class="share-children">$children</div>';
     }
+  }
+
+  String _renderUserImages(List<ShareImageAttachment> images) {
+    final buf = StringBuffer('<div class="share-attachments">');
+    for (final img in images) {
+      final metaParts = <String>[
+        if (img.bytes != null) formatShareImageBytes(img.bytes!),
+        if (img.width != null && img.height != null)
+          '${img.width}×${img.height}',
+      ];
+      final metaHtml = metaParts.isEmpty
+          ? ''
+          : '<span class="share-image-meta">${escapeShareHtml(metaParts.join(' · '))}</span>';
+      final uri = img.dataUri;
+      if (uri != null && uri.startsWith('data:image/')) {
+        buf
+          ..write('<figure class="share-image-card">')
+          ..write(
+            '<img class="share-image" src="${escapeShareHtml(uri)}" '
+            'alt="${escapeShareHtml(img.name)}" loading="lazy" />',
+          )
+          ..write('<figcaption class="share-image-caption">')
+          ..write(
+            '<span class="share-image-name">${escapeShareHtml(img.name)}</span>',
+          )
+          ..write(metaHtml)
+          ..write('</figcaption></figure>');
+      } else {
+        buf
+          ..write('<div class="share-image-chip">')
+          ..write(
+            '<span class="share-image-name">${escapeShareHtml(img.name)}</span>',
+          )
+          ..write(metaHtml)
+          ..write('</div>');
+      }
+    }
+    buf.write('</div>');
+    return buf.toString();
   }
 
   String _renderToolResultBody(String text) {

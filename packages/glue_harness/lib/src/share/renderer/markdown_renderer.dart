@@ -41,9 +41,24 @@ class ShareMarkdownRenderer {
       case ShareEntryKind.user:
         out
           ..writeln('## User')
-          ..writeln()
-          ..writeln(entry.text)
           ..writeln();
+        if (entry.text.isNotEmpty) {
+          out
+            ..writeln(entry.text)
+            ..writeln();
+        }
+        if (entry.images.isNotEmpty) {
+          for (final img in entry.images) {
+            final details = <String>[
+              if (img.bytes != null) formatShareImageBytes(img.bytes!),
+              if (img.width != null && img.height != null)
+                '${img.width}×${img.height}',
+            ];
+            final suffix = details.isEmpty ? '' : ' (${details.join(' · ')})';
+            out.writeln('> Attached image: `${img.name}`$suffix');
+          }
+          out.writeln();
+        }
       case ShareEntryKind.assistant:
         out
           ..writeln('## Glue')

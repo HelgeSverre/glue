@@ -35,7 +35,7 @@ class SessionShareExporter {
     DateTime? exportedAt,
   }) async {
     final events = SessionStore.loadConversation(store.sessionDir);
-    final transcript = _builder.build(events);
+    final transcript = _builder.build(events, sessionDir: store.sessionDir);
     if (transcript.entries.isEmpty) {
       throw StateError('Current session has no conversation data.');
     }

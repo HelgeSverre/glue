@@ -500,9 +500,8 @@ class SessionManager {
       attributes: {'session.id': session.id},
     );
     try {
-      final events = SessionStore.loadConversation(
-        environment.sessionDir(session.id),
-      );
+      final sessionDir = environment.sessionDir(session.id);
+      final events = SessionStore.loadConversation(sessionDir);
       try {
         switchToSessionStore(session, lock: true);
       } on SessionInUseException catch (e) {
@@ -546,7 +545,11 @@ class SessionManager {
         return result;
       }
 
-      final replay = replayEventsIntoAgent(events, agent);
+      final replay = replayEventsIntoAgent(
+        events,
+        agent,
+        sessionDir: sessionDir,
+      );
 
       final currentStore = _store;
       if (currentStore != null) {
@@ -628,17 +631,14 @@ class SessionManager {
         lock: SessionLock.acquireFor(environment, newId),
       );
 
-      for (final event in truncatedEvents) {
-        final type = event['type'] as String? ?? '';
-        final data = Map<String, dynamic>.from(event)
-          ..remove('type')
-          ..remove('timestamp');
-        newStore.logEvent(type, data);
-      }
-
+      newStore.copyForkedHistoryFrom(oldStore.sessionDir, truncatedEvents);
       _store = newStore;
       agent.clearConversation();
-      final replay = replayEventsIntoAgent(truncatedEvents, agent);
+      final replay = replayEventsIntoAgent(
+        truncatedEvents,
+        agent,
+        sessionDir: newStore.sessionDir,
+      );
       final oldIdStr = oldSessionId.value;
       final shortId = oldIdStr.length > 8 ? oldIdStr.substring(0, 8) : oldIdStr;
       final result = SessionForkResult(
@@ -698,16 +698,10 @@ class SessionManager {
   ObservabilitySpan? _startSpan(
     String name, {
     Map<String, dynamic>? attributes,
-  }) {
-    final obs = _obs;
-    if (obs == null) return null;
-    return obs.startSpan(name, kind: 'session', attributes: attributes);
-  }
+  }) => _obs?.startSpan(name, kind: 'session', attributes: attributes);
 
   void _endSpan(ObservabilitySpan? span, {Map<String, dynamic>? extra}) {
-    final obs = _obs;
-    if (span == null || obs == null) return;
-    obs.endSpan(span, extra: extra);
+    if (span != null) _obs?.endSpan(span, extra: extra);
   }
 
   /// Ends [span] with the standard error attribute set. Shared by the

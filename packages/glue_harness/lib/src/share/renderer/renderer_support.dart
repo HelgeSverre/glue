@@ -22,3 +22,14 @@ String escapeShareHtml(String value) =>
 
 String renderAssistantMarkdownHtml(String value) =>
     md.markdownToHtml(escapeShareHtml(value));
+
+String formatShareImageBytes(int bytes) {
+  if (bytes >= 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  if (bytes >= 1024) {
+    final kb = bytes / 1024;
+    return '${kb >= 10 ? kb.round() : kb.toStringAsFixed(1)} KB';
+  }
+  return '$bytes B';
+}

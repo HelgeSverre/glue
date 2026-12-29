@@ -9,6 +9,7 @@ import 'package:glue/src/web/web_session_bridge.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_server/glue_server.dart';
+import 'package:path/path.dart' as p;
 
 /// `glue web` — launch the local browser-based Glue Web UI.
 ///
@@ -106,9 +107,22 @@ class WebCommand extends Command<int> {
     );
 
     final bridge = WebSessionBridge(services: services);
+    final sessionsRoot = p.normalize(services.environment.sessionsDir);
     final webHost = WebHost(
       delegateFactory: bridge.createConnectionDelegate,
       sessionToken: tokenArg,
+      attachmentResolver: (sessionId, filename) {
+        final mime = mimeTypeForAttachmentFilename(filename);
+        if (mime == null) return null;
+        final sessionDir = p.normalize(p.join(sessionsRoot, sessionId));
+        if (!p.isWithin(sessionsRoot, sessionDir)) return null;
+        final bytes = SessionAttachmentStore.readBytesByFilename(
+          sessionDir: sessionDir,
+          filename: filename,
+        );
+        if (bytes == null) return null;
+        return WebAttachmentData(bytes: bytes, mimeType: mime);
+      },
       onError: debug ? stderr.writeln : null,
     );
 

@@ -341,6 +341,7 @@ class WebTranscriptProjection {
 WebTranscriptProjection projectPersistedEvents(
   List<Map<String, dynamic>> rawEvents, {
   String? cwd,
+  String? sessionId,
 }) {
   final messages = <Map<String, Object?>>[];
   final touchedFiles = <String>[];
@@ -376,7 +377,10 @@ WebTranscriptProjection projectPersistedEvents(
       case 'user_message':
         final idx = userMessageIndex++;
         final text = event['text'] as String? ?? '';
-        final images = _extractImageMetas(event['images']);
+        final images = _extractImageMetas(
+          event['images'],
+          sessionId: sessionId,
+        );
         if (text.isEmpty && images.isEmpty) continue;
         currentAssistant = null;
         messages.add({
@@ -499,22 +503,46 @@ WebTranscriptProjection projectPersistedEvents(
   );
 }
 
-List<Map<String, Object?>> _extractImageMetas(Object? raw) {
-  if (raw is! List) return const [];
-  final out = <Map<String, Object?>>[];
-  for (final item in raw) {
-    if (item is! Map) continue;
-    final mimeType = (item['mimeType'] as String? ?? '').trim();
-    final name = (item['name'] as String? ?? '').trim();
-    final bytes = item['bytes'];
-    if (mimeType.isEmpty && name.isEmpty) continue;
-    out.add({
-      'name': name.isNotEmpty ? name : 'image',
-      'mimeType': mimeType,
-      if (bytes is int) 'bytes': bytes,
-    });
-  }
-  return out;
+/// Builds the authenticated Web UI HTTP URL for a persisted attachment blob.
+String? buildWebAttachmentUrl({
+  required String? sessionId,
+  required SessionImageAttachment attachment,
+}) {
+  final fn = attachment.filename;
+  if (sessionId == null || sessionId.isEmpty || fn == null) return null;
+  return '/sessions/${Uri.encodeComponent(sessionId)}/attachments/$fn';
+}
+
+/// Serializes a [SessionImageAttachment] for the Web UI frontend (preserving
+/// camelCase `mimeType` plus optional dimensions and authenticated `url`).
+Map<String, Object?> serializeWebImageAttachment(
+  SessionImageAttachment attachment, {
+  String? sessionId,
+}) {
+  final url = buildWebAttachmentUrl(
+    sessionId: sessionId,
+    attachment: attachment,
+  );
+  return {
+    'name': attachment.name,
+    'mimeType': attachment.mimeType,
+    if (attachment.bytes != null) 'bytes': attachment.bytes,
+    if (attachment.width != null) 'width': attachment.width,
+    if (attachment.height != null) 'height': attachment.height,
+    'url': ?url,
+  };
+}
+
+List<Map<String, Object?>> _extractImageMetas(
+  Object? raw, {
+  String? sessionId,
+}) {
+  final parsed = SessionImageAttachment.listFromEvent(raw);
+  if (parsed.isEmpty) return const [];
+  return [
+    for (final att in parsed)
+      serializeWebImageAttachment(att, sessionId: sessionId),
+  ];
 }
 
 /// Bounded workspace file search for `@file` autocomplete.

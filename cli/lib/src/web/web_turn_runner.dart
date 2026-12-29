@@ -118,15 +118,42 @@ class WebTurnRunner {
 
     ensureSessionStore();
     final sessionManager = sessionManagerGetter();
+    final sessionId = sessionManager.currentSessionId?.value;
+    final store = sessionManager.currentStore;
+
+    final persistedImages = <Map<String, Object?>>[];
+    final webImages = <Map<String, Object?>>[];
+    for (var i = 0; i < imageParts.length; i++) {
+      final part = imageParts[i];
+      final meta = imageMetas[i];
+      final name = meta['name'] as String? ?? 'image';
+      final saved = store?.saveImageAttachment(
+        bytes: part.bytes,
+        mimeType: part.mimeType,
+        name: name,
+      );
+      if (saved != null) {
+        persistedImages.add(saved.toJson());
+        webImages.add(serializeWebImageAttachment(saved, sessionId: sessionId));
+      } else {
+        persistedImages.add({
+          'name': name,
+          'mime_type': part.mimeType,
+          'bytes': part.bytes.length,
+        });
+        webImages.add(meta);
+      }
+    }
+
     sessionManager.logEvent('user_message', {
       'text': effectivePrompt,
-      if (imageMetas.isNotEmpty) 'images': imageMetas,
+      if (persistedImages.isNotEmpty) 'images': persistedImages,
     });
     liveMessages.add({
       'role': 'user',
       'text': text,
       'userMessageIndex': userMessageIndex,
-      if (imageMetas.isNotEmpty) 'images': imageMetas,
+      if (webImages.isNotEmpty) 'images': webImages,
     });
     onInitialPrompt(effectivePrompt);
 
@@ -165,9 +192,9 @@ class WebTurnRunner {
 
     return {
       'accepted': true,
-      'sessionId': sessionManager.currentSessionId?.value,
+      'sessionId': sessionId,
       'userMessageIndex': userMessageIndex,
-      if (imageMetas.isNotEmpty) 'images': imageMetas,
+      if (webImages.isNotEmpty) 'images': webImages,
     };
   }
 

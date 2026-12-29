@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:glue/src/app/terminal_enhancements.dart';
@@ -8,7 +9,7 @@ import 'package:glue/src/terminal/capabilities.dart';
 import 'package:glue/src/terminal/terminal.dart';
 import 'package:glue/src/ui/autocomplete_overlay.dart';
 import 'package:glue/src/ui/surface_palette.dart';
-import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
 import 'package:test/test.dart';
 
 class _ScriptedTerminal extends Terminal {
@@ -612,6 +613,38 @@ void main() {
         expect(term.writes, isEmpty);
       },
     );
+
+    test('replayImageEntries re-renders persisted PNG sidecars as Kitty inline entries', () {
+      final tmp = Directory.systemTemp.createTempSync('replay_img_entries_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+
+      final png = _fakePng(400, 200);
+      final saved = SessionAttachmentStore.save(
+        sessionDir: tmp.path,
+        bytes: png,
+        mimeType: 'image/png',
+        name: 'resumed.png',
+      )!;
+
+      final enhancements = TerminalEnhancements()
+        ..capabilities = const TerminalCapabilities(
+          kittyGraphics: true,
+          kittyPlaceholders: true,
+          cellPixelWidth: 10,
+          cellPixelHeight: 20,
+        );
+
+      final entries = enhancements.replayImageEntries(tmp.path, [
+        saved,
+      ], outputWidth: 80);
+      expect(entries, hasLength(1));
+      expect(entries.single.text, 'resumed.png');
+      expect(entries.single.preRenderedLines, isNotEmpty);
+      expect(
+        entries.single.preRenderedLines!.first,
+        contains(KittyPlaceholderGraphics.placeholderChar),
+      );
+    });
   });
 
   group('DECSCUSR cursor & OSC 22 pointer deduplication', () {

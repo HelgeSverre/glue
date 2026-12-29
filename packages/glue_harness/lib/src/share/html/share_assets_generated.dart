@@ -234,6 +234,70 @@ code, pre {
   padding: 0 0.25em;
 }
 
+.share-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  margin-left: 3ch;
+}
+
+.share-image-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: min(100%, 560px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.share-image {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: #09090b;
+}
+
+.share-image-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.share-image-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.share-image-name {
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-image-meta {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
 .share-pre {
   margin-top: 6px;
   margin-left: 3ch;

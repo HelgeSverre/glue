@@ -86,6 +86,10 @@ const conversationEventV1SchemaJson = r'''{
     "request_id": { "$ref": "#/$defs/nonEmptyString" },
     "id": { "$ref": "#/$defs/nonEmptyString" },
     "text": { "type": "string" },
+    "images": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/imageAttachment" }
+    },
     "model_ref": { "$ref": "#/$defs/modelRef" },
     "stop_reason": { "type": "string" },
     "name": { "$ref": "#/$defs/nonEmptyString" },
@@ -136,6 +140,21 @@ const conversationEventV1SchemaJson = r'''{
     "nonEmptyString": { "type": "string", "minLength": 1 },
     "modelRef": { "type": "string", "pattern": "^[^/]+/.+$" },
     "nonNegativeInteger": { "type": "integer", "minimum": 0 },
+    "imageAttachment": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmptyString" },
+        "path": { "$ref": "#/$defs/nonEmptyString" },
+        "name": { "$ref": "#/$defs/nonEmptyString" },
+        "mime_type": { "$ref": "#/$defs/nonEmptyString" },
+        "mimeType": { "$ref": "#/$defs/nonEmptyString" },
+        "bytes": { "$ref": "#/$defs/nonNegativeInteger" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
     "subagentInnerEvent": {
       "type": "object",
       "required": ["type"],

@@ -12,11 +12,24 @@ void atomicWrite(File file, String content) {
   file.parent.createSync(recursive: true);
   final tmp = File('${file.path}.tmp');
   tmp.writeAsStringSync(content, flush: true);
+  _finalizeAtomicTemp(tmp, file);
+}
+
+/// Binary sibling of [atomicWrite] for persisting attachment blobs safely
+/// without torn writes or briefly world-readable files.
+void atomicWriteBytes(File file, List<int> bytes) {
+  file.parent.createSync(recursive: true);
+  final tmp = File('${file.path}.tmp');
+  tmp.writeAsBytesSync(bytes, flush: true);
+  _finalizeAtomicTemp(tmp, file);
+}
+
+void _finalizeAtomicTemp(File tmp, File target) {
   if (!Platform.isWindows) {
     bestEffortSync(() => Process.runSync('chmod', ['600', tmp.path]));
   }
-  if (Platform.isWindows && file.existsSync()) {
-    file.deleteSync();
+  if (Platform.isWindows && target.existsSync()) {
+    target.deleteSync();
   }
-  tmp.renameSync(file.path);
+  tmp.renameSync(target.path);
 }

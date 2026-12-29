@@ -1,4 +1,5 @@
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/src/storage/session_attachments.dart';
 
 enum NormalizedSessionEventKind {
   user,
@@ -14,6 +15,7 @@ enum NormalizedSessionEventKind {
 class NormalizedSessionEvent {
   final NormalizedSessionEventKind kind;
   final String text;
+  final List<SessionImageAttachment> images;
   final String? toolCallId;
   final String? toolName;
   final Map<String, dynamic>? toolArguments;
@@ -35,6 +37,7 @@ class NormalizedSessionEvent {
   const NormalizedSessionEvent._({
     required this.kind,
     required this.text,
+    this.images = const [],
     this.toolCallId,
     this.toolName,
     this.toolArguments,
@@ -49,9 +52,13 @@ class NormalizedSessionEvent {
     this.subagentError,
   });
 
-  factory NormalizedSessionEvent.user(String text) => NormalizedSessionEvent._(
+  factory NormalizedSessionEvent.user(
+    String text, {
+    List<SessionImageAttachment> images = const [],
+  }) => NormalizedSessionEvent._(
     kind: NormalizedSessionEventKind.user,
     text: text,
+    images: images,
   );
 
   factory NormalizedSessionEvent.assistant(String text) =>
@@ -150,8 +157,9 @@ NormalizedSessionEvent? normalizeSessionEvent(Map<String, dynamic> event) {
   switch (type) {
     case 'user_message':
       final text = event['text'] as String? ?? '';
-      if (text.isEmpty) return null;
-      return NormalizedSessionEvent.user(text);
+      final images = SessionImageAttachment.listFromEvent(event['images']);
+      if (text.isEmpty && images.isEmpty) return null;
+      return NormalizedSessionEvent.user(text, images: images);
     case 'assistant_message':
       final text = event['text'] as String? ?? '';
       if (text.isEmpty) return null;

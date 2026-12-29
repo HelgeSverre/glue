@@ -5,6 +5,7 @@ import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/core/jsonl.dart';
 import 'package:glue_harness/src/storage/file_utils.dart';
+import 'package:glue_harness/src/storage/session_attachments.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
@@ -521,6 +522,39 @@ class SessionStore {
 
   /// Writes the current metadata to disk.
   void updateMeta() => _writeMeta();
+
+  /// Saves a binary image attachment into `<sessionDir>/attachments/`
+  /// (deduplicated by SHA-256) and returns its persisted metadata reference.
+  SessionImageAttachment? saveImageAttachment({
+    required List<int> bytes,
+    required String mimeType,
+    String? name,
+  }) => SessionAttachmentStore.save(
+    sessionDir: sessionDir,
+    bytes: bytes,
+    mimeType: mimeType,
+    name: name,
+  );
+
+  /// Copies [events] and every referenced image attachment blob from
+  /// [sourceSessionDir] into this freshly created forked session.
+  void copyForkedHistoryFrom(
+    String sourceSessionDir,
+    Iterable<Map<String, dynamic>> events,
+  ) {
+    for (final event in events) {
+      final type = event['type'] as String? ?? '';
+      final data = Map<String, dynamic>.from(event)
+        ..remove('type')
+        ..remove('timestamp');
+      logEvent(type, data);
+    }
+    SessionAttachmentStore.copyReferencedAttachments(
+      sourceSessionDir: sourceSessionDir,
+      targetSessionDir: sessionDir,
+      events: events,
+    );
+  }
 
   /// Appends a timestamped event record to the conversation log. Uses a
   /// single append-mode write — the session dir already exists (constructor).

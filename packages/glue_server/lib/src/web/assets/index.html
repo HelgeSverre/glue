@@ -391,6 +391,26 @@
     </div>
   </dialog>
 
+  <!-- ─── Full-Resolution Image Attachment Lightbox ─── -->
+  <dialog id="imageLightbox" class="modal-dialog image-lightbox" closedby="any" aria-labelledby="imageLightboxTitle">
+    <div class="modal-head">
+      <div class="modal-title-wrap image-lightbox-head-meta">
+        <h1 id="imageLightboxTitle" class="modal-title-heading">Image</h1>
+        <span id="imageLightboxMeta" class="image-lightbox-meta num"></span>
+      </div>
+      <form method="dialog">
+        <button id="closeImageLightbox" class="icon-btn" type="submit" aria-label="Close" autofocus>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </form>
+    </div>
+    <div class="image-lightbox-body">
+      <img id="imageLightboxImg" class="image-lightbox-img" src="" alt="" />
+    </div>
+  </dialog>
+
   <script src="/app.js"></script>
 </body>
 </html>

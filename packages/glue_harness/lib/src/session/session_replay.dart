@@ -10,6 +10,7 @@ library;
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/agent/agent_core.dart';
 import 'package:glue_harness/src/session/session_event_normalizer.dart';
+import 'package:glue_harness/src/storage/session_attachments.dart';
 
 /// What a resumed session looks like to the caller.
 class SessionReplay {
@@ -51,8 +52,9 @@ class SessionReplay {
 /// be rejected by every provider on the next request).
 SessionReplay replayEventsIntoAgent(
   List<Map<String, dynamic>> events,
-  AgentCore agent,
-) {
+  AgentCore agent, {
+  String? sessionDir,
+}) {
   // One normalisation pass feeds both the LLM conversation rebuild below
   // and the surface replay log, so the two cannot drift.
   final normalized = normalizeSessionEvents(events).toList();
@@ -102,9 +104,28 @@ SessionReplay replayEventsIntoAgent(
     switch (event.kind) {
       case NormalizedSessionEventKind.user:
         flushPending();
-        firstUserMessage ??= event.visibleText;
-        latestUserMessage = event.visibleText;
-        agent.addMessage(Message.user(event.text));
+        final displayText = event.visibleText.isNotEmpty
+            ? event.visibleText
+            : event.images.map((i) => '[attached image: ${i.name}]').join(' ');
+        firstUserMessage ??= displayText;
+        latestUserMessage = displayText;
+        final imageParts = sessionDir != null && event.images.isNotEmpty
+            ? SessionAttachmentStore.loadImageParts(
+                sessionDir: sessionDir,
+                attachments: event.images,
+              )
+            : const <ImagePart>[];
+        agent.addMessage(
+          imageParts.isEmpty
+              ? Message.user(displayText)
+              : Message.user(
+                  displayText,
+                  contentParts: <ContentPart>[
+                    if (displayText.isNotEmpty) TextPart(displayText),
+                    ...imageParts,
+                  ],
+                ),
+        );
         userCount++;
 
       case NormalizedSessionEventKind.assistant:

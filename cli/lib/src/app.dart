@@ -533,6 +533,11 @@ class App {
       resetScrollOffset: _transcript.scrollToBottom,
       clearToolUi: _toolCalls.clear,
       clearSubagentGroups: _subagentGroups.clear,
+      replayImageEntries: (dir, imgs) => _enhancements.replayImageEntries(
+        dir,
+        imgs,
+        outputWidth: layout.outputWidth,
+      ),
     );
     _lifecycle = Lifecycle(onExit: requestExit);
 
@@ -557,10 +562,7 @@ class App {
       workspace: _workspace,
       attachImage: (part, {String label = 'clipboard.png'}) =>
           _attachPastedImage(part, label),
-      clearPendingImages: () {
-        _takePendingImages();
-        _render();
-      },
+      clearPendingImages: _clearPendingImages,
       pendingImageCountGetter: () => _pendingImages.length,
       terminalCapabilitiesGetter: () => _enhancements.capabilities,
       offerTerminalDownload: (name, bytes) =>
@@ -925,6 +927,11 @@ class App {
     }
   }
 
+  void _clearPendingImages() {
+    _takePendingImages();
+    _render();
+  }
+
   List<({ImagePart part, String label})> _takePendingImages() {
     final pending = List.of(_pendingImages);
     _pendingImages.clear();
@@ -940,16 +947,12 @@ class App {
     final expansion = expandPromptInput(text, cwd: _cwd, extraImages: pending);
     final displayText = text.isNotEmpty ? text : expansion.text;
     _ensureSessionStore();
-    _sessionManager.logEvent('user_message', {'text': expansion.text});
-    if (!_sessionManager.titleInitialRequested &&
-        !_sessionManager.titleManuallyOverridden) {
-      _sessionManager.titleInitialRequested = true;
-      // Title from what the user typed, not the @file-expanded text:
-      // expansion inlines whole file bodies, which would otherwise fill
-      // the entire title window (and ship file contents to the small
-      // model's provider).
-      _generateTitle(displayText);
-    }
+    logUserPromptEvent(
+      _sessionManager,
+      expansion,
+      displayText: displayText,
+      onGenerateTitle: _generateTitle,
+    );
     _startAgent(
       displayText,
       expandedMessage: expansion.text != displayText ? expansion.text : null,
@@ -1233,14 +1236,9 @@ class App {
   // ── Agent orchestration ────────────────────────────────────────────────
 
   void _endTurnSpan({Map<String, dynamic>? extra}) {
-    _endSpanOnce(_turnSpan, extra: extra);
+    _obs?.endSpanOnce(_turnSpan, extra: extra);
     _turnSpan = null;
   }
-
-  /// Ends [span] at most once; the invariant lives in
-  /// [Observability.endSpanOnce].
-  void _endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) =>
-      _obs?.endSpanOnce(span, extra: extra);
 
   /// Materialises any buffered streaming reasoning into a [EntryKind.thinking]
   /// block and clears the buffer. Called at every transition where thinking

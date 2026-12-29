@@ -854,11 +854,49 @@ body.density-detailed .tree-row-right-idle { display: none; }
 .msg-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-block-start: 6px;
+  gap: 8px;
+  margin-block-start: 8px;
   white-space: normal;
 }
 .msg-attachments.only { margin-block-start: 2px; }
+.msg-attachment-card {
+  display: inline-flex;
+  flex-direction: column;
+  padding: 0;
+  max-inline-size: min(100%, 300px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
+  overflow: hidden;
+  text-align: start;
+  cursor: zoom-in;
+  transition: border-color 100ms ease, background 100ms ease;
+}
+.msg-attachment-card:hover,
+.msg-attachment-card:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  outline: none;
+}
+.msg-attachment-preview {
+  display: block;
+  inline-size: auto;
+  max-inline-size: min(100%, 300px);
+  max-block-size: 190px;
+  object-fit: contain;
+  background: var(--bg-canvas);
+}
+.msg-attachment-card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-block-start: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-inline-size: 0;
+}
 .msg-attachment-chip {
   display: inline-flex;
   align-items: center;
@@ -2267,6 +2305,53 @@ dialog.skills-dialog {
   font-size: 11px;
   color: var(--text-muted);
   white-space: pre-wrap;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.image-lightbox {
+  inline-size: min(92vw, 1080px);
+  max-inline-size: 92vw;
+  max-block-size: 90dvh;
+  padding: 0;
+}
+dialog.image-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+}
+.image-lightbox-head-meta {
+  min-inline-size: 0;
+  gap: 10px;
+}
+.image-lightbox-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.image-lightbox-body {
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: var(--bg-canvas);
+  overflow: auto;
+  min-block-size: 0;
+  flex: 1 1 auto;
+}
+.image-lightbox-img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: calc(90dvh - 80px);
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
 }
 
 @media (max-width: 680px) {

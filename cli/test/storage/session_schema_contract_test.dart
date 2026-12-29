@@ -58,7 +58,24 @@ void main() {
       ),
     );
     final events = <(String, Map<String, dynamic>)>[
-      ('user_message', {'text': 'hello'}),
+      (
+        'user_message',
+        {
+          'text': 'hello',
+          'images': [
+            {
+              'id': 'a' * 64,
+              'path': 'attachments/${'a' * 64}.png',
+              'name': 'clipboard.png',
+              'mime_type': 'image/png',
+              'bytes': 4096,
+              'width': 800,
+              'height': 500,
+            },
+            {'name': 'legacy.png', 'mimeType': 'image/png', 'bytes': 1024},
+          ],
+        },
+      ),
       (
         'assistant_message',
         {'text': 'hi', 'model_ref': 'anthropic/claude-sonnet-4-6'},

@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
@@ -95,6 +97,54 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('inlines persisted user images as base64 data URIs in HTML and notes them in Markdown', () async {
+      final png = BytesBuilder()
+        ..add(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        ..add(const [0x00, 0x00, 0x00, 0x0D])
+        ..add(const [0x49, 0x48, 0x44, 0x52])
+        ..add(const [0x00, 0x00, 0x03, 0x20, 0x00, 0x00, 0x01, 0xF4])
+        ..add(const [8, 6, 0, 0, 0, 0, 0, 0, 0]);
+      final pngBytes = png.toBytes();
+      final saved = store.saveImageAttachment(
+        bytes: pngBytes,
+        mimeType: 'image/png',
+        name: 'clipboard.png',
+      )!;
+      store.logEvent('user_message', {
+        'text': 'what is shown here?',
+        'images': [
+          saved.toJson(),
+          {'name': 'missing.png', 'mime_type': 'image/png', 'bytes': 2048},
+        ],
+      });
+      store.logEvent('assistant_message', {'text': 'Looks like Glue.'});
+
+      final exporter = SessionShareExporter();
+      final htmlRes = await exporter.export(
+        store: store,
+        outputDir: tempDir.path,
+        format: ShareFormat.html,
+      );
+      final html = File(htmlRes.htmlPath!).readAsStringSync();
+      expect(html, contains('data:image/png;base64,${base64Encode(pngBytes)}'));
+      expect(html, contains('class="share-image-card"'));
+      expect(html, contains('clipboard.png'));
+      expect(html, contains('800×500'));
+      // Missing blob degrades to metadata chip instead of broken <img>.
+      expect(html, contains('class="share-image-chip"'));
+      expect(html, contains('missing.png'));
+
+      final mdRes = await exporter.export(
+        store: store,
+        outputDir: tempDir.path,
+        format: ShareFormat.markdown,
+      );
+      final md = File(mdRes.markdownPath!).readAsStringSync();
+      expect(md, contains('> Attached image: `clipboard.png`'));
+      expect(md, contains('800×500'));
+      expect(md, isNot(contains('data:image/png;base64,')));
     });
   });
 }

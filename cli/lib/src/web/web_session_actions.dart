@@ -64,6 +64,7 @@ extension _WebSessionBridgeActions on WebSessionBridge {
     final projected = projectPersistedEvents(
       newEvents,
       cwd: services.environment.cwd,
+      sessionId: newMeta.id.value,
     );
 
     _liveMessages

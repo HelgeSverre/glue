@@ -753,6 +753,12 @@
         userMsg.userMessageIndex = res.userMessageIndex;
       }
       if (res?.sessionId) state.activeSessionId = res.sessionId;
+      if (Array.isArray(res?.images) && res.images.length && Array.isArray(userMsg.images)) {
+        userMsg.images = res.images.map((srv, i) => ({
+          ...(userMsg.images[i] || {}),
+          ...srv,
+        }));
+      }
     } catch (err) {
       state.busy = false;
       if (activeAssistant) activeAssistant.streaming = false;
@@ -2143,20 +2149,41 @@
           const attRow = document.createElement('div');
           attRow.className = 'msg-attachments' + (m.text ? '' : ' only');
           for (const img of m.images) {
-            const chip = document.createElement('div');
-            chip.className = 'msg-attachment-chip';
-            const sizeStr = typeof img.bytes === 'number' ? formatBytes(img.bytes) : '';
-            const visual = img.dataUrl
-              ? `<img class="msg-attachment-thumb" src="${escapeHtml(img.dataUrl)}" alt="${escapeHtml(img.name || 'image')}" />`
-              : '<span class="msg-attachment-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.2"/><circle cx="5.75" cy="6.5" r="1"/><path d="M14 10.5l-3-3-4 4-1.75-1.75L2 13"/></svg></span>';
-            chip.innerHTML = `
-              ${visual}
-              <span class="msg-attachment-meta">
-                <span class="msg-attachment-name" title="${escapeHtml(img.name || 'image')}">${escapeHtml(img.name || 'image')}</span>
-                ${sizeStr ? `<span class="msg-attachment-size num">${escapeHtml(sizeStr)}</span>` : ''}
-              </span>
-            `;
-            attRow.appendChild(chip);
+            const src = img.url || img.dataUrl || '';
+            const name = img.name || 'image';
+            const metaParts = [];
+            if (typeof img.bytes === 'number') metaParts.push(formatBytes(img.bytes));
+            if (typeof img.width === 'number' && typeof img.height === 'number') {
+              metaParts.push(`${img.width}×${img.height}`);
+            }
+            const metaStr = metaParts.join(' · ');
+
+            if (src) {
+              const card = document.createElement('button');
+              card.type = 'button';
+              card.className = 'msg-attachment-card';
+              card.setAttribute('aria-label', `View ${name}`);
+              card.innerHTML = `
+                <img class="msg-attachment-preview" src="${escapeHtml(src)}" alt="${escapeHtml(name)}" loading="lazy" />
+                <span class="msg-attachment-card-foot">
+                  <span class="msg-attachment-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+                  ${metaStr ? `<span class="msg-attachment-size num">${escapeHtml(metaStr)}</span>` : ''}
+                </span>
+              `;
+              card.addEventListener('click', () => openImageLightbox({ src, name, meta: metaStr }));
+              attRow.appendChild(card);
+            } else {
+              const chip = document.createElement('div');
+              chip.className = 'msg-attachment-chip';
+              chip.innerHTML = `
+                <span class="msg-attachment-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.2"/><circle cx="5.75" cy="6.5" r="1"/><path d="M14 10.5l-3-3-4 4-1.75-1.75L2 13"/></svg></span>
+                <span class="msg-attachment-meta">
+                  <span class="msg-attachment-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+                  ${metaStr ? `<span class="msg-attachment-size num">${escapeHtml(metaStr)}</span>` : ''}
+                </span>
+              `;
+              attRow.appendChild(chip);
+            }
           }
           el.appendChild(attRow);
         }
@@ -2927,6 +2954,38 @@
       createNewSession();
     }
   });
+
+  const imageLightbox = $('imageLightbox');
+  const imageLightboxTitle = $('imageLightboxTitle');
+  const imageLightboxMeta = $('imageLightboxMeta');
+  const imageLightboxImg = $('imageLightboxImg');
+
+  function openImageLightbox({ src, name, meta }) {
+    if (!imageLightbox || !src) return;
+    imageLightboxTitle.textContent = name || 'Image';
+    imageLightboxMeta.textContent = meta || '';
+    imageLightboxImg.src = src;
+    imageLightboxImg.alt = name || 'Image';
+    if (!imageLightbox.open) imageLightbox.showModal();
+  }
+
+  if (imageLightbox) {
+    imageLightbox.addEventListener('close', () => {
+      imageLightbox.returnValue = '';
+      imageLightboxImg.removeAttribute('src');
+    });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = imageLightbox.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      imageLightbox.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+      imageLightbox.addEventListener('pointerup', (e) => {
+        if (pressedOutside && outside(e)) imageLightbox.close();
+      });
+    }
+  }
 
   $('transcriptScroll').addEventListener('scroll', () => {
     if (suppressScrollSync) return;

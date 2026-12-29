@@ -19,6 +19,7 @@ class ConversationView {
     required this._resetScrollOffset,
     required this._clearToolUi,
     required this._clearSubagentGroups,
+    this._replayImageEntries,
   });
 
   final List<ConversationEntry> _blocks;
@@ -30,6 +31,11 @@ class ConversationView {
   final void Function() _resetScrollOffset;
   final void Function() _clearToolUi;
   final void Function() _clearSubagentGroups;
+  final List<ConversationEntry> Function(
+    String sessionDir,
+    List<SessionImageAttachment> images,
+  )?
+  _replayImageEntries;
 
   /// Read-only iterable of currently rendered transcript entries.
   Iterable<ConversationEntry> get entries => List.unmodifiable(_blocks);
@@ -100,13 +106,43 @@ class ConversationView {
   /// `subagent_id`; subsequent events append to that group; completion just
   /// marks it done. Activity without a matching open group is skipped to
   /// avoid silent shape drift.
-  void appendReplayEntries(List<NormalizedSessionEvent> entries) {
+  void appendReplayEntries(
+    List<NormalizedSessionEvent> entries, {
+    String? sessionDir,
+  }) {
     final openGroups = <String, SubagentGroup>{};
 
     for (final entry in entries) {
       switch (entry.kind) {
         case NormalizedSessionEventKind.user:
-          _blocks.add(ConversationEntry.user(entry.visibleText));
+          final text = entry.visibleText.isNotEmpty
+              ? entry.visibleText
+              : entry.images
+                    .map((i) => '[attached image: ${i.name}]')
+                    .join(' ');
+          _blocks.add(ConversationEntry.user(text));
+          if (entry.images.isNotEmpty) {
+            final inline = (sessionDir != null && _replayImageEntries != null)
+                ? _replayImageEntries(sessionDir, entry.images)
+                : const <ConversationEntry>[];
+            if (inline.isNotEmpty) {
+              _blocks.addAll(inline);
+            } else if (entry.visibleText.isNotEmpty) {
+              for (final img in entry.images) {
+                final details = <String>[
+                  if (img.bytes != null) formatShareImageBytes(img.bytes!),
+                  if (img.width != null && img.height != null)
+                    '${img.width}×${img.height}',
+                ];
+                final meta = details.isEmpty ? '' : ' (${details.join(' · ')})';
+                _blocks.add(
+                  ConversationEntry.system(
+                    '· Attached image: ${img.name}$meta',
+                  ),
+                );
+              }
+            }
+          }
         case NormalizedSessionEventKind.assistant:
           _blocks.add(ConversationEntry.assistant(entry.visibleText));
         case NormalizedSessionEventKind.toolCall:

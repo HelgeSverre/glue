@@ -91,6 +91,7 @@ export 'package:glue_harness/src/skills/skill_runtime.dart';
 export 'package:glue_harness/src/skills/skill_tool.dart';
 export 'package:glue_harness/src/storage/config_store.dart';
 export 'package:glue_harness/src/storage/file_utils.dart';
+export 'package:glue_harness/src/storage/session_attachments.dart';
 export 'package:glue_harness/src/storage/session_state.dart';
 export 'package:glue_harness/src/storage/session_store.dart';
 export 'package:glue_harness/src/tools/deferred_tool_catalog.dart';

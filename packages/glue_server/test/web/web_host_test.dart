@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:glue_server/glue_server.dart';
 import 'package:test/test.dart';
@@ -437,6 +438,8 @@ void main() {
         contains('accept="image/png,image/jpeg,image/webp,image/gif"'),
       );
       expect(assets.indexHtml, contains('id="attachImageBtn"'));
+      expect(assets.indexHtml, contains('id="imageLightbox"'));
+      expect(assets.indexHtml, contains('closedby="any"'));
       expect(assets.indexHtml, contains('id="queueStrip"'));
       expect(assets.indexHtml, contains('id="rewindSection"'));
       expect(assets.indexHtml, contains('id="quickRewindBtn"'));
@@ -449,12 +452,16 @@ void main() {
       expect(assets.appJs, contains('queuedPrompts'));
       expect(assets.appJs, contains('drainNextQueuedPrompt'));
       expect(assets.appJs, contains('addImageFiles'));
+      expect(assets.appJs, contains('openImageLightbox'));
+      expect(assets.appJs, contains('msg-attachment-card'));
       expect(assets.appJs, contains('forkFromMessage'));
       expect(assets.appJs, contains('msg-fork-btn'));
       expect(assets.appJs, contains('matchSnippet'));
 
       // Embedded CSS: strips, fork button, drag-over, snippet, and zero yellow left-accent stripes.
       expect(assets.appCss, contains('.attachment-strip'));
+      expect(assets.appCss, contains('.msg-attachment-card'));
+      expect(assets.appCss, contains('dialog.image-lightbox'));
       expect(assets.appCss, contains('.queue-strip'));
       expect(assets.appCss, contains('.msg-fork-btn'));
       expect(assets.appCss, contains('.composer.drag-over'));
@@ -466,6 +473,97 @@ void main() {
         caseSensitive: false,
       );
       expect(yellowLeftBorder.hasMatch(assets.appCss), isFalse);
+    });
+  });
+
+  group('WebHost authenticated session attachment serving', () {
+    test('serves allow-listed session attachments with strict headers and rejects bad/unauthed requests', () async {
+      const token = 'attach-test-token';
+      final validName = '${'a' * 64}.png';
+      final svgName = '${'b' * 64}.png';
+      final pngBytes = Uint8List.fromList([
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+      ]);
+
+      final host = WebHost(
+        delegateFactory: _EchoWebDelegate.new,
+        sessionToken: token,
+        attachmentResolver: (sessionId, filename) {
+          if (sessionId == 'sess-1' && filename == validName) {
+            return WebAttachmentData(bytes: pngBytes, mimeType: 'image/png');
+          }
+          if (sessionId == 'sess-1' && filename == svgName) {
+            // Resolver returning SVG must still be blocked by WebHost allow-list.
+            return WebAttachmentData(
+              bytes: Uint8List.fromList(utf8.encode('<svg/>')),
+              mimeType: 'image/svg+xml',
+            );
+          }
+          return null;
+        },
+      );
+      final port = await host.start(port: 0);
+      addTearDown(host.stop);
+
+      final client = HttpClient();
+      addTearDown(client.close);
+
+      // 1. Unauthenticated request returns 401.
+      final unauthReq = await client.getUrl(
+        Uri.parse(
+          'http://127.0.0.1:$port/sessions/sess-1/attachments/$validName',
+        ),
+      );
+      final unauthRes = await unauthReq.close();
+      await unauthRes.drain<void>();
+      expect(unauthRes.statusCode, HttpStatus.unauthorized);
+
+      // 2. Authenticated valid request returns 200 + bytes + hardening headers.
+      final okReq =
+          await client.getUrl(
+              Uri.parse(
+                'http://127.0.0.1:$port/sessions/sess-1/attachments/$validName',
+              ),
+            )
+            ..headers.set(HttpHeaders.cookieHeader, 'glue_web_session=$token');
+      final okRes = await okReq.close();
+      final body = await okRes.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+      expect(okRes.statusCode, HttpStatus.ok);
+      expect(body, pngBytes);
+      expect(okRes.headers.value(HttpHeaders.contentTypeHeader), 'image/png');
+      expect(okRes.headers.value('x-content-type-options'), 'nosniff');
+      expect(
+        okRes.headers.value('content-security-policy'),
+        "default-src 'none'; sandbox",
+      );
+      expect(
+        okRes.headers.value(HttpHeaders.cacheControlHeader),
+        contains('immutable'),
+      );
+
+      // 3. Invalid filename / traversal / disallowed MIME all return 404.
+      for (final badPath in [
+        '/sessions/sess-1/attachments/not-a-sha256.png',
+        '/sessions/sess-1/attachments/$svgName',
+        '/sessions/sess-1/attachments/${'a' * 64}.svg',
+      ]) {
+        final badReq =
+            await client.getUrl(Uri.parse('http://127.0.0.1:$port$badPath'))
+              ..headers.set(
+                HttpHeaders.cookieHeader,
+                'glue_web_session=$token',
+              );
+        final badRes = await badReq.close();
+        await badRes.drain<void>();
+        expect(badRes.statusCode, HttpStatus.notFound, reason: badPath);
+      }
     });
   });
 }

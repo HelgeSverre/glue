@@ -1005,27 +1005,44 @@ Body.
       expect(imgPart.mimeType, 'image/png');
       expect(imgPart.bytes, tinyPng);
 
-      // Persisted JSONL has lightweight metadata only (no raw base64 blob).
-      final rawEvents = SessionStore.loadConversation(
-        services.environment.sessionDir(SessionId(sessionId)),
-      );
+      // Persisted JSONL has canonical lightweight metadata + sidecar blob path (no raw base64).
+      final sessionDir = services.environment.sessionDir(SessionId(sessionId));
+      final rawEvents = SessionStore.loadConversation(sessionDir);
       final userEvent = rawEvents.firstWhere(
         (e) => e['type'] == 'user_message',
       );
       final persistedImages = (userEvent['images']! as List)
           .cast<Map<String, dynamic>>();
       expect(persistedImages.single['name'], 'mockup.png');
-      expect(persistedImages.single['mimeType'], 'image/png');
+      expect(persistedImages.single['mime_type'], 'image/png');
       expect(persistedImages.single['bytes'], tinyPng.length);
+      expect(persistedImages.single['path'], startsWith('attachments/'));
       expect(persistedImages.single.containsKey('data'), isFalse);
 
-      // Bootstrap and reloaded transcript both preserve image metadata + userMessageIndex.
+      // Attachment blob is persisted on disk with exact bytes.
+      final blobFile = File(
+        p.join(sessionDir, persistedImages.single['path']! as String),
+      );
+      expect(blobFile.existsSync(), isTrue);
+      expect(blobFile.readAsBytesSync(), tinyPng);
+
+      // turn.send response, bootstrap, and reloaded transcript all include the authenticated URL.
+      final sendImgs = (sendRes['images']! as List)
+          .cast<Map<String, Object?>>();
+      expect(
+        sendImgs.single['url'],
+        startsWith('/sessions/$sessionId/attachments/'),
+      );
+
       final boot = await bridge.handleRequest(WebMethod.bootstrap, const {});
       final bootUser = (boot['messages']! as List)
           .cast<Map<String, Object?>>()
           .firstWhere((m) => m['role'] == 'user');
       expect(bootUser['userMessageIndex'], 0);
-      expect((bootUser['images']! as List).length, 1);
+      final bootImgs = (bootUser['images']! as List)
+          .cast<Map<String, Object?>>();
+      expect(bootImgs, hasLength(1));
+      expect(bootImgs.single['url'], sendImgs.single['url']);
 
       await bridge.handleRequest(WebMethod.sessionCreate, const {});
       final reloaded = await bridge.handleRequest(WebMethod.sessionLoad, {
@@ -1039,6 +1056,16 @@ Body.
           .cast<Map<String, Object?>>();
       expect(reloadedImgs.single['name'], 'mockup.png');
       expect(reloadedImgs.single['bytes'], tinyPng.length);
+      expect(reloadedImgs.single['url'], sendImgs.single['url']);
+
+      // Reloaded agent conversation rehydrated the actual ImagePart.
+      final rehydratedUser = services.agent.conversation.firstWhere(
+        (m) => m.role == Role.user,
+      );
+      expect(
+        rehydratedUser.contentParts?.whereType<ImagePart>().single.bytes,
+        tinyPng,
+      );
     });
 
     test('session.fork branches at userMessageIndex, updates state, and preserves source session', () async {

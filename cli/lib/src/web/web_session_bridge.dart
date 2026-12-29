@@ -458,6 +458,7 @@ class WebSessionBridge implements WebServerDelegate {
     final projected = projectPersistedEvents(
       rawEvents,
       cwd: services.environment.cwd,
+      sessionId: meta.id.value,
     );
 
     _liveMessages

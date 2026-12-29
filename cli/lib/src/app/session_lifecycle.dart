@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:glue/src/app/startup_banner.dart';
 import 'package:glue/src/extensions/time_ago.dart';
 import 'package:glue/src/extensions/token_format.dart';
+import 'package:glue/src/input/file_expander.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/terminal/styled.dart';
@@ -167,6 +168,57 @@ String? formatCarryOverUsageSummary(UsageReport usage) {
   return summary.toString();
 }
 
+/// Persists any [ImagePart] attachments in [contentParts] into [store]'s
+/// `attachments/` directory and returns canonical `conversation.jsonl` `images`
+/// entries ready to log alongside `user_message`.
+List<Map<String, Object?>> persistUserImagesForTurn({
+  required SessionStore? store,
+  required List<ContentPart> contentParts,
+  List<String> labels = const [],
+}) {
+  if (store == null || contentParts.isEmpty) return const [];
+  final saved = <Map<String, Object?>>[];
+  var imageIdx = 0;
+  for (final part in contentParts) {
+    if (part is! ImagePart) continue;
+    final label = imageIdx < labels.length ? labels[imageIdx] : null;
+    imageIdx++;
+    final att = store.saveImageAttachment(
+      bytes: part.bytes,
+      mimeType: part.mimeType,
+      name: label,
+    );
+    if (att != null) saved.add(att.toJson());
+  }
+  return saved;
+}
+
+/// Persists any attached images from [expansion] into [sessionManager]'s active
+/// session store, appends the `user_message` event to `conversation.jsonl`, and
+/// triggers initial title generation from [displayText] (the unexpanded prompt)
+/// on the first user turn.
+void logUserPromptEvent(
+  SessionManager sessionManager,
+  PromptExpansion expansion, {
+  required String displayText,
+  required void Function(String titleInput) onGenerateTitle,
+}) {
+  final savedImages = persistUserImagesForTurn(
+    store: sessionManager.currentStore,
+    contentParts: expansion.contentParts,
+    labels: expansion.attachedImages,
+  );
+  sessionManager.logEvent('user_message', {
+    'text': expansion.text,
+    if (savedImages.isNotEmpty) 'images': savedImages,
+  });
+  if (!sessionManager.titleInitialRequested &&
+      !sessionManager.titleManuallyOverridden) {
+    sessionManager.titleInitialRequested = true;
+    onGenerateTitle(displayText);
+  }
+}
+
 /// Projects a [ConversationSessionResumeResult] into [conversation] and syncs
 /// title-generation state on [sessionManager].
 String applySessionResume({
@@ -203,7 +255,10 @@ String applySessionResume({
     conversation.notify(carryOver);
   }
 
-  conversation.appendReplayEntries(result.replay.entries);
+  conversation.appendReplayEntries(
+    result.replay.entries,
+    sessionDir: sessionManager.currentStore?.sessionDir,
+  );
 
   final firstUserMessage = result.replay.firstUserMessage;
   if (!sessionManager.titleInitialRequested &&

@@ -213,10 +213,10 @@ void _checkNoSilentCatches(Directory root, List<String> failures) {
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 1857,
+  'cli/lib/src/app.dart': 1855,
   // Session lifecycle + titles + stats (replay was extracted to
   // session_replay.dart).
-  'packages/glue_harness/lib/src/session/session_manager.dart': 726,
+  'packages/glue_harness/lib/src/session/session_manager.dart': 720,
   // OAuth discovery: RFC 9728/8414 metadata + WWW-Authenticate parsing.
   'packages/glue_strategies/lib/src/mcp_client/oauth_discovery.dart': 452,
   // The doctor orchestrator; check families live in doctor_*_checks.dart.

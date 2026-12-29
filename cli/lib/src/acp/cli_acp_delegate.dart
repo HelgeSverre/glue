@@ -369,7 +369,21 @@ class CliAcpDelegate extends AcpServerDelegate {
         cwd: session.cwd,
         modelRef: session.modelRef,
       );
-      storeManager.logEvent('user_message', {'text': userMessage});
+      final store = storeManager.currentStore;
+      final savedImages = <Map<String, Object?>>[
+        if (store != null)
+          for (final part in userContentParts.whereType<ImagePart>())
+            if (store.saveImageAttachment(
+                  bytes: part.bytes,
+                  mimeType: part.mimeType,
+                )
+                case final att?)
+              att.toJson(),
+      ];
+      storeManager.logEvent('user_message', {
+        'text': userMessage,
+        if (savedImages.isNotEmpty) 'images': savedImages,
+      });
     }
 
     final turnText = StringBuffer();

@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:glue/glue.dart';
 import 'package:glue/src/app/message_queue.dart';
 import 'package:glue/src/terminal/terminal.dart' show Osc5522DataEvent;
+import 'package:glue_harness/glue_harness.dart'
+    show SessionAttachmentStore, SessionImageAttachment;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -387,6 +389,28 @@ void main() {
       final images = userMsg.contentParts!.whereType<ImagePart>().toList();
       expect(images, hasLength(1));
       expect(images.single.bytes, png1);
+
+      // Persisted session transcript contains canonical image reference + sidecar blob.
+      final sessions = SessionStore.listSessions(env.sessionsDir);
+      expect(sessions, hasLength(1));
+      final sessDir = env.sessionDir(sessions.single.id);
+      final persistedEvents = SessionStore.loadConversation(sessDir);
+      final userEvent = persistedEvents.firstWhere(
+        (e) => e['type'] == 'user_message',
+      );
+      final persistedImages = SessionImageAttachment.listFromEvent(
+        userEvent['images'],
+      );
+      expect(persistedImages, hasLength(1));
+      expect(persistedImages.single.name, 'clipboard.png');
+      expect(persistedImages.single.mimeType, 'image/png');
+      expect(
+        SessionAttachmentStore.readBytes(
+          sessionDir: sessDir,
+          relativePath: persistedImages.single.path!,
+        ),
+        png1,
+      );
 
       gate0.complete();
       await Future<void>.delayed(const Duration(milliseconds: 20));

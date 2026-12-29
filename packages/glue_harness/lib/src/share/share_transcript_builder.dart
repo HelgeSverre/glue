@@ -1,5 +1,6 @@
 import 'package:glue_harness/src/session/session_event_normalizer.dart';
 import 'package:glue_harness/src/share/share_models.dart';
+import 'package:glue_harness/src/storage/session_attachments.dart';
 
 class ShareTranscriptBuilder {
   /// Builds a share transcript from persisted `conversation.jsonl` rows.
@@ -17,7 +18,10 @@ class ShareTranscriptBuilder {
   /// Subagent events that arrive without a matching open group (rare —
   /// truncated or malformed sessions) are skipped rather than promoted to
   /// the top level, so the transcript shape never silently inflates.
-  ShareTranscript build(List<Map<String, dynamic>> events) {
+  ShareTranscript build(
+    List<Map<String, dynamic>> events, {
+    String? sessionDir,
+  }) {
     final entries = <ShareEntry>[];
     var nextIndex = 1;
 
@@ -55,6 +59,26 @@ class ShareTranscriptBuilder {
           // Subagents emit their activity via `subagent_event`, so reaching
           // this branch means the event came from the parent agent — even
           // while subagents are mid-flight.
+          final shareImages =
+              event.kind == NormalizedSessionEventKind.user &&
+                  event.images.isNotEmpty
+              ? [
+                  for (final img in event.images)
+                    ShareImageAttachment(
+                      name: img.name,
+                      mimeType: img.mimeType,
+                      bytes: img.bytes,
+                      width: img.width,
+                      height: img.height,
+                      dataUri: sessionDir == null
+                          ? null
+                          : SessionAttachmentStore.toDataUri(
+                              sessionDir: sessionDir,
+                              attachment: img,
+                            ),
+                    ),
+                ]
+              : const <ShareImageAttachment>[];
           entries.add(
             ShareEntry(
               index: nextIndex++,
@@ -68,6 +92,7 @@ class ShareTranscriptBuilder {
                 _ => ShareEntryKind.assistant,
               },
               text: event.visibleText,
+              images: shareImages,
               toolName: event.toolName,
               toolArguments: event.kind == NormalizedSessionEventKind.toolCall
                   ? (event.toolArguments ?? const <String, dynamic>{})

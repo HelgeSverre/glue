@@ -13,6 +13,7 @@ dependencies:
     path: ../glue_core
   glue_strategies:
     path: ../glue_strategies
+  crypto: ^3.0.8
   dart_mappable: ^4.11.0
   http: ^1.7.0
   markdown: ^7.4.0
