@@ -27,9 +27,9 @@ abstract class CopilotFields {
   static const expiresAt = 'copilot_token_expires_at';
 }
 
-class CopilotAuthException implements Exception {
-  CopilotAuthException(this.message);
-  final String message;
+class CopilotAuthException extends ProviderAuthException {
+  CopilotAuthException(String message, {super.statusCode})
+    : super(providerId: 'copilot', message: message);
 
   @override
   String toString() => 'CopilotAuthException: $message';
@@ -59,8 +59,14 @@ Future<CopilotTokenExchange> exchangeGithubTokenForCopilotToken(
       },
     );
     if (response.statusCode != 200) {
+      final authHint =
+          (response.statusCode == 401 || response.statusCode == 403)
+          ? ' — token may be expired or revoked; run `/provider add copilot` '
+                'to re-authenticate'
+          : '';
       throw CopilotAuthException(
-        'token exchange failed (HTTP ${response.statusCode})',
+        'token exchange failed (HTTP ${response.statusCode})$authHint',
+        statusCode: response.statusCode,
       );
     }
     final decoded = jsonDecode(response.body);

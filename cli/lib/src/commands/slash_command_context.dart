@@ -41,6 +41,7 @@ class SlashCommandContext {
     ConversationSessionResumeResult Function(SessionMeta meta)? resumeSession,
     required this.switchModel,
     String Function(ReasoningConfig reasoning)? setReasoning,
+    String Function(String providerId)? onProviderAuthChanged,
     // Services
     required this.conversation,
     required this.approval,
@@ -63,7 +64,8 @@ class SlashCommandContext {
                agent: agentGetter(),
              ),
            )),
-       _setReasoning = setReasoning ?? ((_) => 'Reasoning is unavailable.');
+       _setReasoning = setReasoning ?? ((_) => 'Reasoning is unavailable.'),
+       _onProviderAuthChanged = onProviderAuthChanged ?? ((_) => '');
 
   /// Currently-active config, if any. May be `null` until startup completes.
   GlueConfig? get config => _config();
@@ -130,6 +132,12 @@ class SlashCommandContext {
   final String Function(CatalogRow row) switchModel;
   String setReasoning(ReasoningConfig reasoning) => _setReasoning(reasoning);
 
+  /// Notifies the active runtime that credentials for [providerId] changed
+  /// (added, updated, or removed) so `agent.llm` can be rebuilt immediately
+  /// without restarting Glue.
+  String onProviderAuthChanged(String providerId) =>
+      _onProviderAuthChanged(providerId);
+
   final ConversationView conversation;
   final ApprovalState approval;
   final Lifecycle lifecycle;
@@ -149,4 +157,5 @@ class SlashCommandContext {
   final ConversationSessionResumeResult Function(SessionMeta meta)
   _resumeSession;
   final String Function(ReasoningConfig reasoning) _setReasoning;
+  final String Function(String providerId) _onProviderAuthChanged;
 }

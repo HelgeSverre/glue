@@ -79,6 +79,7 @@ Duration _backoffDelay(int attempt, Duration base, Duration max, Random rng) {
 /// provider-signalled mid-stream errors — is treated as permanent.
 bool isTransientLlmError(Object error) {
   if (error is ToolsNotSupportedException) return false;
+  if (error is ProviderAuthException) return false;
   if (error is SocketException) return true;
   if (error is http.ClientException) return true;
   if (error is TimeoutException) return true;

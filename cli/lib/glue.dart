@@ -131,6 +131,7 @@ export 'package:glue_core/glue_core.dart'
         ModelDef,
         ModelRef,
         ModelRefParseException,
+        ProviderAuthException,
         ProviderDef,
         ReasoningConfig,
         ReasoningEffort,
@@ -138,6 +139,7 @@ export 'package:glue_core/glue_core.dart'
         TextPart,
         ToolCall,
         ToolCallComplete,
+        UnconfiguredLlmClient,
         UsageInfo;
 
 // Strategy implementations.

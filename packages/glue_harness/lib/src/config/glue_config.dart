@@ -202,10 +202,15 @@ class GlueConfig {
     return ResolvedModel(def: def, provider: provider, reasoning: reasoning);
   }
 
-  /// Validates that the active model's provider has a usable credential.
-  /// Throws [ConfigError] with a remediation message on failure.
-  void validate() {
-    final resolved = resolveProvider(activeModel);
+  /// Validates structural configuration (known provider, registered adapter,
+  /// and valid adapter wiring) without requiring credentials to be present.
+  ///
+  /// Returns the provider's [ProviderHealth] so interactive surfaces can boot
+  /// with an [UnconfiguredLlmClient] when credentials are missing instead of
+  /// crashing before the user can run `/provider add` or `/model`.
+  ProviderHealth validateStructure({ModelRef? model}) {
+    final target = model ?? activeModel;
+    final resolved = resolveProvider(target);
     final adapter = adapters.lookup(resolved.adapter);
     if (adapter == null) {
       throw ConfigError(
@@ -214,24 +219,66 @@ class GlueConfig {
       );
     }
     final health = adapter.validate(resolved);
-    switch (health) {
-      case ProviderHealth.ok:
-        return;
-      case ProviderHealth.unknownAdapter:
-        throw ConfigError(
-          'adapter "${resolved.adapter}" failed validation for '
-          'provider "${resolved.id}".',
-        );
-      case ProviderHealth.missingCredential:
-        final auth = resolved.def.auth;
-        final envHint = auth.kind == AuthKind.apiKey && auth.envVar != null
-            ? ' or set \$${auth.envVar}'
-            : '';
-        throw ConfigError(
-          'Not connected to "${resolved.id}". '
-          'Run /provider add ${resolved.id}$envHint.',
-        );
+    if (health == ProviderHealth.unknownAdapter) {
+      throw ConfigError(
+        'adapter "${resolved.adapter}" failed validation for '
+        'provider "${resolved.id}".',
+      );
     }
+    return health;
+  }
+
+  /// Sorted IDs of enabled catalog providers that currently have usable
+  /// credentials (including local `auth: none` providers).
+  List<String> connectedProviderIds() {
+    final ids = <String>[];
+    for (final provider in catalogData.providers.values) {
+      if (!provider.enabled) continue;
+      final adapter = adapters.lookup(provider.adapter);
+      if (adapter != null && adapter.isConnected(provider, credentials)) {
+        ids.add(provider.id);
+      }
+    }
+    ids.sort();
+    return ids;
+  }
+
+  /// Builds an [UnconfiguredLlmClient] for [model] (defaults to [activeModel])
+  /// carrying its env-var hint and the list of currently connected providers.
+  UnconfiguredLlmClient buildUnconfiguredClient({ModelRef? model}) {
+    final target = model ?? activeModel;
+    final resolved = resolveProvider(target);
+    final auth = resolved.def.auth;
+    return UnconfiguredLlmClient(
+      providerId: resolved.id,
+      modelRef: target.toString(),
+      envVar: auth.kind == AuthKind.apiKey ? auth.envVar : null,
+      connectedProviders: connectedProviderIds(),
+    );
+  }
+
+  /// Returns an actionable remediation message when [model] (defaults to
+  /// [activeModel]) lacks credentials, or `null` when it is ready to use.
+  String? activeCredentialWarning({ModelRef? model}) {
+    final health = validateStructure(model: model);
+    if (health == ProviderHealth.ok) return null;
+    return buildUnconfiguredClient(model: model).remediationMessage;
+  }
+
+  /// Validates that the active model's provider has a usable credential.
+  /// Throws [ConfigError] with a remediation message on failure.
+  void validate() {
+    final health = validateStructure();
+    if (health == ProviderHealth.ok) return;
+    final resolved = resolveProvider(activeModel);
+    final auth = resolved.def.auth;
+    final envHint = auth.kind == AuthKind.apiKey && auth.envVar != null
+        ? ' or set \$${auth.envVar}'
+        : '';
+    throw ConfigError(
+      'Not connected to "${resolved.id}". '
+      'Run /provider add ${resolved.id}$envHint.',
+    );
   }
 
   GlueConfig copyWith({

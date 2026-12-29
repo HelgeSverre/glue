@@ -57,3 +57,66 @@ class ToolsNotSupportedException implements Exception {
       'ToolsNotSupportedException: model "$modelId" does not support '
       'tool calling';
 }
+
+/// Thrown when a provider's credentials are missing, invalid, expired, or
+/// rejected (HTTP 401/403).
+///
+/// Never retried by `retryStream`. Surfaces an actionable remediation message
+/// pointing the user to `/provider add <id>` or `/model`.
+class ProviderAuthException implements Exception {
+  const ProviderAuthException({
+    required this.providerId,
+    required this.message,
+    this.statusCode,
+    this.envVar,
+  });
+
+  final String providerId;
+  final String message;
+  final int? statusCode;
+  final String? envVar;
+
+  @override
+  String toString() => message;
+}
+
+/// Placeholder [LlmClient] installed when interactive Glue boots (or switches
+/// to a model) whose provider has no credentials configured yet.
+///
+/// Lets the TUI open cleanly so the user can run `/provider add <id>` or
+/// `/model` instead of crashing before launch. Any attempt to stream a prompt
+/// fails immediately with [ProviderAuthException] without making a doomed
+/// network request.
+class UnconfiguredLlmClient implements LlmClient {
+  const UnconfiguredLlmClient({
+    required this.providerId,
+    required this.modelRef,
+    this.envVar,
+    this.connectedProviders = const [],
+  });
+
+  final String providerId;
+  final String modelRef;
+  final String? envVar;
+  final List<String> connectedProviders;
+
+  String get remediationMessage {
+    final envHint = envVar != null && envVar!.isNotEmpty
+        ? ' or set \$$envVar'
+        : '';
+    final connectedHint = connectedProviders.isNotEmpty
+        ? ' (connected: ${connectedProviders.join(', ')})'
+        : '';
+    return 'Not connected to "$providerId" (active model: $modelRef). '
+        'Run /provider add $providerId$envHint, or /model to switch$connectedHint.';
+  }
+
+  @override
+  Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) async* {
+    throw ProviderAuthException(
+      providerId: providerId,
+      message: remediationMessage,
+      envVar: envVar,
+    );
+  }
+}

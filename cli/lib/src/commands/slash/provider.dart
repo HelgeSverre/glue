@@ -100,12 +100,13 @@ class ProviderCommand extends SlashCommand {
     final p = config.catalogData.providers[id];
     if (p == null) return 'Unknown provider "$id".';
     config.credentials.remove(id);
+    final refreshNote = ctx.onProviderAuthChanged(id);
     final envVar = p.auth.envVar;
     if (envVar != null && config.credentials.readEnv(envVar) != null) {
       return 'Forgot stored credentials for ${p.name}. '
-          'Note: \$$envVar is still set and will keep being used.';
+          'Note: \$$envVar is still set and will keep being used.$refreshNote';
     }
-    return 'Forgot stored credentials for ${p.name}.';
+    return 'Forgot stored credentials for ${p.name}.$refreshNote';
   }
 
   String _test(GlueConfig config, String id) {
@@ -202,14 +203,17 @@ class ProviderCommand extends SlashCommand {
           await _runAddFlow(config, provider);
         case _ProviderAction.disconnect:
           config.credentials.remove(provider.id);
+          final refreshNote = ctx.onProviderAuthChanged(provider.id);
           final envVar = provider.auth.envVar;
           if (envVar != null && config.credentials.readEnv(envVar) != null) {
             ctx.conversation.notify(
               'Forgot stored ${provider.name}. '
-              '\$$envVar is still set and will keep being used.',
+              '\$$envVar is still set and will keep being used.$refreshNote',
             );
           } else {
-            ctx.conversation.notify('Forgot stored ${provider.name}.');
+            ctx.conversation.notify(
+              'Forgot stored ${provider.name}.$refreshNote',
+            );
           }
         case _ProviderAction.test:
           if (adapter == null) {
@@ -345,14 +349,16 @@ class ProviderCommand extends SlashCommand {
       return;
     }
     if (value.isEmpty && flow.envPresent != null) {
+      final refreshNote = ctx.onProviderAuthChanged(provider.id);
       ctx.conversation.notify(
-        'Keeping env var \$${flow.envVar}. ${provider.name} connected.',
+        'Keeping env var \$${flow.envVar}. ${provider.name} connected.$refreshNote',
       );
       return;
     }
 
     config.credentials.setFields(provider.id, {'api_key': value});
-    ctx.conversation.notify('Connected to ${provider.name}.');
+    final refreshNote = ctx.onProviderAuthChanged(provider.id);
+    ctx.conversation.notify('Connected to ${provider.name}.$refreshNote');
   }
 
   Future<void> _runDeviceCodeFlow(
@@ -368,11 +374,12 @@ class ProviderCommand extends SlashCommand {
     final fields = await panel.result;
     ctx.panels.dismiss(panel);
 
-    ctx.conversation.notify(
-      fields == null
-          ? '${provider.name} connection cancelled.'
-          : 'Connected to ${provider.name}.',
-    );
+    if (fields == null) {
+      ctx.conversation.notify('${provider.name} connection cancelled.');
+      return;
+    }
+    final refreshNote = ctx.onProviderAuthChanged(provider.id);
+    ctx.conversation.notify('Connected to ${provider.name}.$refreshNote');
   }
 
   // ──────────────────────────────────────────────────────────────────────────

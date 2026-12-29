@@ -31,6 +31,7 @@ class ServiceLocator {
     String? model,
     String? reasoning,
     bool debug = false,
+    bool requireCredentials = true,
     Environment? environment,
   }) async {
     final resolvedEnv = environment ?? Environment.detect();
@@ -39,7 +40,13 @@ class ServiceLocator {
       cliReasoning: reasoning,
       environment: resolvedEnv,
     );
-    config.validate();
+    final ProviderHealth initialHealth;
+    if (requireCredentials) {
+      config.validate();
+      initialHealth = ProviderHealth.ok;
+    } else {
+      initialHealth = config.validateStructure();
+    }
 
     final skillRuntime = SkillRuntime(
       cwd: resolvedEnv.cwd,
@@ -105,7 +112,9 @@ class ServiceLocator {
     );
 
     final llmFactory = LlmClientFactory(config);
-    final llm = llmFactory.createFromConfig(systemPrompt: systemPrompt);
+    final llm = initialHealth == ProviderHealth.ok
+        ? llmFactory.createFromConfig(systemPrompt: systemPrompt)
+        : config.buildUnconfiguredClient();
 
     final configStore = ConfigStore(resolvedEnv.configPath);
 

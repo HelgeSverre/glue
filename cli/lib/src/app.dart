@@ -26,6 +26,7 @@ import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/model_display.dart';
 import 'package:glue/src/app/print_runner.dart';
 import 'package:glue/src/app/print_session_prep.dart';
+import 'package:glue/src/app/startup_banner.dart';
 import 'package:glue/src/app/bash_runner.dart';
 import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/app/transcript_model.dart';
@@ -342,6 +343,7 @@ class App {
       model: model,
       reasoning: reasoning,
       debug: debug,
+      requireCredentials: printMode,
     );
 
     // Surface objects (terminal/layout/editor) are constructed here, not
@@ -476,21 +478,15 @@ class App {
         ..runtimeClosedAt = DateTime.now().toUtc();
       store.updateMeta();
     }
-    final applyHint = meta.format == 'format-patch'
-        ? 'apply with: git am --3way $patchPath'
-        : 'apply with: git apply $patchPath';
-    if (truncated) {
-      stderr.writeln(
-        '\n\x1b[33m◆\x1b[0m Runtime workspace diff was ${patch.length} '
-        'bytes (cap: $_runtimePatchSizeCapBytes); '
-        'truncated copy saved to $patchPath.truncated',
-      );
-    } else {
-      stderr.writeln(
-        '\n\x1b[36m◆\x1b[0m Runtime workspace diff saved to $patchPath\n'
-        '  $applyHint',
-      );
-    }
+    stderr.writeln(
+      formatRuntimePatchNotice(
+        patchPath: patchPath,
+        format: meta.format,
+        truncated: truncated,
+        originalBytes: patch.length,
+        capBytes: _runtimePatchSizeCapBytes,
+      ),
+    );
   }
 
   /// Run the application event loop.
@@ -511,13 +507,13 @@ class App {
     terminal.clearScreen();
     layout.apply();
 
-    _blocks.add(
-      ConversationEntry.system(
-        '\x1b[33m◆\x1b[0m Glue v${AppConstants.version} — $_modelId\n'
-        'Working directory: ${_environment.shortenPath(_cwd)}\n'
-        'Type /help for commands.',
-      ),
+    final banner = buildStartupBanner(
+      modelId: _modelId,
+      shortenedCwd: _environment.shortenPath(_cwd),
+      config: _config,
+      llm: agent.llm,
     );
+    _blocks.add(ConversationEntry.system(banner));
 
     final termSub = terminal.events.listen(_handleTerminalEvent);
     final appSub = _events.stream.listen(_handleAppEvent);
@@ -659,6 +655,8 @@ class App {
       resumeSession: _resumeWithSettings,
       switchModel: _switchToModelRow,
       setReasoning: _setReasoning,
+      onProviderAuthChanged: (id) =>
+          _settingsController?.refreshActiveProvider(id) ?? '',
       conversation: _conversation,
       approval: _approvalState,
       lifecycle: _lifecycle,

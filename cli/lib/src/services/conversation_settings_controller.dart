@@ -51,7 +51,8 @@ class ConversationSettingsController {
     required this.configWriter,
     this.ensureSession,
     ConversationClientBuilder? clientBuilder,
-  }) : _clientBuilder =
+  }) : _usesDefaultClientBuilder = clientBuilder == null,
+       _clientBuilder =
            clientBuilder ??
            ((config, prompt) =>
                LlmClientFactory(config)
@@ -82,6 +83,7 @@ class ConversationSettingsController {
   final String systemPrompt;
   final ConversationConfigWriter configWriter;
   final void Function()? ensureSession;
+  final bool _usesDefaultClientBuilder;
   final ConversationClientBuilder _clientBuilder;
 
   GlueConfig? get current => configGetter();
@@ -102,12 +104,20 @@ class ConversationSettingsController {
     try {
       final reasoning = _compatibleReasoning(config, model, config.reasoning);
       final next = config.copyWith(activeModel: model, reasoning: reasoning);
-      final llm = _clientBuilder(next, systemPrompt);
+      final missingCreds = _usesDefaultClientBuilder
+          ? next.activeCredentialWarning()
+          : null;
+      final llm = missingCreds == null
+          ? _clientBuilder(next, systemPrompt)
+          : next.buildUnconfiguredClient();
       final applyWarning = _apply(next, llm, updateModel: true);
 
       var message = 'Switched to ${displayName ?? model}.';
       if (reasoning.effort != config.reasoning.effort) {
         message += ' Reasoning reset to Auto for this model.';
+      }
+      if (missingCreds != null) {
+        message += ' Warning: $missingCreds';
       }
       message += applyWarning;
       if (origin == SettingsChangeOrigin.user) {
@@ -216,6 +226,17 @@ class ConversationSettingsController {
     }
 
     var next = config.copyWith(activeModel: model, reasoning: reasoning);
+    final missingCreds = _usesDefaultClientBuilder
+        ? next.activeCredentialWarning()
+        : null;
+    if (missingCreds != null) {
+      warnings.add(missingCreds);
+      return PreparedConversationSettings(
+        config: next,
+        llm: next.buildUnconfiguredClient(),
+        warnings: warnings,
+      );
+    }
     try {
       return PreparedConversationSettings(
         config: next,
@@ -285,6 +306,28 @@ class ConversationSettingsController {
       );
     }
     return reasoning.copyWith(effort: ReasoningEffort.auto);
+  }
+
+  /// Rebuilds [agent.llm] when credentials for [providerId] are added,
+  /// updated (e.g. replacing an expired key), or removed during an active
+  /// session. Returns a brief status suffix if the active model was affected.
+  String refreshActiveProvider(String providerId) {
+    final config = current;
+    if (config == null || config.activeModel.providerId != providerId) {
+      return '';
+    }
+    final warning = config.activeCredentialWarning();
+    if (warning != null) {
+      agent.llm = config.buildUnconfiguredClient();
+      return ' Active model ${config.activeModel} is now disconnected.';
+    }
+    try {
+      final llm = _clientBuilder(config, systemPrompt);
+      _apply(config, llm, updateModel: false);
+      return ' Active model ${config.activeModel} is ready.';
+    } on Exception catch (error) {
+      return ' Warning: could not refresh active model ($error).';
+    }
   }
 
   String _apply(GlueConfig config, LlmClient llm, {required bool updateModel}) {

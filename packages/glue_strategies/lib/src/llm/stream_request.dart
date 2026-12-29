@@ -47,6 +47,20 @@ Stream<LlmChunk> sendAndStream({
       if (classifyError != null) {
         await classifyError(response.statusCode, errorBody);
       }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        final providerId = providerName.toLowerCase().split(' ').first;
+        final detail = _compactAuthDetail(errorBody);
+        throw ProviderAuthException(
+          providerId: providerId,
+          statusCode: response.statusCode,
+          message:
+              '$providerName API error ${response.statusCode}: authentication '
+              'failed (API key or token may be invalid, expired, or revoked). '
+              'Run /provider add $providerId to update credentials, or /model '
+              'to switch models.'
+              '${detail.isNotEmpty ? ' ($detail)' : ''}',
+        );
+      }
       throw Exception(
         '$providerName API error ${response.statusCode}: $errorBody',
       );
@@ -56,4 +70,26 @@ Stream<LlmChunk> sendAndStream({
   } finally {
     requestClient.close();
   }
+}
+
+String _compactAuthDetail(String rawBody) {
+  final trimmed = rawBody.trim();
+  if (trimmed.isEmpty) return '';
+  try {
+    final decoded = jsonDecode(trimmed);
+    if (decoded is Map) {
+      final err = decoded['error'];
+      if (err is Map && err['message'] is String) {
+        return (err['message'] as String).trim();
+      }
+      if (err is String && err.trim().isNotEmpty) return err.trim();
+      if (decoded['message'] is String) {
+        return (decoded['message'] as String).trim();
+      }
+    }
+  } on FormatException {
+    // Non-JSON error body — fall through to bounded plain text.
+  }
+  final oneLine = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+  return oneLine.length <= 160 ? oneLine : '${oneLine.substring(0, 160)}…';
 }
