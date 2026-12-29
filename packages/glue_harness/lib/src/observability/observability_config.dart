@@ -12,6 +12,11 @@ class OtelConfig with OtelConfigMappable {
   final Map<String, String> resourceAttributes;
   final int timeoutMilliseconds;
 
+  /// OTLP/HTTP wire format: `'http/protobuf'` (default, OTel standard; required
+  /// by Arize Phoenix and accepted by Jaeger, Tempo, LLMFlow, etc.) or
+  /// `'http/json'`.
+  final String protocol;
+
   const OtelConfig({
     this.enabled = false,
     this.endpoint,
@@ -19,6 +24,7 @@ class OtelConfig with OtelConfigMappable {
     this.serviceName = 'glue',
     this.resourceAttributes = const {},
     this.timeoutMilliseconds = 10000,
+    this.protocol = 'http/protobuf',
   });
 
   bool get isConfigured =>

@@ -315,6 +315,7 @@ class CliAcpDelegate extends AcpServerDelegate {
         llm: llm,
         tools: tools,
         modelId: services.config.activeModel.modelId,
+        providerId: services.config.activeModel.providerId,
         obs: services.obs,
       );
 

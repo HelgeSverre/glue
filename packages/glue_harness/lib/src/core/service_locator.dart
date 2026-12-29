@@ -260,6 +260,7 @@ class ServiceLocator {
       llm: llm,
       tools: tools,
       modelId: config.activeModel.modelId,
+      providerId: config.activeModel.providerId,
       obs: obs,
       checkpointTracker: checkpointTracker,
     );

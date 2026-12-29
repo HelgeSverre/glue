@@ -6,6 +6,7 @@ import 'package:glue_harness/src/context/context_manager.dart';
 import 'package:glue_harness/src/context/turn_checkpoint.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/redaction.dart';
+import 'package:glue_harness/src/observability/semconv.dart';
 import 'package:glue_strategies/glue_strategies.dart' show OverflowClassifier;
 
 // Re-export the data types and event vocabulary that were originally
@@ -36,6 +37,8 @@ class AgentCore {
   LlmClient llm;
   final Map<String, Tool> tools;
   String modelId;
+  String? providerId;
+  final String agentName;
 
   /// Hard ceiling on ReAct iterations (LLM↔tool round-trips) within a single
   /// [run]. Guards against a model that keeps calling tools forever — a
@@ -64,6 +67,7 @@ class AgentCore {
   /// `tool.<name>` spans and fatal agent errors emit `agent.error` spans.
   final Observability? _obs;
   final ObservabilitySpan? _traceParent;
+  ObservabilitySpan? _activeIterationSpan;
 
   /// Optional predicate to exclude tools before sending to the LLM.
   bool Function(Tool)? toolFilter;
@@ -130,6 +134,8 @@ class AgentCore {
     required this.llm,
     required this.tools,
     String? modelId,
+    this.providerId,
+    this.agentName = 'glue',
     this.maxIterations = 100,
     this.checkpointTracker,
     this._obs,
@@ -239,6 +245,10 @@ class AgentCore {
         }
 
         final prepared = cm?.buildActiveView(_conversation) ?? _conversation;
+        final resolvedModel = resolveGenAiModel(
+          modelId,
+          providerId: providerId,
+        );
 
         final assistantText = StringBuffer();
         final toolCalls = <ToolCall>[];
@@ -247,27 +257,24 @@ class AgentCore {
           'agent.iteration',
           kind: 'agent',
           parent: _traceParent,
-          attributes: {
-            'openinference.span.kind': 'AGENT',
-            'llm.message_count': prepared.length,
-            'llm.tool_count': allowedTools.length,
-            'llm.model_name': modelId,
-          },
+          attributes: buildAgentIterationAttributes(
+            resolvedModel: resolvedModel,
+            agentName: agentName,
+            messageCount: prepared.length,
+            toolCount: allowedTools.length,
+          ),
         );
+        _activeIterationSpan = iterationSpan;
         final llmSpan = _obs?.startSpan(
           'llm.stream',
           kind: 'llm',
           parent: iterationSpan,
-          attributes: {
-            'openinference.span.kind': 'LLM',
-            'llm.model_name': modelId,
-            'llm.input_messages.count': prepared.length,
-            'llm.tools.count': allowedTools.length,
-            'input.value': redactBody(
-              _conversationSummary(prepared),
-              maxBytes: 65536,
-            ),
-          },
+          attributes: buildLlmStreamStartAttributes(
+            resolvedModel: resolvedModel,
+            agentName: agentName,
+            messages: prepared,
+            toolCount: allowedTools.length,
+          ),
         );
         final previousActive = _obs?.activeSpan;
         if (llmSpan != null) _obs!.activeSpan = llmSpan;
@@ -275,10 +282,13 @@ class AgentCore {
         var outputTokens = 0;
         var cacheReadTokens = 0;
         var cacheCreationTokens = 0;
+        var reasoningTokens = 0;
         var sawCacheStats = false;
         var textDeltaCount = 0;
         var emittedOutput = false;
         var retryAfterOverflow = false;
+        Object? streamError;
+        StackTrace? streamStack;
         UsageInfo? lastUsageThisIteration;
         final reasoningArtifacts = <Map<String, dynamic>>[];
 
@@ -336,6 +346,9 @@ class AgentCore {
                   cacheCreationTokens += usage.cacheCreationTokens!;
                   sawCacheStats = true;
                 }
+                if (usage.reasoningTokens != null) {
+                  reasoningTokens += usage.reasoningTokens!;
+                }
                 yield AgentUsage(usage);
             }
           }
@@ -359,7 +372,7 @@ class AgentCore {
             kind: 'warning',
           );
           continue;
-        } on Object catch (e) {
+        } on Object catch (e, st) {
           // Reactive one-shot overflow recovery: if the provider rejected the
           // prompt before any partial output was streamed, compact and retry.
           if (!overflowRetried &&
@@ -392,9 +405,13 @@ class AgentCore {
               );
               retryAfterOverflow = true;
             } else {
+              streamError = e;
+              streamStack = st;
               rethrow;
             }
           } else {
+            streamError = e;
+            streamStack = st;
             rethrow;
           }
         } finally {
@@ -407,36 +424,36 @@ class AgentCore {
             _obs.activeSpan = previousActive;
           }
           if (llmSpan != null) {
-            // Cache savings: cached_read_tokens are billed at ~10× discount
-            // on Anthropic and ~50% on OpenAI. The percentage we surface is
-            // a coarse "fraction of effective input served from cache" —
-            // useful for spotting drops in hit rate, not for billing math.
-            final billableInput = inputTokens + cacheReadTokens;
-            final cacheSavingsPct = (sawCacheStats && billableInput > 0)
-                ? (cacheReadTokens * 100 / billableInput)
-                : 0.0;
+            if (streamError == null) {
+              llmSpan.setStatus('ok');
+            }
             _obs!.endSpan(
               llmSpan,
-              extra: {
-                'llm.token_count.prompt': inputTokens,
-                'llm.token_count.completion': outputTokens,
-                'llm.token_count.total': inputTokens + outputTokens,
-                'llm.output_messages.count': 1,
-                'llm.output_text.length': assistantText.length,
-                'llm.tool_call_count': toolCalls.length,
-                if (sawCacheStats) 'llm.cache_read_tokens': cacheReadTokens,
-                if (sawCacheStats)
-                  'llm.cache_creation_tokens': cacheCreationTokens,
-                if (sawCacheStats)
-                  'llm.cache_savings_pct': double.parse(
-                    cacheSavingsPct.toStringAsFixed(1),
-                  ),
-                'output.value': redactBody(
-                  assistantText.toString(),
-                  maxBytes: 65536,
-                ),
-              },
+              extra: buildLlmStreamEndAttributes(
+                resolvedModel: resolvedModel,
+                assistantText: assistantText.toString(),
+                toolCalls: toolCalls,
+                inputTokens: inputTokens,
+                outputTokens: outputTokens,
+                cacheReadTokens: cacheReadTokens,
+                cacheCreationTokens: cacheCreationTokens,
+                reasoningTokens: reasoningTokens,
+                sawCacheStats: sawCacheStats,
+                error: streamError,
+                stackTrace: streamStack,
+              ),
             );
+          }
+          // Close the enclosing iterationSpan if this stream threw fatally so
+          // the span tree never leaks an unclosed parent span on error.
+          if (streamError != null && iterationSpan != null) {
+            _obs!.endSpanOnce(
+              iterationSpan,
+              extra: buildErrorSpanAttributes(streamError),
+            );
+            if (identical(_activeIterationSpan, iterationSpan)) {
+              _activeIterationSpan = null;
+            }
           }
         }
 
@@ -482,13 +499,17 @@ class AgentCore {
         // No tool calls → turn is complete.
         if (toolCalls.isEmpty) {
           if (iterationSpan != null) {
-            _obs!.endSpan(
+            iterationSpan.setStatus('ok');
+            _obs!.endSpanOnce(
               iterationSpan,
               extra: {
                 'agent.iteration.tool_call_count': 0,
                 'agent.iteration.output_text.length': assistantText.length,
               },
             );
+            if (identical(_activeIterationSpan, iterationSpan)) {
+              _activeIterationSpan = null;
+            }
           }
           break;
         }
@@ -535,7 +556,8 @@ class AgentCore {
           yield AgentToolResult(effectiveResult);
         }
         if (iterationSpan != null) {
-          _obs!.endSpan(
+          iterationSpan.setStatus('ok');
+          _obs!.endSpanOnce(
             iterationSpan,
             extra: {
               'agent.iteration.tool_call_count': toolCalls.length,
@@ -545,6 +567,9 @@ class AgentCore {
                   .length,
             },
           );
+          if (identical(_activeIterationSpan, iterationSpan)) {
+            _activeIterationSpan = null;
+          }
         }
 
         // Loop: send tool results back to the LLM.
@@ -553,22 +578,29 @@ class AgentCore {
       checkpointTracker?.commitTurn();
       yield AgentDone();
     } on Object catch (e, st) {
+      if (_activeIterationSpan != null) {
+        _obs?.endSpanOnce(
+          _activeIterationSpan,
+          extra: buildErrorSpanAttributes(e),
+        );
+        _activeIterationSpan = null;
+      }
       if (_obs != null) {
         final errorSpan = _obs.startSpan(
           'agent.error',
           kind: 'error',
-          attributes: {
-            'error': true,
-            'error.type': e.runtimeType.toString(),
-            'error.message': e.toString(),
-            'error.stack': st.toString(),
-          },
+          parent: _traceParent,
+          attributes: buildErrorSpanAttributes(e, st),
         );
         _obs.endSpan(errorSpan);
       }
       checkpointTracker?.commitTurn();
       yield AgentError(e);
     } finally {
+      if (_activeIterationSpan != null) {
+        _obs?.endSpanOnce(_activeIterationSpan);
+        _activeIterationSpan = null;
+      }
       checkpointTracker?.commitTurn();
       for (final completer in _pendingToolResults.values) {
         if (!completer.isCompleted) {
@@ -689,6 +721,7 @@ class AgentCore {
     }
 
     final encodedArgs = jsonEncode(call.arguments);
+    final redactedArgs = redactBody(encodedArgs, maxBytes: 65536);
     final stopwatch = Stopwatch()..start();
     // Span end-attributes computed inside `body` so the returned ToolResult
     // stays free of span-only metadata. `body` never throws (it converts a
@@ -698,39 +731,31 @@ class AgentCore {
     return obs.withSpan(
       'tool.${call.name}',
       kind: 'tool',
-      parent: _traceParent,
-      attributes: {
-        'openinference.span.kind': 'TOOL',
-        'tool_call.id': call.id,
-        'tool.name': call.name,
-        'tool.input_size': encodedArgs.length,
-        'tool.input': redactBody(encodedArgs, maxBytes: 65536),
-        'input.value': redactBody(encodedArgs, maxBytes: 65536),
-      },
-      body: (_) async {
+      parent: _activeIterationSpan ?? _traceParent,
+      attributes: buildToolStartAttributes(
+        call,
+        encodedArgs: encodedArgs,
+        redactedArgs: redactedArgs,
+      ),
+      body: (span) async {
         try {
           final result = (await tool.execute(call.arguments))
               .withCallId(call.id);
           stopwatch.stop();
-          spanExtra = {
-            'tool.duration_ms': stopwatch.elapsedMilliseconds,
-            'tool.success': true,
-            'tool.output': redactBody(result.content, maxBytes: 65536),
-            'output.value': redactBody(result.content, maxBytes: 65536),
-            if (result.summary != null) 'tool.summary': result.summary,
-            if (result.metadata.isNotEmpty)
-              'tool.metadata': jsonEncode(result.metadata),
-          };
+          if (result.success) {
+            span.setStatus('ok');
+          }
+          spanExtra = buildToolEndAttributes(
+            result,
+            durationMs: stopwatch.elapsedMilliseconds,
+          );
           return result;
         } catch (e, st) {
           stopwatch.stop();
           spanExtra = {
             'tool.duration_ms': stopwatch.elapsedMilliseconds,
             'tool.success': false,
-            'error': true,
-            'error.type': e.runtimeType.toString(),
-            'error.message': e.toString(),
-            'error.stack': st.toString(),
+            ...buildErrorSpanAttributes(e, st),
           };
           return ToolResult(
             callId: call.id,
@@ -742,22 +767,4 @@ class AgentCore {
       onSuccess: (_) => spanExtra,
     );
   }
-}
-
-String _conversationSummary(List<Message> messages) {
-  final out = <Map<String, dynamic>>[];
-  for (final message in messages) {
-    out.add({
-      'role': message.role.name,
-      if (message.text != null) 'text': message.text,
-      if (message.toolCalls.isNotEmpty)
-        'tool_calls': [
-          for (final call in message.toolCalls)
-            {'id': call.id, 'name': call.name, 'arguments': call.arguments},
-        ],
-      if (message.toolCallId != null) 'tool_call_id': message.toolCallId,
-      if (message.toolName != null) 'tool_name': message.toolName,
-    });
-  }
-  return jsonEncode(out);
 }

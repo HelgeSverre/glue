@@ -65,6 +65,13 @@ class OtelConfigMapper extends ClassMapperBase<OtelConfig> {
     opt: true,
     def: 10000,
   );
+  static String _$protocol(OtelConfig v) => v.protocol;
+  static const Field<OtelConfig, String> _f$protocol = Field(
+    'protocol',
+    _$protocol,
+    opt: true,
+    def: 'http/protobuf',
+  );
 
   @override
   final MappableFields<OtelConfig> fields = const {
@@ -74,6 +81,7 @@ class OtelConfigMapper extends ClassMapperBase<OtelConfig> {
     #serviceName: _f$serviceName,
     #resourceAttributes: _f$resourceAttributes,
     #timeoutMilliseconds: _f$timeoutMilliseconds,
+    #protocol: _f$protocol,
   };
 
   static OtelConfig _instantiate(DecodingData data) {
@@ -84,6 +92,7 @@ class OtelConfigMapper extends ClassMapperBase<OtelConfig> {
       serviceName: data.dec(_f$serviceName),
       resourceAttributes: data.dec(_f$resourceAttributes),
       timeoutMilliseconds: data.dec(_f$timeoutMilliseconds),
+      protocol: data.dec(_f$protocol),
     );
   }
 
@@ -158,6 +167,7 @@ abstract class OtelConfigCopyWith<$R, $In extends OtelConfig, $Out>
     String? serviceName,
     Map<String, String>? resourceAttributes,
     int? timeoutMilliseconds,
+    String? protocol,
   });
   OtelConfigCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -192,6 +202,7 @@ class _OtelConfigCopyWithImpl<$R, $Out>
     String? serviceName,
     Map<String, String>? resourceAttributes,
     int? timeoutMilliseconds,
+    String? protocol,
   }) => $apply(
     FieldCopyWithData({
       if (enabled != null) #enabled: enabled,
@@ -201,6 +212,7 @@ class _OtelConfigCopyWithImpl<$R, $Out>
       if (resourceAttributes != null) #resourceAttributes: resourceAttributes,
       if (timeoutMilliseconds != null)
         #timeoutMilliseconds: timeoutMilliseconds,
+      if (protocol != null) #protocol: protocol,
     }),
   );
   @override
@@ -217,6 +229,7 @@ class _OtelConfigCopyWithImpl<$R, $Out>
       #timeoutMilliseconds,
       or: $value.timeoutMilliseconds,
     ),
+    protocol: data.get(#protocol, or: $value.protocol),
   );
 
   @override

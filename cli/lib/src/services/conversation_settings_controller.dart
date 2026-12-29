@@ -333,6 +333,7 @@ class ConversationSettingsController {
   String _apply(GlueConfig config, LlmClient llm, {required bool updateModel}) {
     agent.llm = llm;
     agent.modelId = config.activeModel.modelId;
+    agent.providerId = config.activeModel.providerId;
     if (updateModel) {
       final activeDef = config
           .catalogData

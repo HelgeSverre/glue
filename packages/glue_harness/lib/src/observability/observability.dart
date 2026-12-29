@@ -79,11 +79,14 @@ class ObservabilitySpan {
     _end = DateTime.now();
     if (extra != null) {
       attributes.addAll(extra);
-      if (extra['error'] == true) {
-        statusCode = 'error';
-        statusMessage =
-            extra['error.message']?.toString() ?? extra['error']?.toString();
-      }
+    }
+    final errVal = attributes['error'];
+    final hasError = errVal == true || (errVal is String && errVal.isNotEmpty);
+    if (hasError) {
+      statusCode = 'error';
+      statusMessage =
+          attributes['error.message']?.toString() ??
+          (errVal is String ? errVal : null);
     }
   }
 
@@ -183,6 +186,11 @@ class Observability {
   }
 
   /// Starts a new span with the given [name].
+  ///
+  /// Automatically inherits `session.id` and `gen_ai.conversation.id` from the
+  /// parent span when present so child spans (iterations, LLM calls, tool
+  /// executions, HTTP requests, subagents) correlate under the same session in
+  /// OTLP collectors (LLMFlow, Arize Phoenix, Jaeger).
   ObservabilitySpan startSpan(
     String name, {
     String kind = 'internal',
@@ -190,10 +198,24 @@ class Observability {
     ObservabilitySpan? parent,
   }) {
     final effectiveParent = parent ?? activeSpan;
+    final merged = <String, dynamic>{...?attributes};
+    if (effectiveParent != null) {
+      for (final key in const ['session.id', 'gen_ai.conversation.id']) {
+        final existing = merged[key];
+        final missing =
+            existing == null || (existing is String && existing.isEmpty);
+        if (missing) {
+          final inherited = effectiveParent.attributes[key];
+          if (inherited is String && inherited.isNotEmpty) {
+            merged[key] = inherited;
+          }
+        }
+      }
+    }
     return ObservabilitySpan(
       name: name,
       kind: kind,
-      attributes: attributes,
+      attributes: merged,
       traceId: effectiveParent?.traceId,
       parentSpanId: effectiveParent?.spanId,
     );
@@ -205,9 +227,13 @@ class Observability {
   /// Safe to call from both a `catch` and the `finally` of the same
   /// operation: the second call is a no-op. That invariant belongs with the
   /// span registry rather than being re-implemented by every caller.
-  void endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) {
+  void endSpanOnce(
+    ObservabilitySpan? span, {
+    Map<String, dynamic>? extra,
+    bool ok = false,
+  }) {
     if (span == null) return;
-    if (span.endTime == null) endSpan(span, extra: extra);
+    if (span.endTime == null) endSpan(span, extra: extra, ok: ok);
     final slot = Zone.current[_activeSpanZoneKey] as _ActiveSpanSlot?;
     if (slot != null) {
       if (identical(slot.span, span)) slot.span = null;
@@ -217,7 +243,12 @@ class Observability {
   }
 
   /// Ends a [span] and forwards it to all registered sinks.
-  void endSpan(ObservabilitySpan span, {Map<String, dynamic>? extra}) {
+  void endSpan(
+    ObservabilitySpan span, {
+    Map<String, dynamic>? extra,
+    bool ok = false,
+  }) {
+    if (ok) span.setStatus('ok');
     span.end(extra: extra);
     if (identical(_fallbackActiveSpan, span)) {
       _fallbackActiveSpan = null;

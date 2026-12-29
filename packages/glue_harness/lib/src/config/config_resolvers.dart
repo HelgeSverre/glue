@@ -226,6 +226,16 @@ ObservabilityConfig resolveObservabilityConfig(
           otelEndpoint != null &&
           otelEndpoint.isNotEmpty);
 
+  final rawProtocol =
+      (env['OTEL_EXPORTER_OTLP_TRACES_PROTOCOL'] ??
+              env['OTEL_EXPORTER_OTLP_PROTOCOL'] ??
+              otelSection?.protocol)
+          ?.trim()
+          .toLowerCase();
+  final otelProtocol = rawProtocol == 'http/json'
+      ? 'http/json'
+      : 'http/protobuf';
+
   final otel = OtelConfig(
     enabled: otelEnabled,
     endpoint: otelEndpoint,
@@ -233,6 +243,7 @@ ObservabilityConfig resolveObservabilityConfig(
     serviceName: otelSection?.serviceName ?? env['OTEL_SERVICE_NAME'] ?? 'glue',
     resourceAttributes: otelResourceAttributes,
     timeoutMilliseconds: otelSection?.timeoutMilliseconds ?? 10000,
+    protocol: otelProtocol,
   );
 
   return ObservabilityConfig(

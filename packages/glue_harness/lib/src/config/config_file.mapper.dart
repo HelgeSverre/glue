@@ -2962,6 +2962,12 @@ class OtelSectionConfigMapper extends ClassMapperBase<OtelSectionConfig> {
     key: r'timeout_milliseconds',
     opt: true,
   );
+  static String? _$protocol(OtelSectionConfig v) => v.protocol;
+  static const Field<OtelSectionConfig, String> _f$protocol = Field(
+    'protocol',
+    _$protocol,
+    opt: true,
+  );
 
   @override
   final MappableFields<OtelSectionConfig> fields = const {
@@ -2971,6 +2977,7 @@ class OtelSectionConfigMapper extends ClassMapperBase<OtelSectionConfig> {
     #serviceName: _f$serviceName,
     #resourceAttributes: _f$resourceAttributes,
     #timeoutMilliseconds: _f$timeoutMilliseconds,
+    #protocol: _f$protocol,
   };
 
   static OtelSectionConfig _instantiate(DecodingData data) {
@@ -2981,6 +2988,7 @@ class OtelSectionConfigMapper extends ClassMapperBase<OtelSectionConfig> {
       serviceName: data.dec(_f$serviceName),
       resourceAttributes: data.dec(_f$resourceAttributes),
       timeoutMilliseconds: data.dec(_f$timeoutMilliseconds),
+      protocol: data.dec(_f$protocol),
     );
   }
 
@@ -3066,6 +3074,7 @@ abstract class OtelSectionConfigCopyWith<
     String? serviceName,
     Map<String, String>? resourceAttributes,
     int? timeoutMilliseconds,
+    String? protocol,
   });
   OtelSectionConfigCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -3106,6 +3115,7 @@ class _OtelSectionConfigCopyWithImpl<$R, $Out>
     Object? serviceName = $none,
     Object? resourceAttributes = $none,
     Object? timeoutMilliseconds = $none,
+    Object? protocol = $none,
   }) => $apply(
     FieldCopyWithData({
       if (enabled != $none) #enabled: enabled,
@@ -3115,6 +3125,7 @@ class _OtelSectionConfigCopyWithImpl<$R, $Out>
       if (resourceAttributes != $none) #resourceAttributes: resourceAttributes,
       if (timeoutMilliseconds != $none)
         #timeoutMilliseconds: timeoutMilliseconds,
+      if (protocol != $none) #protocol: protocol,
     }),
   );
   @override
@@ -3131,6 +3142,7 @@ class _OtelSectionConfigCopyWithImpl<$R, $Out>
       #timeoutMilliseconds,
       or: $value.timeoutMilliseconds,
     ),
+    protocol: data.get(#protocol, or: $value.protocol),
   );
 
   @override

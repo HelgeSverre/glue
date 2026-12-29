@@ -1235,8 +1235,8 @@ class App {
 
   // ── Agent orchestration ────────────────────────────────────────────────
 
-  void _endTurnSpan({Map<String, dynamic>? extra}) {
-    _obs?.endSpanOnce(_turnSpan, extra: extra);
+  void _endTurnSpan({Map<String, dynamic>? extra, bool ok = false}) {
+    _obs?.endSpanOnce(_turnSpan, extra: extra, ok: ok);
     _turnSpan = null;
   }
 
@@ -1298,14 +1298,14 @@ class App {
     _turnSpan = _obs?.startSpan(
       'agent.turn',
       kind: 'agent',
-      attributes: {
-        'openinference.span.kind': 'AGENT',
-        'session.id': _sessionManager.currentSessionId ?? '',
-        'llm.model_name': _modelId,
-        'process.command': 'interactive',
-        'user.message_length': displayMessage.length,
-        'input.value': redactBody(expandedMessage ?? displayMessage),
-      },
+      attributes: buildAgentTurnAttributes(
+        modelId: _modelId,
+        providerId: agent.providerId,
+        sessionId: _sessionManager.currentSessionId?.value,
+        command: 'interactive',
+        input: expandedMessage ?? displayMessage,
+        messageLength: displayMessage.length,
+      ),
     );
     if (_turnSpan != null) _obs!.activeSpan = _turnSpan;
 
@@ -1322,7 +1322,7 @@ class App {
       onError: (Object e) {
         completedNormally = false;
         _turnStartedAt = null;
-        _endTurnSpan(extra: {'error': e.toString()});
+        _endTurnSpan(extra: buildErrorSpanAttributes(e));
         _blocks.add(ConversationEntry.error(e.toString()));
         _stopSpinner();
         _mode = AppMode.idle;
@@ -1330,7 +1330,7 @@ class App {
       },
       onDone: () {
         _agentSub = null;
-        _endTurnSpan();
+        _endTurnSpan(ok: completedNormally);
         if (_streamingText.isNotEmpty) {
           _flushAssistant();
         }

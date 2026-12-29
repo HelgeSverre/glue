@@ -4,9 +4,16 @@ import 'dart:convert';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/observability_config.dart';
+import 'package:glue_harness/src/observability/otlp_protobuf.dart';
 import 'package:http/http.dart' as http;
 
-/// Exports completed Glue spans using OTLP/HTTP JSON.
+/// Exports completed Glue spans over OTLP/HTTP (OTLP 1.x spec).
+///
+/// Defaults to `http/protobuf` (`application/x-protobuf`), the OpenTelemetry
+/// standard required by Arize Phoenix and accepted by Jaeger, Grafana Tempo,
+/// LLMFlow, Honeycomb, and the OpenTelemetry Collector. Set
+/// `OtelConfig.protocol` to `'http/json'` (or `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`)
+/// to emit OTLP/JSON with spec-compliant integer enum codes.
 class OtlpHttpTraceSink extends ObservabilitySink {
   OtlpHttpTraceSink({
     required this._config,
@@ -26,9 +33,10 @@ class OtlpHttpTraceSink extends ObservabilitySink {
   Future<void>? _pendingFlush;
   bool _closed = false;
 
-  /// Stable ID for this process invocation. Lets llmflow (or any OTLP
-  /// consumer) group all traces emitted during a single `glue` run.
-  late final String _sessionId = _generateSessionId();
+  /// Stable ID for this process invocation, exported as OTel
+  /// `service.instance.id` on the Resource so collectors can still group spans
+  /// when a span does not carry an explicit Glue `session.id`.
+  late final String _instanceId = _generateInstanceId();
 
   @override
   void onSpan(ObservabilitySpan span) {
@@ -52,18 +60,27 @@ class OtlpHttpTraceSink extends ObservabilitySink {
     final spans = List<ObservabilitySpan>.from(_buffer);
     _buffer.clear();
     final endpoint = normalizeOtlpTracesEndpoint(_config.endpoint!);
+    final useJson = _config.protocol.trim().toLowerCase() == 'http/json';
     final headers = <String, String>{
-      'Content-Type': 'application/json',
+      'Content-Type': useJson ? 'application/json' : 'application/x-protobuf',
       ..._config.headers,
     };
+    final Object body = useJson
+        ? jsonEncode(_toOtlpPayload(spans))
+        : encodeOtlpTraceRequestProtobuf(
+            resourceAttributes: _resourceAttributes(),
+            scopeName: 'glue',
+            scopeVersion: AppConstants.version,
+            spans: spans,
+            now: _now,
+            spanKindMapper: _spanKind,
+            statusCodeMapper: _statusCode,
+            attributeSupported: _attributeSupported,
+          );
 
     try {
       await _client
-          .post(
-            endpoint,
-            headers: headers,
-            body: jsonEncode(_toOtlpPayload(spans)),
-          )
+          .post(endpoint, headers: headers, body: body)
           .timeout(Duration(milliseconds: _config.timeoutMilliseconds));
     } on Object {
       // Tracing must never affect the agent loop. Keep local JSONL as the
@@ -78,12 +95,22 @@ class OtlpHttpTraceSink extends ObservabilitySink {
     if (_ownsClient) _client.close();
   }
 
-  static String _generateSessionId() {
+  static String _generateInstanceId() {
     final ts = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
     final rand = (DateTime.now().microsecondsSinceEpoch & 0xFFFFFF)
         .toRadixString(36);
     return 'glue-$ts-$rand';
   }
+
+  List<MapEntry<String, Object>> _resourceAttributes() => [
+    MapEntry('service.name', _config.serviceName),
+    const MapEntry('service.version', AppConstants.version),
+    MapEntry('service.instance.id', _instanceId),
+    const MapEntry('telemetry.sdk.language', 'dart'),
+    const MapEntry('telemetry.sdk.name', 'glue'),
+    for (final entry in _config.resourceAttributes.entries)
+      MapEntry(entry.key, entry.value),
+  ];
 
   Map<String, dynamic> _toOtlpPayload(List<ObservabilitySpan> spans) {
     return {
@@ -91,12 +118,7 @@ class OtlpHttpTraceSink extends ObservabilitySink {
         {
           'resource': {
             'attributes': [
-              _kv('service.name', _config.serviceName),
-              _kv('service.version', AppConstants.version),
-              _kv('telemetry.sdk.language', 'dart'),
-              _kv('telemetry.sdk.name', 'glue'),
-              _kv('session.id', _sessionId),
-              for (final entry in _config.resourceAttributes.entries)
+              for (final entry in _resourceAttributes())
                 _kv(entry.key, entry.value),
             ],
           },
@@ -141,11 +163,7 @@ class OtlpHttpTraceSink extends ObservabilitySink {
             },
         ],
       'status': {
-        'code': switch (span.statusCode) {
-          'ok' => 'STATUS_CODE_OK',
-          'error' => 'STATUS_CODE_ERROR',
-          _ => 'STATUS_CODE_UNSET',
-        },
+        'code': _statusCode(span.statusCode),
         if (span.statusMessage != null) 'message': span.statusMessage,
       },
     };
@@ -220,10 +238,20 @@ bool _attributeSupported(Object? value) {
   return true;
 }
 
-String _spanKind(String kind) {
-  if (kind.startsWith('http')) return 'SPAN_KIND_CLIENT';
-  return 'SPAN_KIND_INTERNAL';
+/// OTLP/JSON SpanKind integer enum:
+/// 1 = SPAN_KIND_INTERNAL, 3 = SPAN_KIND_CLIENT.
+int _spanKind(String kind) {
+  if (kind == 'llm' || kind.startsWith('http')) return 3;
+  return 1;
 }
+
+/// OTLP/JSON StatusCode integer enum:
+/// 0 = STATUS_CODE_UNSET, 1 = STATUS_CODE_OK, 2 = STATUS_CODE_ERROR.
+int _statusCode(String statusCode) => switch (statusCode) {
+  'ok' => 1,
+  'error' => 2,
+  _ => 0,
+};
 
 String _unixNanos(DateTime time) {
   final micros = time.toUtc().microsecondsSinceEpoch;

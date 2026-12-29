@@ -232,14 +232,14 @@ class PrintRunner {
       turnSpan = request.observability?.startSpan(
         'agent.turn',
         kind: 'agent',
-        attributes: {
-          'openinference.span.kind': 'AGENT',
-          'session.id': request.session.currentSessionId ?? '',
-          'llm.model_name': request.modelId,
-          'process.command': 'print',
-          'user.message_length': expanded.length,
-          'input.value': redactBody(expanded),
-        },
+        attributes: buildAgentTurnAttributes(
+          modelId: request.modelId,
+          providerId: request.agent.providerId,
+          sessionId: request.session.currentSessionId?.value,
+          command: 'print',
+          input: expanded,
+          messageLength: expanded.length,
+        ),
       );
       final obs = request.observability;
       if (turnSpan != null) obs!.activeSpan = turnSpan;
@@ -371,6 +371,7 @@ class PrintRunner {
       await sigintSub.cancel();
       request.observability?.endSpanOnce(
         turnSpan,
+        ok: !cancelled && code == 0,
         extra: {
           'output.value': redactBody(assistantText.toString()),
           'output.length': assistantText.length,

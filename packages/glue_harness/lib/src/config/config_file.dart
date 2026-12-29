@@ -240,6 +240,7 @@ class OtelSectionConfig with OtelSectionConfigMappable {
   final String? serviceName;
   final Map<String, String>? resourceAttributes;
   final int? timeoutMilliseconds;
+  final String? protocol;
 
   const OtelSectionConfig({
     this.enabled,
@@ -248,6 +249,7 @@ class OtelSectionConfig with OtelSectionConfigMappable {
     this.serviceName,
     this.resourceAttributes,
     this.timeoutMilliseconds,
+    this.protocol,
   });
 }
 

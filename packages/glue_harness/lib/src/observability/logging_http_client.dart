@@ -30,10 +30,17 @@ class LoggingHttpClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final redactedUrl = redactUrl(request.url);
     final attributes = <String, dynamic>{
       ..._staticAttributes,
+      // Canonical OTel HTTP client semconv
+      'http.request.method': request.method,
+      'url.full': redactedUrl,
+      if (request.url.host.isNotEmpty) 'server.address': request.url.host,
+      if (request.url.hasPort) 'server.port': request.url.port,
+      // Legacy keys retained for local JSONL debug tooling
       'http.method': request.method,
-      'http.url': redactUrl(request.url),
+      'http.url': redactedUrl,
       'http.request_headers': redactHeaders(request.headers),
     };
 
@@ -87,9 +94,14 @@ class LoggingHttpClient extends http.BaseClient {
       if (spanEnded) return;
       spanEnded = true;
       final bodyText = utf8.decode(collected, allowMalformed: true);
+      final isHttpError = response.statusCode >= 400;
+      if (error == null && !isHttpError) {
+        span.setStatus('ok');
+      }
       _obs.endSpan(
         span,
         extra: {
+          'http.response.status_code': response.statusCode,
           'http.status_code': response.statusCode,
           'http.response_headers': redactHeaders(response.headers),
           'http.response_body_size': totalBytes,
@@ -101,6 +113,10 @@ class LoggingHttpClient extends http.BaseClient {
             'error.type': error.runtimeType.toString(),
             'error.message': error.toString(),
             if (stack != null) 'error.stack': stack.toString(),
+          } else if (isHttpError) ...{
+            'error': true,
+            'error.type': response.statusCode.toString(),
+            'error.message': 'HTTP ${response.statusCode}',
           },
         },
       );

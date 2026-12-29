@@ -7,6 +7,7 @@ import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/config/glue_config.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
 import 'package:glue_harness/src/observability/observability.dart';
+import 'package:glue_harness/src/observability/semconv.dart';
 import 'package:glue_harness/src/orchestrator/tool_permissions.dart';
 import 'package:glue_harness/src/tools/deferred_tool_catalog.dart';
 import 'package:glue_harness/src/tools/subagent_tools.dart';
@@ -202,10 +203,20 @@ class AgentManager {
     }
 
     // Create a span for the subagent execution.
+    final resolvedSubModel = resolveGenAiModel(
+      ref.modelId,
+      providerId: ref.providerId,
+    );
     final span = obs?.startSpan(
       'subagent',
       kind: 'subagent',
       attributes: {
+        'openinference.span.kind': 'AGENT',
+        'gen_ai.operation.name': 'invoke_agent',
+        'gen_ai.agent.name': 'subagent',
+        if (resolvedSubModel.provider != null)
+          'gen_ai.provider.name': resolvedSubModel.provider,
+        'gen_ai.request.model': resolvedSubModel.model,
         'subagent.task': task,
         'subagent.depth': currentDepth,
         'subagent.model': ref.toString(),
@@ -228,6 +239,8 @@ class AgentManager {
       llm: llm,
       tools: subagentTools,
       modelId: ref.modelId,
+      providerId: ref.providerId,
+      agentName: 'subagent',
       obs: obs,
       traceParent: span,
     );

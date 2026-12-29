@@ -70,6 +70,7 @@ export 'package:glue_harness/src/observability/observability.dart';
 export 'package:glue_harness/src/observability/observability_config.dart';
 export 'package:glue_harness/src/observability/otlp_http_trace_sink.dart';
 export 'package:glue_harness/src/observability/redaction.dart';
+export 'package:glue_harness/src/observability/semconv.dart';
 export 'package:glue_harness/src/orchestrator/permission_gate.dart';
 export 'package:glue_harness/src/orchestrator/tool_permissions.dart';
 export 'package:glue_harness/src/session/session_event_normalizer.dart';

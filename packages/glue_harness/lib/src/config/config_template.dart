@@ -256,12 +256,15 @@ runtime: host
 #
 #   # OpenTelemetry trace export. Endpoint can also come from
 #   # OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, OTEL_EXPORTER_OTLP_ENDPOINT, or
-#   # PHOENIX_COLLECTOR_ENDPOINT. Headers can also come from
-#   # OTEL_EXPORTER_OTLP_TRACES_HEADERS or OTEL_EXPORTER_OTLP_HEADERS
-#   # (comma-separated key=value). PHOENIX_API_KEY auto-fills `Authorization`.
+#   # PHOENIX_COLLECTOR_ENDPOINT. Protocol defaults to `http/protobuf` (override
+#   # via `protocol: http/json` or OTEL_EXPORTER_OTLP_PROTOCOL=http/json).
+#   # Headers can also come from OTEL_EXPORTER_OTLP_TRACES_HEADERS or
+#   # OTEL_EXPORTER_OTLP_HEADERS (comma-separated key=value). PHOENIX_API_KEY
+#   # auto-fills `Authorization`.
 #   otel:
 #     enabled: false
 #     endpoint: https://app.phoenix.arize.com/s/your-org
+#     protocol: http/protobuf
 #     service_name: glue
 #     timeout_milliseconds: 10000
 #     headers:

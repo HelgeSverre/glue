@@ -60,8 +60,26 @@ glue session validate --all --json
 ## OpenTelemetry export
 
 When an OTLP endpoint is configured, the same spans are forwarded to a
-collector via an `OtlpHttpTraceSink`. Spans flush every 5 seconds while a
-session is running.
+collector via `OtlpHttpTraceSink`. Spans flush every 5 seconds while a session
+is running and flush on exit.
+
+Glue dual-emits **OpenTelemetry GenAI semantic conventions** (`gen_ai.operation.name`,
+`gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`,
+`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`,
+`gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`,
+`gen_ai.usage.reasoning.output_tokens`, `gen_ai.input.messages`,
+`gen_ai.output.messages`, `gen_ai.conversation.id`, `gen_ai.agent.name`,
+`gen_ai.tool.*`) alongside **OpenInference** attributes (`openinference.span.kind`,
+`llm.model_name`, `llm.provider`, `llm.token_count.*`, `tool.*`, `input.value`,
+`output.value`, `session.id`) and OTel HTTP semantic conventions, so traces
+render natively with token counts, cache hits, cost rollups, sessions, and
+nested tool trees across **Arize Phoenix**, **LLMFlow**, **Jaeger**,
+**Grafana Tempo**, and other OTLP collectors.
+
+Export defaults to **`http/protobuf`** (`Content-Type: application/x-protobuf`),
+the standard OTLP/HTTP wire format required by Arize Phoenix and accepted by
+Jaeger, LLMFlow, Tempo, and the OpenTelemetry Collector. Set `protocol: http/json`
+(or `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`) if a receiver only accepts JSON.
 
 Configure under `observability.otel` in `~/.glue/config.yaml`:
 
@@ -73,6 +91,7 @@ observability:
   otel:
     enabled: true
     endpoint: https://app.phoenix.arize.com/s/your-space
+    protocol: http/protobuf
     headers:
       Authorization: Bearer <token>
     service_name: glue
@@ -82,13 +101,14 @@ observability:
 
 ### Supported config keys
 
-| Key                                      | Type    | Notes                                                              |
-| ---------------------------------------- | ------- | ------------------------------------------------------------------ |
-| `observability.otel.enabled`             | boolean | Defaults to on when an endpoint is set and `OTEL_SDK_DISABLED` ≠ 1 |
-| `observability.otel.endpoint`            | string  | OTLP/HTTP traces endpoint                                          |
-| `observability.otel.headers`             | map     | Sent on every export request (auth tokens, project headers)        |
-| `observability.otel.service_name`        | string  | Defaults to `glue`                                                 |
-| `observability.otel.resource_attributes` | map     | Merged into the OTLP `Resource` block                              |
+| Key                                      | Type    | Notes                                                                    |
+| ---------------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `observability.otel.enabled`             | boolean | Defaults to on when an endpoint is set and `OTEL_SDK_DISABLED` ≠ 1       |
+| `observability.otel.endpoint`            | string  | OTLP/HTTP traces endpoint (`/v1/traces` appended automatically if absent) |
+| `observability.otel.protocol`            | string  | `http/protobuf` (default) or `http/json`                                 |
+| `observability.otel.headers`             | map     | Sent on every export request (auth tokens, project headers)              |
+| `observability.otel.service_name`        | string  | Defaults to `glue`                                                       |
+| `observability.otel.resource_attributes` | map     | Merged into the OTLP `Resource` block                                    |
 
 ### Environment-variable fallbacks
 
@@ -97,6 +117,7 @@ If a key is not set in `config.yaml`, Glue reads the standard OTEL env vars:
 | Setting            | Environment variables (first match wins)                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------- |
 | Endpoint           | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `PHOENIX_COLLECTOR_ENDPOINT` |
+| Protocol           | `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`, `OTEL_EXPORTER_OTLP_PROTOCOL` (`http/protobuf` / `http/json`) |
 | Headers            | `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_HEADERS`, `PHOENIX_API_KEY`              |
 | Service name       | `OTEL_SERVICE_NAME`                                                                               |
 | Resource attrs     | `OTEL_RESOURCE_ATTRIBUTES`, `PHOENIX_PROJECT_NAME`                                                |
@@ -106,6 +127,19 @@ If a key is not set in `config.yaml`, Glue reads the standard OTEL env vars:
 `openinference.project.name` resource attribute (and a default of `glue` is
 applied if nothing else provides one) so traces show up under the expected
 Phoenix project.
+
+### Collector quickstarts
+
+```sh
+# Arize Phoenix (local Docker or Phoenix Cloud)
+PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:6006 PHOENIX_PROJECT_NAME=glue glue
+
+# Jaeger v2 (OTLP/HTTP receiver on :4318)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 glue
+
+# LLMFlow (local OTLP/HTTP collector)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1337 glue
+```
 
 ## Firefox Profiler export
 
