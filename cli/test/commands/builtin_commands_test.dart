@@ -6,10 +6,12 @@ import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/glue.dart';
 import 'package:glue/src/commands/slash_command_context.dart';
 import 'package:glue/src/conversation/entry.dart';
+import 'package:glue/src/input/clipboard_image.dart';
 import 'package:glue/src/services/approval_state.dart';
 import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/ui/dock_manager.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../_helpers/test_config.dart';
@@ -122,6 +124,9 @@ class _CommandTestFixture {
     AgentCore? agent,
     PromptBuildResult? promptBreakdown,
     DeferredToolCatalog? deferredTools,
+    Workspace? workspace,
+    Future<ClipboardImageResult?> Function()? readClipboardImage,
+    bool isIdle = true,
   }) : this._resolved(
          environment: environment ?? _isolatedEnv(),
          session: session,
@@ -129,6 +134,9 @@ class _CommandTestFixture {
          agent: agent,
          promptBreakdown: promptBreakdown,
          deferredTools: deferredTools,
+         workspace: workspace,
+         readClipboardImage: readClipboardImage,
+         isIdle: isIdle,
        );
 
   _CommandTestFixture._resolved({
@@ -138,6 +146,9 @@ class _CommandTestFixture {
     AgentCore? agent,
     this.promptBreakdown,
     this.deferredTools,
+    this.workspace,
+    this.readClipboardImage,
+    this.isIdle = true,
   }) : session = session ?? SessionManager(environment: environment),
        skills =
            skills ??
@@ -198,6 +209,10 @@ class _CommandTestFixture {
   LlmClientFactory? llmFactory;
   PromptBuildResult? promptBreakdown;
   DeferredToolCatalog? deferredTools;
+  Workspace? workspace;
+  Future<ClipboardImageResult?> Function()? readClipboardImage;
+  bool isIdle;
+  final List<({ImagePart part, String label})> pendingImages = [];
 
   SlashCommandContext build({
     Iterable<SlashCommand> Function()? commandsGetter,
@@ -207,7 +222,7 @@ class _CommandTestFixture {
     agentGetter: () => agent,
     cwdGetter: () => environment.cwd,
     modelIdGetter: () => 'test/model',
-    isIdleGetter: () => true,
+    isIdleGetter: () => isIdle,
     environment: environment,
     session: session,
     skills: skills,
@@ -218,6 +233,13 @@ class _CommandTestFixture {
     autoApprovedTools: const <String>{},
     promptBreakdown: promptBreakdown,
     deferredTools: deferredTools,
+    workspace: workspace,
+    attachImage: (part, {String label = 'clipboard.png'}) {
+      pendingImages.add((part: part, label: label));
+    },
+    clearPendingImages: pendingImages.clear,
+    pendingImageCountGetter: () => pendingImages.length,
+    readClipboardImage: readClipboardImage,
     ensureSession: () {},
     backfillTitle: (_) {},
     switchModel: (_) => '',
@@ -719,6 +741,290 @@ void main() {
         '  github__list_issues — List GitHub issues.\n'
         '  web_search — Search the web.',
       );
+    });
+
+    group('/rewind', () {
+      test('is registered with expected description', () {
+        final registry = createRegistry();
+        final cmd = registry.commands.firstWhere((c) => c.name == 'rewind');
+        expect(
+          cmd.description,
+          'Undo file edits from recent turns (restore pre-turn snapshots)',
+        );
+      });
+
+      test('refuses while busy', () {
+        final fx = _CommandTestFixture(isIdle: false);
+        final registry = createRegistry(fixture: fx);
+        expect(
+          registry.execute('/rewind'),
+          'Wait for the current turn to finish before rewinding.',
+        );
+      });
+
+      test('reports empty notice when no checkpoints exist', () {
+        final fx = _CommandTestFixture(
+          agent: AgentCore(
+            llm: _NoopLlm(),
+            tools: const {},
+            checkpointTracker: TurnCheckpointTracker(),
+          ),
+        );
+        final registry = createRegistry(fixture: fx);
+        expect(
+          registry.execute('/rewind'),
+          '· No file-edit checkpoints in this session yet.',
+        );
+      });
+
+      test(
+        '/rewind last restores modified files and deletes created files',
+        () async {
+          final env = _isolatedEnv();
+          final workspace = LocalWorkspace(WorkspaceMapping.host(env.cwd));
+          final existingPath = p.join(env.cwd, 'notes.txt');
+          final createdPath = p.join(env.cwd, 'created.txt');
+          File(existingPath).writeAsStringSync('after edit');
+          File(createdPath).writeAsStringSync('brand new');
+
+          final tracker = TurnCheckpointTracker()
+            ..beginTurn(userMessageIndex: 0, label: 'Update notes and add file')
+            ..recordToolResult(
+              ToolResult(
+                callId: const ToolCallId('c1'),
+                content: 'ok',
+                metadata: {
+                  'diff': {'path': existingPath, 'old_text': 'original'},
+                },
+              ),
+            )
+            ..recordToolResult(
+              ToolResult(
+                callId: const ToolCallId('c2'),
+                content: 'ok',
+                metadata: {
+                  'is_new_file': true,
+                  'diff': {'path': createdPath, 'old_text': ''},
+                },
+              ),
+            )
+            ..commitTurn();
+
+          final fx = _CommandTestFixture(
+            environment: env,
+            workspace: workspace,
+            agent: AgentCore(
+              llm: _NoopLlm(),
+              tools: const {},
+              checkpointTracker: tracker,
+            ),
+          );
+          final registry = createRegistry(fixture: fx);
+
+          expect(registry.execute('/rewind last'), '');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+
+          expect(File(existingPath).readAsStringSync(), 'original');
+          expect(File(createdPath).existsSync(), isFalse);
+          expect(tracker.checkpoints, isEmpty);
+          final notices = fx.blocks
+              .where((e) => e.kind == EntryKind.system)
+              .map((e) => e.text)
+              .join('\n');
+          expect(notices, contains('✓ Rewound to checkpoint #1'));
+          expect(notices, contains('1 file restored'));
+          expect(notices, contains('1 file deleted'));
+        },
+      );
+
+      test(
+        '/rewind <id> rewinds multiple turns back through id inclusive',
+        () async {
+          final env = _isolatedEnv();
+          final workspace = LocalWorkspace(WorkspaceMapping.host(env.cwd));
+          final filePath = p.join(env.cwd, 'code.dart');
+          File(filePath).writeAsStringSync('v3');
+
+          final tracker = TurnCheckpointTracker()
+            ..beginTurn(userMessageIndex: 0, label: 'First edit')
+            ..recordToolResult(
+              ToolResult(
+                callId: const ToolCallId('t1'),
+                content: 'ok',
+                metadata: {
+                  'diff': {'path': filePath, 'old_text': 'v1'},
+                },
+              ),
+            )
+            ..commitTurn()
+            ..beginTurn(userMessageIndex: 2, label: 'Second edit')
+            ..recordToolResult(
+              ToolResult(
+                callId: const ToolCallId('t2'),
+                content: 'ok',
+                metadata: {
+                  'diff': {'path': filePath, 'old_text': 'v2'},
+                },
+              ),
+            )
+            ..commitTurn();
+
+          final fx = _CommandTestFixture(
+            environment: env,
+            workspace: workspace,
+            agent: AgentCore(
+              llm: _NoopLlm(),
+              tools: const {},
+              checkpointTracker: tracker,
+            ),
+          );
+          final registry = createRegistry(fixture: fx);
+
+          expect(registry.execute('/rewind 99'), contains('not found'));
+          expect(registry.execute('/rewind 1'), '');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+
+          expect(File(filePath).readAsStringSync(), 'v1');
+          expect(tracker.checkpoints, isEmpty);
+          final notices = fx.blocks
+              .where((e) => e.kind == EntryKind.system)
+              .map((e) => e.text)
+              .join('\n');
+          expect(notices, contains('✓ Rewound to checkpoint #1 (2 turns'));
+        },
+      );
+
+      test('bare /rewind opens obsidian SelectPanel newest-first and rewinds on Enter', () async {
+        final env = _isolatedEnv();
+        final workspace = LocalWorkspace(WorkspaceMapping.host(env.cwd));
+        final aPath = p.join(env.cwd, 'a.dart');
+        final bPath = p.join(env.cwd, 'b.dart');
+        File(aPath).writeAsStringSync('a-new');
+        File(bPath).writeAsStringSync('b-new');
+
+        final tracker = TurnCheckpointTracker()
+          ..beginTurn(userMessageIndex: 0, label: 'Edit alpha')
+          ..recordToolResult(
+            ToolResult(
+              callId: const ToolCallId('a1'),
+              content: 'ok',
+              metadata: {
+                'diff': {'path': aPath, 'old_text': 'a-old'},
+              },
+            ),
+          )
+          ..commitTurn()
+          ..beginTurn(userMessageIndex: 2, label: 'Edit beta')
+          ..recordToolResult(
+            ToolResult(
+              callId: const ToolCallId('b1'),
+              content: 'ok',
+              metadata: {
+                'diff': {'path': bPath, 'old_text': 'b-old'},
+              },
+            ),
+          )
+          ..commitTurn();
+
+        final fx = _CommandTestFixture(
+          environment: env,
+          workspace: workspace,
+          agent: AgentCore(
+            llm: _NoopLlm(),
+            tools: const {},
+            checkpointTracker: tracker,
+          ),
+        );
+        final registry = createRegistry(fixture: fx);
+
+        expect(registry.execute('/rewind'), '');
+        expect(fx.panelStack, hasLength(1));
+
+        final panel = fx.panelStack.single;
+        final rendered = panel.render(100, 24, const []).join('\n');
+        expect(rendered, contains('\x1b[48;5;234m'));
+        expect(rendered, contains('\x1b[33m#2\x1b[39m'));
+        expect(rendered, isNot(contains('\x1b[36m')));
+        expect(rendered, isNot(contains('\x1b[0m')));
+        final plain = stripAnsi(rendered);
+        expect(
+          plain.indexOf('#2 · 1 file · Edit beta'),
+          lessThan(plain.indexOf('#1 · 1 file · Edit alpha')),
+        );
+
+        // Select the top (newest) entry (#2) with Enter.
+        panel.handleEvent(KeyEvent(Key.enter));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        expect(fx.panelStack, isEmpty);
+        expect(File(bPath).readAsStringSync(), 'b-old');
+        expect(File(aPath).readAsStringSync(), 'a-new');
+        expect(tracker.checkpoints.map((c) => c.id), [1]);
+        final notices = fx.blocks
+            .where((e) => e.kind == EntryKind.system)
+            .map((e) => e.text)
+            .join('\n');
+        expect(notices, contains('✓ Rewound to checkpoint #2'));
+      });
+    });
+
+    group('/paste', () {
+      test('attaches clipboard image and notifies with KB size', () async {
+        final pngBytes = List<int>.filled(4096, 0x42);
+        final fx = _CommandTestFixture(
+          readClipboardImage: () async => ClipboardImageResult(
+            part: ImagePart(bytes: pngBytes, mimeType: 'image/png'),
+            label: 'clipboard.png',
+            bytes: pngBytes.length,
+          ),
+        );
+        final registry = createRegistry(fixture: fx);
+
+        expect(registry.execute('/paste'), '');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        expect(fx.pendingImages, hasLength(1));
+        expect(fx.pendingImages.single.label, 'clipboard.png');
+        expect(fx.pendingImages.single.part.mimeType, 'image/png');
+        expect(
+          fx.blocks.where((e) => e.kind == EntryKind.system).map((e) => e.text),
+          contains(
+            '✓ Attached clipboard image (4 KB) — send a prompt to include it.',
+          ),
+        );
+      });
+
+      test('notifies cleanly when clipboard has no image', () async {
+        final fx = _CommandTestFixture(readClipboardImage: () async => null);
+        final registry = createRegistry(fixture: fx);
+
+        expect(registry.execute('/paste'), '');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        expect(fx.pendingImages, isEmpty);
+        expect(
+          fx.blocks.where((e) => e.kind == EntryKind.system).map((e) => e.text),
+          contains('! No image found in clipboard.'),
+        );
+      });
+
+      test('/paste clear drops pending images and reports empty state', () {
+        final fx = _CommandTestFixture();
+        final registry = createRegistry(fixture: fx);
+
+        expect(
+          registry.execute('/paste clear'),
+          '· No attached images to clear.',
+        );
+
+        fx.pendingImages.add((
+          part: const ImagePart(bytes: [1, 2, 3], mimeType: 'image/png'),
+          label: 'clipboard.png',
+        ));
+        expect(registry.execute('/paste clear'), '✓ Cleared 1 attached image.');
+        expect(fx.pendingImages, isEmpty);
+        expect(registry.execute('/paste bogus'), 'Usage: /paste [clear]');
+      });
     });
   });
 

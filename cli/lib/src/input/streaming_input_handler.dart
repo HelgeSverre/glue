@@ -32,13 +32,16 @@ typedef StreamingInputResult = ({
 /// Returns the action the caller should take, plus any slash command output.
 ///
 /// [isBashRunning] distinguishes bash mode from agent streaming for cancel
-/// behavior.
+/// behavior. When [onQueueFollowUp] is provided and [isBashRunning] is `false`,
+/// pressing Enter on non-empty non-slash input submits the buffer to
+/// [onQueueFollowUp] so the follow-up runs once the active turn finishes.
 StreamingInputResult handleStreamingInput({
   required TerminalEvent event,
   required bool isBashRunning,
   required TextAreaEditor editor,
   required SlashAutocomplete autocomplete,
   required SlashCommandRegistry commands,
+  void Function(String text)? onQueueFollowUp,
 }) {
   // Escape: dismiss autocomplete if active, otherwise cancel.
   if (event case KeyEvent(key: Key.escape)) {
@@ -79,7 +82,7 @@ StreamingInputResult handleStreamingInput({
       if (result != null) editor.setText(result.text, cursor: result.cursor);
       return (action: StreamingAction.render, commandOutput: null);
     }
-    if (event case KeyEvent(key: Key.enter)) {
+    if (event case KeyEvent(key: Key.enter, shift: false)) {
       if (autocomplete.selectedText == editor.text) {
         autocomplete.dismiss();
         final text = editor.text;
@@ -94,8 +97,8 @@ StreamingInputResult handleStreamingInput({
     }
   }
 
-  // Enter: execute slash commands, swallow everything else.
-  if (event case KeyEvent(key: Key.enter)) {
+  // Enter: execute slash commands, or enqueue follow-up prompt when enabled.
+  if (event case KeyEvent(key: Key.enter, shift: false)) {
     final text = editor.text.trim();
     if (text.startsWith('/')) {
       autocomplete.dismiss();
@@ -103,10 +106,23 @@ StreamingInputResult handleStreamingInput({
       final result = commands.execute(text);
       return (action: StreamingAction.render, commandOutput: result);
     }
+    if (!isBashRunning && onQueueFollowUp != null && text.isNotEmpty) {
+      final action = editor.handle(event);
+      if (action == InputAction.submit) {
+        final submitted = editor.lastSubmitted.trim();
+        if (submitted.isNotEmpty) {
+          onQueueFollowUp(submitted);
+          return (action: StreamingAction.render, commandOutput: null);
+        }
+      } else if (action == InputAction.changed) {
+        return (action: StreamingAction.render, commandOutput: null);
+      }
+    }
     return (action: StreamingAction.swallowed, commandOutput: null);
   }
 
-  // Pre-typing: buffer other keystrokes and update autocomplete.
+  // Pre-typing: buffer other keystrokes (including Shift+Enter newlines) and
+  // update autocomplete.
   final action = editor.handle(event);
   if (action == InputAction.changed) {
     autocomplete.update(editor.text, editor.cursor);

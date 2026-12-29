@@ -52,6 +52,7 @@ export 'package:glue_harness/src/context/context_compactor.dart';
 export 'package:glue_harness/src/context/context_estimator.dart';
 export 'package:glue_harness/src/context/context_manager.dart';
 export 'package:glue_harness/src/context/tool_output_spiller.dart';
+export 'package:glue_harness/src/context/turn_checkpoint.dart';
 export 'package:glue_harness/src/core/clipboard.dart';
 export 'package:glue_harness/src/core/environment.dart';
 export 'package:glue_harness/src/core/jsonl.dart';

@@ -39,7 +39,8 @@ export 'src/terminal/terminal.dart'
 export 'src/terminal/layout.dart' show Layout;
 export 'src/input/input_action.dart' show InputAction;
 export 'src/input/text_area_editor.dart' show TextAreaEditor;
-export 'src/input/file_expander.dart' show expandFileRefs, extractFileRefs;
+export 'src/input/file_expander.dart'
+    show PromptExpansion, expandFileRefs, expandPromptInput, extractFileRefs;
 export 'src/rendering/ansi_utils.dart'
     show
         osc8Link,

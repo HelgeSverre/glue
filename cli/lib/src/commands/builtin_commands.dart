@@ -11,12 +11,14 @@ import 'package:glue/src/commands/slash/history.dart';
 import 'package:glue/src/commands/slash/mcp.dart';
 import 'package:glue/src/commands/slash/model.dart';
 import 'package:glue/src/commands/slash/open.dart';
+import 'package:glue/src/commands/slash/paste.dart';
 import 'package:glue/src/commands/slash/paths.dart';
 import 'package:glue/src/commands/slash/provider.dart';
 import 'package:glue/src/commands/slash/recap.dart';
 import 'package:glue/src/commands/slash/reasoning.dart';
 import 'package:glue/src/commands/slash/rename.dart';
 import 'package:glue/src/commands/slash/resume.dart';
+import 'package:glue/src/commands/slash/rewind.dart';
 import 'package:glue/src/commands/slash/runtime.dart';
 import 'package:glue/src/commands/slash/session.dart';
 import 'package:glue/src/commands/slash/share.dart';
@@ -49,8 +51,10 @@ class BuiltinCommands {
       SkillsCommand(ctx),
       ConfigCommand(ctx),
       OpenCommand(ctx),
+      PasteCommand(ctx),
       HistoryCommand(ctx),
       ResumeCommand(ctx),
+      RewindCommand(ctx),
       SessionCommand(ctx),
       RenameCommand(ctx),
       ModelCommand(ctx),

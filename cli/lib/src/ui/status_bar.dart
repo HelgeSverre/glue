@@ -45,6 +45,8 @@ class StatusLine {
     int scrollOffset = 0,
     int mcpUnhealthy = 0,
     int mcpAwaitingAuth = 0,
+    int queuedCount = 0,
+    int attachedImageCount = 0,
     StatusTone? tone,
   }) {
     final resolvedTone = tone ?? _inferTone(modeLabel);
@@ -60,6 +62,9 @@ class StatusLine {
     final rightParts = <String>[
       approvalLabel.styled.fg256(240).toString(),
       ansiTruncate(cwd, 30).styled.fg256(240).toString(),
+      if (attachedImageCount > 0)
+        '$attachedImageCount img'.styled.yellow.toString(),
+      if (queuedCount > 0) '$queuedCount queued'.styled.yellow.toString(),
       if (scrollOffset > 0) '↑$scrollOffset'.styled.yellow.toString(),
       if (mcp != null) mcp.styled.fg256(214).toString(),
       if (contextGauge != null) _styleContextGauge(contextGauge),

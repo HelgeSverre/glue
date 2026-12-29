@@ -18,6 +18,8 @@ StatusLine compose({
   int scrollOffset = 0,
   int mcpUnhealthy = 0,
   int mcpAwaitingAuth = 0,
+  int queuedCount = 0,
+  int attachedImageCount = 0,
   String cwd = '/tmp/project',
 }) {
   return StatusLine.compose(
@@ -31,6 +33,8 @@ StatusLine compose({
     scrollOffset: scrollOffset,
     mcpUnhealthy: mcpUnhealthy,
     mcpAwaitingAuth: mcpAwaitingAuth,
+    queuedCount: queuedCount,
+    attachedImageCount: attachedImageCount,
   );
 }
 
@@ -121,6 +125,48 @@ void main() {
         rightSegmentsOf(compose(mcpUnhealthy: 2, mcpAwaitingAuth: 1)),
         contains('MCP:2⚠'),
       );
+    });
+  });
+
+  group('queued follow-ups and attached image chips', () {
+    test('are omitted when counts are zero', () {
+      final segments = rightSegmentsOf(compose());
+      expect(segments, ['confirm', '/tmp/project', '0 tokens']);
+    });
+
+    test('renders queued chip in yellow with targeted ANSI close', () {
+      final line = compose(queuedCount: 2);
+      expect(rightSegmentsOf(line), [
+        'confirm',
+        '/tmp/project',
+        '2 queued',
+        '0 tokens',
+      ]);
+      expect(line.right, contains('\x1b[33m2 queued\x1b[39m'));
+      expect(line.right, isNot(contains('\x1b[0m')));
+    });
+
+    test('renders attached image chip in yellow with targeted ANSI close', () {
+      final line = compose(attachedImageCount: 1);
+      expect(rightSegmentsOf(line), [
+        'confirm',
+        '/tmp/project',
+        '1 img',
+        '0 tokens',
+      ]);
+      expect(line.right, contains('\x1b[33m1 img\x1b[39m'));
+      expect(line.right, isNot(contains('\x1b[0m')));
+    });
+
+    test('renders both image and queued chips when both are positive', () {
+      final line = compose(attachedImageCount: 3, queuedCount: 1);
+      expect(rightSegmentsOf(line), [
+        'confirm',
+        '/tmp/project',
+        '3 img',
+        '1 queued',
+        '0 tokens',
+      ]);
     });
   });
 

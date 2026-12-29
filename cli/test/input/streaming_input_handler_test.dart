@@ -379,4 +379,96 @@ void main() {
       );
     });
   });
+
+  group('Follow-up queueing during streaming', () {
+    test('Enter queues non-slash text when onQueueFollowUp is provided', () {
+      final queued = <String>[];
+      for (final c in ['n', 'e', 'x', 't']) {
+        handleStreamingInput(
+          event: CharEvent(c),
+          isBashRunning: false,
+          editor: editor,
+          autocomplete: autocomplete,
+          commands: commands,
+          onQueueFollowUp: queued.add,
+        );
+      }
+
+      final result = handleStreamingInput(
+        event: KeyEvent(Key.enter),
+        isBashRunning: false,
+        editor: editor,
+        autocomplete: autocomplete,
+        commands: commands,
+        onQueueFollowUp: queued.add,
+      );
+
+      expect(result.action, StreamingAction.render);
+      expect(queued, ['next']);
+      expect(editor.text, isEmpty);
+    });
+
+    test('Enter ignores empty input even when onQueueFollowUp is provided', () {
+      final queued = <String>[];
+      final result = handleStreamingInput(
+        event: KeyEvent(Key.enter),
+        isBashRunning: false,
+        editor: editor,
+        autocomplete: autocomplete,
+        commands: commands,
+        onQueueFollowUp: queued.add,
+      );
+
+      expect(result.action, StreamingAction.swallowed);
+      expect(queued, isEmpty);
+    });
+
+    test('Shift+Enter inserts a newline instead of queueing', () {
+      final queued = <String>[];
+      handleStreamingInput(
+        event: CharEvent('a'),
+        isBashRunning: false,
+        editor: editor,
+        autocomplete: autocomplete,
+        commands: commands,
+        onQueueFollowUp: queued.add,
+      );
+      final result = handleStreamingInput(
+        event: KeyEvent(Key.enter, shift: true),
+        isBashRunning: false,
+        editor: editor,
+        autocomplete: autocomplete,
+        commands: commands,
+        onQueueFollowUp: queued.add,
+      );
+
+      expect(result.action, StreamingAction.render);
+      expect(queued, isEmpty);
+      expect(editor.text, 'a\n');
+    });
+
+    test('bash running swallows Enter instead of queueing', () {
+      final queued = <String>[];
+      handleStreamingInput(
+        event: CharEvent('x'),
+        isBashRunning: true,
+        editor: editor,
+        autocomplete: autocomplete,
+        commands: commands,
+        onQueueFollowUp: queued.add,
+      );
+      final result = handleStreamingInput(
+        event: KeyEvent(Key.enter),
+        isBashRunning: true,
+        editor: editor,
+        autocomplete: autocomplete,
+        commands: commands,
+        onQueueFollowUp: queued.add,
+      );
+
+      expect(result.action, StreamingAction.swallowed);
+      expect(queued, isEmpty);
+      expect(editor.text, 'x');
+    });
+  });
 }

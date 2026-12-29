@@ -7,6 +7,7 @@ import 'package:glue_harness/src/config/glue_config.dart';
 import 'package:glue_harness/src/context/compaction_prompt.dart';
 import 'package:glue_harness/src/context/context_budget.dart';
 import 'package:glue_harness/src/context/context_manager.dart';
+import 'package:glue_harness/src/context/turn_checkpoint.dart';
 import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
 import 'package:glue_harness/src/observability/debug_controller.dart';
@@ -254,11 +255,13 @@ class ServiceLocator {
       tools['call_tool'] = CallTool(deferredTools);
     }
 
+    final checkpointTracker = TurnCheckpointTracker();
     final agent = AgentCore(
       llm: llm,
       tools: tools,
       modelId: config.activeModel.modelId,
       obs: obs,
+      checkpointTracker: checkpointTracker,
     );
 
     if (config.localCatalogError != null) {
@@ -436,6 +439,7 @@ class ServiceLocator {
       systemPrompt: systemPrompt,
       promptBreakdown: promptResult,
       deferredTools: deferredTools,
+      checkpointTracker: checkpointTracker,
       trustedTools: configStore.trustedTools.toSet(),
       executor: executor,
       workspace: workspace,
@@ -464,6 +468,7 @@ class AppServices {
   final String systemPrompt;
   final PromptBuildResult? promptBreakdown;
   final DeferredToolCatalog? deferredTools;
+  final TurnCheckpointTracker? checkpointTracker;
   final Set<String> trustedTools;
 
   /// Null on startup. SessionManager creates the concrete store lazily —
@@ -501,6 +506,7 @@ class AppServices {
     required this.systemPrompt,
     this.promptBreakdown,
     this.deferredTools,
+    this.checkpointTracker,
     required this.trustedTools,
     this.sessionStore,
     required this.executor,

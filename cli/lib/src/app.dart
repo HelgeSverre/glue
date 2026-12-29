@@ -10,7 +10,6 @@ import 'package:glue/src/input/streaming_input_handler.dart';
 import 'package:glue/src/input/file_expander.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue/src/commands/builtin_commands.dart';
-import 'package:glue/src/commands/mcp_auth_login.dart';
 import 'package:glue/src/commands/slash_command_context.dart';
 import 'package:glue/src/commands/slash_commands.dart';
 import 'package:glue/src/conversation/entry.dart';
@@ -19,10 +18,13 @@ import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
 import 'package:glue/src/app/frame_painter.dart';
+import 'package:glue/src/app/mcp_event_handler.dart';
+import 'package:glue/src/app/message_queue.dart';
 import 'package:glue/src/app/print_runner.dart';
 import 'package:glue/src/app/print_session_prep.dart';
 import 'package:glue/src/app/session_lifecycle.dart';
 import 'package:glue/src/app/startup_banner.dart';
+import 'package:glue/src/app/subagent_ui.dart';
 import 'package:glue/src/app/bash_runner.dart';
 import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/app/transcript_model.dart';
@@ -156,6 +158,9 @@ class App {
   final PromptBuildResult? _promptBreakdown;
   final DeferredToolCatalog? _deferredTools;
   final CommandExecutor _executor;
+  final Workspace? _workspace;
+  final FollowUpQueue _followUpQueue = FollowUpQueue();
+  final List<({ImagePart part, String label})> _pendingImages = [];
   final Future<void> Function()? _runtimeClose;
   final Future<RuntimeDiffOutcome> Function()? _runtimeDiff;
 
@@ -224,6 +229,7 @@ class App {
     Set<String>? extraTrustedTools,
     SessionStore? sessionStore,
     CommandExecutor? executor,
+    this._workspace,
     this._runtimeClose,
     this._runtimeDiff,
     this._runtimeInfo,
@@ -367,6 +373,7 @@ class App {
       extraTrustedTools: services.trustedTools,
       sessionStore: services.sessionStore,
       executor: services.executor,
+      workspace: services.workspace,
       runtimeClose: services.runtimeSession.close,
       runtimeDiff: services.runtimeSession.diffSinceBootstrap,
       runtimeInfo: RuntimeInfoSnapshot.from(services.runtimeSession),
@@ -562,6 +569,16 @@ class App {
       autoApprovedTools: _autoApprovedTools,
       promptBreakdown: _promptBreakdown,
       deferredTools: _deferredTools,
+      workspace: _workspace,
+      attachImage: (part, {String label = 'clipboard.png'}) {
+        _pendingImages.add((part: part, label: label));
+        _render();
+      },
+      clearPendingImages: () {
+        _pendingImages.clear();
+        _render();
+      },
+      pendingImageCountGetter: () => _pendingImages.length,
       ensureSession: _ensureSessionStore,
       backfillTitle: _generateTitle,
       resumeSession: _resumeWithSettings,
@@ -804,6 +821,8 @@ class App {
       lastTurnInputTokens: agent.lastTurnInputTokens,
       mcpUnhealthy: _mcpPool.unhealthyCount,
       mcpAwaitingAuth: _mcpPool.awaitingAuthCount,
+      queuedCount: _followUpQueue.length,
+      attachedImageCount: _pendingImages.length,
       spinnerChar: spin,
       isIdle: _mode == AppMode.idle,
       isConfirming: _isConfirming,
@@ -910,22 +929,7 @@ class App {
           }
           _render();
         } else {
-          final expanded = expandFileRefs(text);
-          _ensureSessionStore();
-          _sessionManager.logEvent('user_message', {'text': expanded});
-          if (!_sessionManager.titleInitialRequested &&
-              !_sessionManager.titleManuallyOverridden) {
-            _sessionManager.titleInitialRequested = true;
-            // Title from what the user typed, not the @file-expanded text:
-            // expansion inlines whole file bodies, which would otherwise fill
-            // the entire title window (and ship file contents to the small
-            // model's provider).
-            _generateTitle(text);
-          }
-          _startAgent(
-            text,
-            expandedMessage: expanded != text ? expanded : null,
-          );
+          _submitPrompt(text);
         }
 
       case UserCancel():
@@ -940,6 +944,63 @@ class App {
         terminal.clearScreen();
         _render();
     }
+  }
+
+  void _submitPrompt(
+    String text, {
+    List<({ImagePart part, String label})>? extraImages,
+  }) {
+    final pending = extraImages ?? List.of(_pendingImages);
+    if (extraImages == null) _pendingImages.clear();
+
+    final expansion = expandPromptInput(text, cwd: _cwd, extraImages: pending);
+    _ensureSessionStore();
+    _sessionManager.logEvent('user_message', {'text': expansion.text});
+    if (!_sessionManager.titleInitialRequested &&
+        !_sessionManager.titleManuallyOverridden) {
+      _sessionManager.titleInitialRequested = true;
+      // Title from what the user typed, not the @file-expanded text:
+      // expansion inlines whole file bodies, which would otherwise fill
+      // the entire title window (and ship file contents to the small
+      // model's provider).
+      _generateTitle(text);
+    }
+    _startAgent(
+      text,
+      expandedMessage: expansion.text != text ? expansion.text : null,
+      userContentParts: expansion.contentParts,
+    );
+  }
+
+  void _enqueueFollowUp(String text) {
+    final images = [for (final item in _pendingImages) item.part];
+    final labels = [for (final item in _pendingImages) item.label];
+    _pendingImages.clear();
+    final queued = QueuedMessage(
+      text: text,
+      images: images,
+      imageLabels: labels,
+    );
+    _followUpQueue.enqueue(queued);
+    _blocks.add(
+      ConversationEntry.system(_followUpQueue.formatQueuedNotice(queued)),
+    );
+  }
+
+  void _drainFollowUpQueue() {
+    if (_mode != AppMode.idle || _followUpQueue.isEmpty) return;
+    final next = _followUpQueue.dequeue();
+    if (next == null) return;
+    _submitPrompt(
+      next.text,
+      extraImages: [
+        for (var i = 0; i < next.images.length; i++)
+          (
+            part: next.images[i],
+            label: i < next.imageLabels.length ? next.imageLabels[i] : 'image',
+          ),
+      ],
+    );
   }
 
   void _handleTerminalEvent(TerminalEvent event) {
@@ -1039,6 +1100,9 @@ class App {
             editor: editor,
             autocomplete: _autocomplete,
             commands: _commands,
+            onQueueFollowUp: _mode == AppMode.bashRunning
+                ? null
+                : _enqueueFollowUp,
           );
           if (result.commandOutput != null &&
               result.commandOutput!.isNotEmpty) {
@@ -1217,7 +1281,11 @@ class App {
     _streamingText = '';
   }
 
-  void _startAgent(String displayMessage, {String? expandedMessage}) {
+  void _startAgent(
+    String displayMessage, {
+    String? expandedMessage,
+    List<ContentPart> userContentParts = const [],
+  }) {
     _blocks.add(
       ConversationEntry.user(displayMessage, expandedText: expandedMessage),
     );
@@ -1242,10 +1310,18 @@ class App {
     );
     if (_turnSpan != null) _obs!.activeSpan = _turnSpan;
 
-    final stream = agent.run(expandedMessage ?? displayMessage);
+    var completedNormally = false;
+    final stream = agent.run(
+      expandedMessage ?? displayMessage,
+      userContentParts: userContentParts.isEmpty ? null : userContentParts,
+    );
     _agentSub = stream.listen(
-      _handleAgentEvent,
+      (event) {
+        if (event is AgentDone) completedNormally = true;
+        _handleAgentEvent(event);
+      },
       onError: (Object e) {
+        completedNormally = false;
         _endTurnSpan(extra: {'error': e.toString()});
         _blocks.add(ConversationEntry.error(e.toString()));
         _stopSpinner();
@@ -1253,6 +1329,7 @@ class App {
         _render();
       },
       onDone: () {
+        _agentSub = null;
         _endTurnSpan();
         if (_streamingText.isNotEmpty) {
           _flushAssistant();
@@ -1260,6 +1337,9 @@ class App {
         _stopSpinner();
         _mode = AppMode.idle;
         _render();
+        if (completedNormally && !_exitCompleter.isCompleted) {
+          _drainFollowUpQueue();
+        }
       },
     );
   }
@@ -1492,6 +1572,15 @@ class App {
     // cancelled while the approval modal was open.
     _toolCalls.cancelInFlight();
     agent.ensureToolResultsComplete();
+    if (_followUpQueue.isNotEmpty) {
+      final dropped = _followUpQueue.length;
+      _followUpQueue.clear();
+      _blocks.add(
+        ConversationEntry.system(
+          '· Cleared $dropped queued follow-up${dropped == 1 ? '' : 's'}.',
+        ),
+      );
+    }
     _render();
   }
 
@@ -1742,177 +1831,24 @@ class App {
 
   // ── MCP pool events ────────────────────────────────────────────────────
 
-  void _handleMcpEvent(McpPoolEvent event) {
-    switch (event) {
-      case McpPoolServerConnectedEvent(
-        :final serverId,
-        :final serverName,
-        :final toolNames,
-      ):
-        final count = toolNames.length;
-        _addSystemMessage(
-          '↳ MCP connected: $serverId ($serverName, $count tool${count == 1 ? '' : 's'})',
-        );
-      case McpPoolServerDisconnectedEvent(:final serverId, :final reason):
-        _addSystemMessage('↳ MCP disconnected: $serverId — ${reason.name}');
-      case McpPoolServerErrorEvent(:final serverId, :final message):
-        _addSystemMessage('↳ MCP error ($serverId): $message');
-      case McpPoolServerAuthRequiredEvent(
-        :final serverId,
-        :final reauthCommand,
-        :final resourceMetadataUrl,
-        :final wwwAuthenticate,
-      ):
-        _autoOpenAuthFlow(
-          serverId: serverId,
-          reauthCommand: reauthCommand,
-          resourceMetadataUrl: resourceMetadataUrl,
-          wwwAuthenticate: wwwAuthenticate,
-        );
-      case McpPoolToolListChangedEvent(
-        :final serverId,
-        :final added,
-        :final removed,
-      ):
-        final changes = <String>[
-          if (added.isNotEmpty) '+${added.length}',
-          if (removed.isNotEmpty) '-${removed.length}',
-        ];
-        _addSystemMessage(
-          '↳ MCP tools changed ($serverId): ${changes.join(' ')}',
-        );
-    }
-    _render();
-  }
-
-  // ── MCP auto auth flow ─────────────────────────────────────────────────
-
-  void _autoOpenAuthFlow({
-    required String serverId,
-    required String reauthCommand,
-    required Uri? resourceMetadataUrl,
-    required String? wwwAuthenticate,
-  }) {
-    final config = _config;
-    if (config == null) {
-      _addSystemMessage(
-        '↳ MCP re-auth required ($serverId). Run: $reauthCommand',
-      );
-      return;
-    }
-
-    final snapshot = _mcpPool.server(serverId);
-    final spec = snapshot?.spec;
-    final baseUrl = switch (spec) {
-      McpUrlServerSpec(:final url) => url,
-      _ => null,
-    };
-    if (baseUrl == null) {
-      _addSystemMessage(
-        '↳ MCP re-auth required ($serverId). Run: $reauthCommand',
-      );
-      return;
-    }
-
-    final cachedMeta =
-        resourceMetadataUrl ??
-        switch (spec) {
-          McpUrlServerSpec(:final resourceMetadataUrl) => resourceMetadataUrl,
-          _ => null,
-        };
-
-    _addSystemMessage('↳ MCP "$serverId" needs auth — starting OAuth flow.');
-
-    unawaited(
-      runMcpAuthLogin(
-        serverId: serverId,
-        serverUrl: baseUrl,
-        credentials: config.credentials,
-        environment: _environment,
-        wwwAuthenticate: wwwAuthenticate,
-        cachedResourceMetadataUrl: cachedMeta,
-        onMessage: (message) {
-          if (_exitCompleter.isCompleted) return;
-          _addSystemMessage('  $message');
-          _render();
-        },
-        onReconnect: _mcpPool.reconnect,
-      ),
-    );
-  }
+  void _handleMcpEvent(McpPoolEvent event) => handleMcpPoolEvent(
+    event: event,
+    config: _config,
+    mcpPool: _mcpPool,
+    environment: _environment,
+    isDisposed: () => _exitCompleter.isCompleted,
+    addSystemMessage: _addSystemMessage,
+    render: _render,
+  );
 
   // ── Subagent updates ───────────────────────────────────────────────────
 
-  void _handleSubagentUpdate(SubagentUpdate update) {
-    final groupKey = '${update.task}:${update.index ?? 0}';
-    final group = _subagentGroups.putIfAbsent(groupKey, () {
-      final g = SubagentGroup(
-        task: update.task,
-        index: update.index,
-        total: update.total,
-      );
-      _blocks.add(ConversationEntry.subagentGroup(g));
-      return g;
-    });
-
-    final prefix = update.index != null
-        ? '↳ [${update.index! + 1}/${update.total}]'
-        : '↳';
-
-    switch (update.event) {
-      case AgentToolCall(:final call):
-        group.currentTool = call.name;
-        final argsPreview = call.arguments.entries
-            .take(2)
-            .map((e) => '${e.key}: ${e.value}')
-            .join(', ');
-        group.entries.add(
-          SubagentEntry('$prefix ▶ ${call.name}  $argsPreview'),
-        );
-        _render();
-      case AgentToolResult(:final result):
-        final display =
-            result.summary ??
-            (result.content.length > 80
-                ? '${result.content.substring(0, 80)}…'
-                : result.content);
-        group.entries.add(
-          SubagentEntry(
-            '$prefix ✓ ${display.replaceAll('\n', ' ')}',
-            rawContent: result.summary != null || result.content.length > 80
-                ? result.content
-                : null,
-          ),
-        );
-        _render();
-      case AgentError(:final error):
-        group.entries.add(SubagentEntry('$prefix ✗ Error: $error'));
-        _render();
-      case AgentToolCallPending():
-        break;
-      case AgentTextDelta():
-        break;
-      case AgentThinkingDelta():
-        // Subagent reasoning isn't rendered in the parent's live UI;
-        // matches the AgentRunner policy of dropping it for headless flows.
-        break;
-      case AgentUsage():
-        // Subagent usage is rolled up by AgentManager and persisted via
-        // onSubagentUsage. The transient render path doesn't display it.
-        break;
-      case AgentDone():
-        group.done = true;
-        group.currentTool = null;
-        _render();
-      case AgentNotice(:final message, :final kind):
-        // Subagent emitted a notice (e.g. its own model lacks tools and
-        // it's running chat-only). Surface inside the subagent group
-        // fold so the parent transcript shows the soft degradation.
-        final glyph = kind == 'warning' ? '!' : '·';
-        group.entries.add(SubagentEntry('$prefix $glyph $message'));
-        _render();
-    }
-  }
+  void _handleSubagentUpdate(SubagentUpdate update) => applySubagentUpdate(
+    update: update,
+    subagentGroups: _subagentGroups,
+    blocks: _blocks,
+    render: _render,
+  );
 
   // ── Spinner ────────────────────────────────────────────────────────────
 

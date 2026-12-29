@@ -126,6 +126,8 @@ class AppFramePainter {
     required int lastTurnInputTokens,
     required int mcpUnhealthy,
     required int mcpAwaitingAuth,
+    int queuedCount = 0,
+    int attachedImageCount = 0,
     required String spinnerChar,
     required bool isIdle,
     required bool isConfirming,
@@ -302,6 +304,8 @@ class AppFramePainter {
       scrollOffset: transcript.scrollOffset,
       mcpUnhealthy: mcpUnhealthy,
       mcpAwaitingAuth: mcpAwaitingAuth,
+      queuedCount: queuedCount,
+      attachedImageCount: attachedImageCount,
     );
     layout.paintStatus(status.left, status.right);
 

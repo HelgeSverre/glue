@@ -213,7 +213,7 @@ void _checkNoSilentCatches(Directory root, List<String> failures) {
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 1938,
+  'cli/lib/src/app.dart': 1874,
   // Session lifecycle + titles + stats (replay was extracted to
   // session_replay.dart).
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,

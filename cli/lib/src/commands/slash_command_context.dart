@@ -3,6 +3,7 @@ import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 
 import 'package:glue/src/commands/slash_commands.dart';
+import 'package:glue/src/input/clipboard_image.dart' as clipboard_image;
 import 'package:glue/src/input/text_area_editor.dart';
 import 'package:glue/src/services/approval_state.dart';
 import 'package:glue/src/services/conversation_view.dart';
@@ -38,6 +39,12 @@ class SlashCommandContext {
     required this.autoApprovedTools,
     this.promptBreakdown,
     this.deferredTools,
+    this.workspace,
+    void Function(ImagePart part, {String label})? attachImage,
+    void Function()? clearPendingImages,
+    int Function()? pendingImageCountGetter,
+    Future<clipboard_image.ClipboardImageResult?> Function()?
+    readClipboardImage,
     required this.ensureSession,
     required this.backfillTitle,
     ConversationSessionResumeResult Function(SessionMeta meta)? resumeSession,
@@ -67,7 +74,15 @@ class SlashCommandContext {
              ),
            )),
        _setReasoning = setReasoning ?? ((_) => 'Reasoning is unavailable.'),
-       _onProviderAuthChanged = onProviderAuthChanged ?? ((_) => '');
+       _onProviderAuthChanged = onProviderAuthChanged ?? ((_) => ''),
+       _attachImage = attachImage ?? ((_, {String label = 'clipboard.png'}) {}),
+       _clearPendingImages = clearPendingImages ?? (() {}),
+       _pendingImageCount = pendingImageCountGetter ?? (() => 0),
+       _readClipboardImage =
+           readClipboardImage ??
+           (() => clipboard_image.readClipboardImage(
+             environment: environment.vars,
+           ));
 
   /// Currently-active config, if any. May be `null` until startup completes.
   GlueConfig? get config => _config();
@@ -116,6 +131,25 @@ class SlashCommandContext {
   /// Live catalog of deferred built-in and MCP tools behind `tool_search` /
   /// `call_tool`, used by `/tools` and `/context`.
   final DeferredToolCatalog? deferredTools;
+
+  /// Active workspace for file operations such as `/rewind`. May be `null` in
+  /// lightweight fixtures, in which case commands fall back to a host
+  /// [LocalWorkspace] anchored at [cwd].
+  final Workspace? workspace;
+
+  /// Attaches [part] to the pending next prompt (e.g. from `/paste`).
+  void attachImage(ImagePart part, {String label = 'clipboard.png'}) =>
+      _attachImage(part, label: label);
+
+  /// Clears all pending image attachments waiting for the next prompt.
+  void clearPendingImages() => _clearPendingImages();
+
+  /// Number of pending image attachments waiting for the next prompt.
+  int get pendingImageCount => _pendingImageCount();
+
+  /// Reads an image from the host clipboard, or `null` if unavailable.
+  Future<clipboard_image.ClipboardImageResult?> readClipboardImage() =>
+      _readClipboardImage();
 
   /// Ensures the current session has a backing store (creates one if needed).
   /// Commands that log events or persist state should call this before
@@ -168,4 +202,9 @@ class SlashCommandContext {
   _resumeSession;
   final String Function(ReasoningConfig reasoning) _setReasoning;
   final String Function(String providerId) _onProviderAuthChanged;
+  final void Function(ImagePart part, {String label}) _attachImage;
+  final void Function() _clearPendingImages;
+  final int Function() _pendingImageCount;
+  final Future<clipboard_image.ClipboardImageResult?> Function()
+  _readClipboardImage;
 }

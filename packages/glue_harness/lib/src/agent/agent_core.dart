@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/context/context_manager.dart';
+import 'package:glue_harness/src/context/turn_checkpoint.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/observability/redaction.dart';
 import 'package:glue_strategies/glue_strategies.dart' show OverflowClassifier;
@@ -79,6 +80,13 @@ class AgentCore {
   /// compaction checkpoints include a `<transcript-path>` recovery pointer.
   String? Function()? transcriptPathProvider;
 
+  /// Optional in-memory per-turn file-edit checkpoint tracker for `/rewind`.
+  ///
+  /// When set, captures pre-turn file snapshots from successful file-edit tool
+  /// results and commits a checkpoint at the end of each turn that modified at
+  /// least one file (including cancelled or errored turns).
+  TurnCheckpointTracker? checkpointTracker;
+
   /// Tools to send to the LLM, filtered by [toolFilter] when set.
   List<Tool> get allowedTools {
     if (toolFilter == null) return tools.values.toList();
@@ -123,6 +131,7 @@ class AgentCore {
     required this.tools,
     String? modelId,
     this.maxIterations = 100,
+    this.checkpointTracker,
     this._obs,
     this._traceParent,
   }) : modelId = modelId ?? 'unknown';
@@ -137,6 +146,7 @@ class AgentCore {
   void clearConversation() {
     _conversation.clear();
     contextManager?.reset();
+    checkpointTracker?.clear();
     lastTurnInputTokens = 0;
   }
 
@@ -164,6 +174,10 @@ class AgentCore {
     _aborted = false;
     _conversation.add(
       Message.user(userMessage, contentParts: userContentParts),
+    );
+    checkpointTracker?.beginTurn(
+      userMessageIndex: _conversation.length - 1,
+      label: userMessage,
     );
 
     var iterations = 0;
@@ -494,6 +508,7 @@ class AgentCore {
         // time so the active prefix stays strictly append-only) and yield events.
         for (var i = 0; i < toolCalls.length; i++) {
           final rawResult = results[i];
+          checkpointTracker?.recordToolResult(rawResult);
           final spilled = cm?.spillToolOutput(
             callId: toolCalls[i].id.value,
             toolName: toolCalls[i].name,
@@ -535,6 +550,7 @@ class AgentCore {
         // Loop: send tool results back to the LLM.
       }
 
+      checkpointTracker?.commitTurn();
       yield AgentDone();
     } on Object catch (e, st) {
       if (_obs != null) {
@@ -550,8 +566,10 @@ class AgentCore {
         );
         _obs.endSpan(errorSpan);
       }
+      checkpointTracker?.commitTurn();
       yield AgentError(e);
     } finally {
+      checkpointTracker?.commitTurn();
       for (final completer in _pendingToolResults.values) {
         if (!completer.isCompleted) {
           completer.completeError(
@@ -571,6 +589,7 @@ class AgentCore {
     if (_aborted) return;
     final completer = _pendingToolResults.remove(result.callId);
     if (completer == null || completer.isCompleted) return;
+    checkpointTracker?.recordToolResult(result);
     completer.complete(result);
   }
 
