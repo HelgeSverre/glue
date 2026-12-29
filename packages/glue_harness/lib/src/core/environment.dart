@@ -95,6 +95,14 @@ class Environment {
       vars['SSH_CONNECTION'] != null ||
       vars['SSH_TTY'] != null;
 
+  /// Optional host-terminal resume hook path (`HELGE_TERMINAL_RESUME_FILE`).
+  /// When set, Glue reports its active session id so the host terminal can
+  /// offer an exact resume after an unclean exit.
+  String? get terminalResumeFile {
+    final value = vars['HELGE_TERMINAL_RESUME_FILE'];
+    return (value != null && value.isNotEmpty) ? value : null;
+  }
+
   /// Path the refreshed remote catalog is written to and loaded from. Honours
   /// `$GLUE_CATALOG_CACHE` so tests and power users can redirect it without
   /// touching `$GLUE_HOME`. Used by `glue catalog refresh|path|edit`, the

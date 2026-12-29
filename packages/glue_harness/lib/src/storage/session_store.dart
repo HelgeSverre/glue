@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/src/core/environment.dart';
 import 'package:glue_harness/src/core/jsonl.dart';
 import 'package:glue_harness/src/storage/file_utils.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 /// Metadata for a saved session, including model ref and timing.
@@ -319,37 +321,91 @@ class SessionInUseException implements Exception {
 /// It is a plain `.lock` file recording the owning PID — deliberately *not* an
 /// OS file lock, which would keep an open handle and (on Windows) block temp
 /// dir cleanup. Re-entry by the same process is allowed; a `.lock` owned by a
-/// different PID fails acquisition. Released (file deleted) on [release].
+/// different live PID fails acquisition, while a stale `.lock` left by a dead
+/// POSIX process (e.g. after a hard crash) is reclaimed. Released (file
+/// deleted) on [release].
 ///
-/// Limitation: a hard crash leaves a stale `.lock`. There is no portable
-/// liveness probe in Dart (no signal-0), so a stale lock blocks resume until
-/// removed — the raised [SessionInUseException] names the file so it can be
-/// deleted manually. TODO: portable staleness detection.
+/// When `resumeFile` and `sessionId` are provided (e.g. via the host
+/// terminal's `HELGE_TERMINAL_RESUME_FILE`), acquiring the lock atomically
+/// records the active session and releasing removes it if it still names this
+/// session.
 class SessionLock {
-  SessionLock._(this._file);
+  SessionLock._(this._file, {this._resumeFile, this._sessionId});
 
   final File _file;
+  final String? _resumeFile;
+  final String? _sessionId;
   bool _released = false;
 
+  /// Optional test hook overriding process liveness checks.
+  @visibleForTesting
+  static bool Function(int pid)? debugIsProcessAliveOverride;
+
+  /// Claims [sessionDir] for [id] using [environment]'s paths and optional
+  /// host-terminal resume hook file.
+  static SessionLock acquireFor(Environment environment, SessionId id) =>
+      acquire(
+        environment.sessionDir(id),
+        resumeFile: environment.terminalResumeFile,
+        sessionId: id.value,
+      );
+
   /// Claims [sessionDir] for the current process, or throws
-  /// [SessionInUseException] if a foreign PID already holds it.
-  static SessionLock acquire(String sessionDir) {
+  /// [SessionInUseException] if a foreign live PID already holds it.
+  static SessionLock acquire(
+    String sessionDir, {
+    String? resumeFile,
+    String? sessionId,
+  }) {
     Directory(sessionDir).createSync(recursive: true);
     final file = File(p.join(sessionDir, '.lock'));
     if (file.existsSync()) {
       final holder = _readPid(file);
-      if (holder != null && holder != pid) {
+      if (holder != null && holder != pid && _isProcessAlive(holder)) {
         throw SessionInUseException(sessionDir, holderPid: holder);
       }
     }
     file.writeAsStringSync('$pid\n', flush: true);
-    return SessionLock._(file);
+    if (resumeFile != null && resumeFile.isNotEmpty && sessionId != null) {
+      _writeResumeFile(resumeFile, sessionId);
+    }
+    return SessionLock._(file, resumeFile: resumeFile, sessionId: sessionId);
+  }
+
+  static bool _isProcessAlive(int holderPid) {
+    final override = debugIsProcessAliveOverride;
+    if (override != null) return override(holderPid);
+    if (holderPid <= 0) return false;
+    if (Platform.isWindows) return true;
+    try {
+      final result = Process.runSync(
+        'kill',
+        ['-0', '$holderPid'],
+        environment: const {'LC_ALL': 'C'},
+      );
+      if (result.exitCode == 0) return true;
+      final stderrText = (result.stderr as String).toLowerCase();
+      if (stderrText.contains('no such process')) return false;
+      // EPERM or an unexpected failure: err on the side of keeping the lock.
+      return true;
+    } catch (_) {
+      // Cannot probe liveness (e.g. `kill` unavailable): keep the lock.
+      return true;
+    }
+  }
+
+  static void _writeResumeFile(String resumeFile, String sessionId) {
+    bestEffortSync(() {
+      final payload = jsonEncode({'rule': 'glue', 'session': sessionId});
+      atomicWrite(File(resumeFile), '$payload\n');
+    });
   }
 
   static int? _readPid(File file) {
     try {
       return int.tryParse(file.readAsStringSync().trim());
     } catch (_) {
+      // Unreadable or non-numeric lock file: treat as no valid holder.
       return null;
     }
   }
@@ -363,6 +419,20 @@ class SessionLock {
         _file.deleteSync();
       }
     });
+    final resumeFile = _resumeFile;
+    final sessionId = _sessionId;
+    if (resumeFile != null && resumeFile.isNotEmpty && sessionId != null) {
+      bestEffortSync(() {
+        final target = File(resumeFile);
+        if (!target.existsSync()) return;
+        final decoded = jsonDecode(target.readAsStringSync());
+        if (decoded is Map<String, dynamic> &&
+            decoded['rule'] == 'glue' &&
+            decoded['session'] == sessionId) {
+          target.deleteSync();
+        }
+      });
+    }
   }
 }
 

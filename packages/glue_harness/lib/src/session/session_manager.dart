@@ -184,7 +184,7 @@ class SessionManager {
           modelRef: modelRef,
           startTime: DateTime.now(),
         ),
-        lock: SessionLock.acquire(environment.sessionDir(id)),
+        lock: SessionLock.acquireFor(environment, id),
       );
       _store = store;
       _endSpan(span, extra: {'session.id': store.meta.id});
@@ -205,7 +205,7 @@ class SessionManager {
     // Acquire before closing the old store / swapping, so a lock conflict is a
     // clean no-op rather than a half-applied switch.
     final sessionLock = lock
-        ? SessionLock.acquire(environment.sessionDir(meta.id))
+        ? SessionLock.acquireFor(environment, meta.id)
         : null;
     if (oldStore != null) {
       oldStore.close();
@@ -625,7 +625,7 @@ class SessionManager {
           startTime: DateTime.now(),
           forkedFrom: oldSessionId.value,
         ),
-        lock: SessionLock.acquire(environment.sessionDir(newId)),
+        lock: SessionLock.acquireFor(environment, newId),
       );
 
       for (final event in truncatedEvents) {

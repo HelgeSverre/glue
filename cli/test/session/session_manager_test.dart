@@ -351,6 +351,8 @@ void main() {
   });
 
   test('resumeSession refuses a session locked by another process (M11)', () {
+    SessionLock.debugIsProcessAliveOverride = (holder) => holder == 999999;
+    addTearDown(() => SessionLock.debugIsProcessAliveOverride = null);
     final manager = SessionManager(
       environment: environment,
       observability: obs,
@@ -377,6 +379,100 @@ void main() {
     expect(result.message, contains('already open'));
     // The agent conversation must be left untouched — no interleaving.
     expect(agent.conversation, isEmpty);
+  });
+
+  test('resumeSession reclaims a stale lock left by a dead process', () async {
+    final manager = SessionManager(
+      environment: environment,
+      observability: obs,
+    );
+    final meta = SessionMeta(
+      id: const SessionId('stale-lock-1'),
+      cwd: environment.cwd,
+      modelRef: 'anthropic/claude-sonnet-4.6',
+      startTime: DateTime.now(),
+    );
+    final store = SessionStore(
+      sessionDir: environment.sessionDir(meta.id),
+      meta: meta,
+    );
+    store.logEvent('user_message', {'text': 'after crash'});
+    final deadPid = await () async {
+      if (Platform.isWindows) {
+        SessionLock.debugIsProcessAliveOverride = (_) => false;
+        addTearDown(() => SessionLock.debugIsProcessAliveOverride = null);
+        return 999999;
+      }
+      final proc = await Process.start('true', const []);
+      await proc.exitCode;
+      return proc.pid;
+    }();
+    final lockFile = File('${environment.sessionDir(meta.id)}/.lock')
+      ..writeAsStringSync('$deadPid\n');
+
+    final result = manager.resumeSession(session: meta, agent: agent);
+
+    expect(result.hasConversation, isTrue);
+    expect(lockFile.readAsStringSync().trim(), '$pid');
+    await manager.closeCurrent();
+    expect(lockFile.existsSync(), isFalse);
+  });
+
+  test('SessionLock reports active session to HELGE_TERMINAL_RESUME_FILE across create, switch, fork, and close', () async {
+    final resumeFilePath = '${tempDir.path}/pane.resume';
+    final hookedEnv = Environment.test(
+      home: tempDir.path,
+      cwd: '/tmp/project',
+      vars: {'HELGE_TERMINAL_RESUME_FILE': resumeFilePath},
+    );
+    final manager = SessionManager(environment: hookedEnv, observability: obs);
+    final resumeFile = File(resumeFilePath);
+
+    final first = manager.ensureSessionStore(
+      cwd: hookedEnv.cwd,
+      modelRef: 'anthropic/claude-sonnet-4.6',
+    );
+    first.logEvent('user_message', {'text': 'first turn'});
+    expect(resumeFile.existsSync(), isTrue);
+    expect(jsonDecode(resumeFile.readAsStringSync()), {
+      'rule': 'glue',
+      'session': first.meta.id.value,
+    });
+
+    final otherMeta = SessionMeta(
+      id: const SessionId('1798512158819-39502-lor4ky'),
+      cwd: hookedEnv.cwd,
+      modelRef: 'anthropic/claude-sonnet-4.6',
+      startTime: DateTime.now(),
+    );
+    SessionStore(
+      sessionDir: hookedEnv.sessionDir(otherMeta.id),
+      meta: otherMeta,
+    ).logEvent('user_message', {'text': 'other turn'});
+
+    final resumed = manager.resumeSession(session: otherMeta, agent: agent);
+    expect(resumed.hasConversation, isTrue);
+    expect(resumeFile.existsSync(), isTrue);
+    expect(jsonDecode(resumeFile.readAsStringSync()), {
+      'rule': 'glue',
+      'session': otherMeta.id.value,
+    });
+
+    final forked = manager.forkSession(
+      userMessageIndex: 0,
+      messageText: 'forked draft',
+      agent: agent,
+    );
+    expect(forked, isNotNull);
+    final forkedId = manager.currentSessionId!.value;
+    expect(forkedId, isNot(otherMeta.id.value));
+    expect(jsonDecode(resumeFile.readAsStringSync()), {
+      'rule': 'glue',
+      'session': forkedId,
+    });
+
+    await manager.closeCurrent();
+    expect(resumeFile.existsSync(), isFalse);
   });
 
   test('resumeSession allows a session locked by our own pid (M11)', () {
