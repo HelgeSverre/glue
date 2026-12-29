@@ -231,19 +231,17 @@
   }
 }
 
-/* Slash nav header + footer mounted inside VPSidebar. */
-.glue-doc-slash-head {
-  padding-bottom: 0.85rem;
-  margin-bottom: 0.75rem;
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-
+/* Rail footer mounted inside VPSidebar. */
 .glue-doc-slash-foot {
   margin-top: auto;
   padding-top: 1rem;
 }
 
 /* Obsidian monospace docs tree styling (no left accent stripe). */
+.VPSidebar .group:first-of-type {
+  padding-top: 0;
+}
+
 .VPSidebar .group + .group {
   border-top: 1px solid var(--vp-c-divider);
   padding-top: 0.55rem;

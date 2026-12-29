@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import GlueMascot from "./GlueMascot.vue";
 
 interface MediaItem {
   id: string;
@@ -216,11 +217,17 @@ onMounted(() => {
   <main class="oc-home">
     <!-- ─── Hero ──────────────────────────────────────────────────────── -->
     <section class="oc-hero">
-      <h1 class="oc-h1">The local coding agent</h1>
-      <p class="oc-lead">
-        Bring any provider or local Ollama. Edits code, runs shell, and drives a
-        browser from your terminal, <code>glue web</code>, or editor over ACP.
-      </p>
+      <div class="oc-hero-head">
+        <div class="oc-hero-copy">
+          <h1 class="oc-h1">Zero lock-in. Mildly sticky.</h1>
+          <p class="oc-lead">
+            Bring any provider or local Ollama. Edits code, runs shell, and
+            drives a browser from your terminal, <code>glue web</code>, or
+            editor over ACP.
+          </p>
+        </div>
+        <GlueMascot class="oc-hero-mascot" />
+      </div>
 
       <!-- 4-column surface strip -->
       <div class="surfaces">
@@ -617,13 +624,25 @@ web:
   padding-block: 0.25rem 3.5rem;
 }
 
+.oc-hero-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 1.5rem 2.25rem;
+  margin-block-end: 2.5rem;
+}
+
+.oc-hero-copy {
+  min-inline-size: 0;
+}
+
 .oc-h1 {
   font-family: var(--vp-font-family-mono);
-  font-size: clamp(2.15rem, 4.4vw, 3.5rem);
+  font-size: clamp(2rem, 4.1vw, 3.35rem);
   font-weight: 400;
   line-height: 1.06;
   letter-spacing: -0.03em;
-  margin: 0 0 1.25rem;
+  margin: 0 0 1.15rem;
   color: var(--fg);
 }
 
@@ -631,8 +650,21 @@ web:
   font-size: clamp(0.98rem, 1.15vw, 1.08rem);
   line-height: 1.6;
   color: var(--fg-2);
-  max-inline-size: 62ch;
-  margin: 0 0 2.75rem;
+  max-inline-size: 58ch;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .oc-hero-head {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: 1.25rem;
+    margin-block-end: 2rem;
+  }
+
+  .oc-hero-mascot {
+    justify-self: center;
+  }
 }
 
 /* ── 4-column Surface Strip ───────────────────────────────────────────── */
