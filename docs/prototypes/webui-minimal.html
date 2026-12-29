@@ -868,14 +868,13 @@
     .send-btn {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 3px 8px;
+      justify-content: center;
+      inline-size: 24px;
+      block-size: 24px;
       border-radius: var(--radius-sm);
       background: var(--bg-elevated);
       border: 1px solid var(--border-default);
       color: var(--text-primary);
-      font-family: var(--mono);
-      font-size: 11px;
       transition: border-color 100ms ease, background 100ms ease;
     }
     .send-btn:hover { border-color: var(--border-strong); background: var(--bg-hover); }
@@ -1029,7 +1028,6 @@
           <div id="acMenu" class="ac-menu" role="listbox" aria-label="Autocomplete suggestions">
             <div class="ac-head">
               <span id="acTitle">Commands</span>
-              <span>↑↓ navigate · Tab complete · Enter run · Esc dismiss</span>
             </div>
             <div id="acList" class="ac-list"></div>
           </div>
@@ -1044,8 +1042,12 @@
               <button id="pillEffort" class="composer-pill" type="button" title="Insert /reasoning"></button>
               <button id="pillApproval" class="composer-pill" type="button" title="Toggle approval mode">confirm</button>
               <div class="composer-right">
-                <span style="color:var(--text-muted)">/ commands</span>
-                <button id="sendBtn" class="send-btn" type="button">Send <span class="kbd">↵</span></button>
+                <button id="sendBtn" class="send-btn" type="button" title="Send" aria-label="Send">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 12.5V3.5"/>
+                    <path d="M4.25 7.25L8 3.5L11.75 7.25"/>
+                  </svg>
+                </button>
               </div>
             </div>
           </div>
