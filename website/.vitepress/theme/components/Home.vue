@@ -31,8 +31,7 @@ const surfaces: Record<
         label: "Chat & diff",
         src: "/media/glue-tui-chat.png",
         alt: "Glue terminal UI showing live thinking, read_file, edit_file inline diff, bash test pass, and minimal B2 footer",
-        caption:
-          "Live in-place tool calls with syntax-colored diffs and a minimal B2 status footer.",
+        caption: "In-place tool diffs and minimal footer.",
         width: 1440,
         height: 860,
       },
@@ -42,8 +41,7 @@ const surfaces: Record<
         src: "/media/glue-demo.webp",
         staticSrc: "/media/glue-tui-chat.png",
         alt: "Glue terminal UI walkthrough showing @image attachment, live in-place tool diffs, floating slash menu, /context, /skills, and /rewind",
-        caption:
-          "Animated walkthrough: @image prompt strip, inline diff, floating /, /context, /skills, and /rewind.",
+        caption: "Image attach, inline diff, /, /context, /skills, /rewind.",
         width: 1280,
         height: 764,
       },
@@ -52,8 +50,7 @@ const surfaces: Record<
         label: "Slash overlay",
         src: "/media/glue-tui-slash.png",
         alt: "Glue floating slash command palette overlaid over the active terminal transcript",
-        caption:
-          "Zero-layout-shift floating / command palette, @file mentions, and ! shell completions.",
+        caption: "Floating / command palette.",
         width: 1440,
         height: 860,
       },
@@ -62,8 +59,7 @@ const surfaces: Record<
         label: "/skills sheet",
         src: "/media/glue-tui-skills.png",
         alt: "Glue bottom floating obsidian /skills sheet showing discovered project skills and details",
-        caption:
-          "Bottom floating /skills sheet with live filtering, source paths, and diagnostics.",
+        caption: "Docked /skills browser.",
         width: 1440,
         height: 860,
       },
@@ -78,8 +74,7 @@ const surfaces: Record<
         label: "Workspace",
         src: "/media/glue-web.png",
         alt: "Glue Web UI workspace showing project-grouped sessions, attached image preview, unified diff, and floating Context & Stats card",
-        caption:
-          "Resizable project/day sidebar, inline image previews, expandable diffs, and live Context & Stats.",
+        caption: "Shared sessions, inline images, diffs, and live stats.",
         width: 1520,
         height: 900,
       },
@@ -89,8 +84,7 @@ const surfaces: Record<
         src: "/media/glue-web-demo.webp",
         staticSrc: "/media/glue-web.png",
         alt: "Glue Web UI walkthrough showing grouped sidebar, inline image lightbox, expanded unified diff, Context & Stats panel, and /skills dialog",
-        caption:
-          "Animated walkthrough: sidebar grouping, image lightbox, diff inspection, /skills, and slash palette.",
+        caption: "Sidebar, image lightbox, diff, and /skills in browser.",
         width: 1280,
         height: 800,
       },
@@ -99,8 +93,7 @@ const surfaces: Record<
         label: "Skills modal",
         src: "/media/glue-web-skills.png",
         alt: "Glue Web UI skills dialog showing project skills, filter input, and activation control",
-        caption:
-          "Browse, filter, and activate Agent Skills or inspect provider credentials from the browser.",
+        caption: "Filter and activate Agent Skills.",
         width: 1520,
         height: 900,
       },
@@ -173,17 +166,17 @@ interface Capability {
 const capabilities: Capability[] = [
   {
     num: "01",
-    title: "Terminal & local Web UI",
-    desc: "Streamed Obsidian TUI with live in-place tool diffs, floating / and @ overlays, and progressive terminal protocols — plus glue web on port 4583 over the same sessions.",
+    title: "TUI & Web UI",
+    desc: "Obsidian terminal UI plus glue web (:4583) over the same local sessions.",
     links: [
-      { label: "Interactive mode", href: "/docs/using-glue/interactive-mode" },
+      { label: "TUI", href: "/docs/using-glue/interactive-mode" },
       { label: "Web UI", href: "/docs/using-glue/web-ui" },
     ],
   },
   {
     num: "02",
-    title: "Lean context & safe edits",
-    desc: "Keep prompts tight with lazy tool_search / call_tool, compact skill indexes, /context breakdowns, automatic /compact, and per-turn /rewind file checkpoints.",
+    title: "Lean context",
+    desc: "Lazy tool search, /context breakdown, /compact, and /rewind file checkpoints.",
     links: [
       { label: "Tools", href: "/docs/using-glue/tools" },
       { label: "Approval", href: "/docs/using-glue/tool-approval" },
@@ -191,17 +184,17 @@ const capabilities: Capability[] = [
   },
   {
     num: "03",
-    title: "Built-in web tooling",
-    desc: "web_search (Brave, Tavily, Firecrawl, keyless DuckDuckGo), web_fetch (HTML to markdown, PDF vision OCR, Jina), and web_browser over Chrome DevTools Protocol.",
+    title: "Web tooling",
+    desc: "Search, HTML/PDF fetch with vision OCR, and Chrome over CDP.",
     links: [
       { label: "Web tools", href: "/web" },
-      { label: "Browser CDP", href: "/docs/advanced/browser-automation" },
+      { label: "Browser", href: "/docs/advanced/browser-automation" },
     ],
   },
   {
     num: "04",
-    title: "Multimodal & plain-text sessions",
-    desc: "Paste or @-attach images (stored once in attachments/), fork from /history, validate archives with glue session, and export self-contained /share HTML.",
+    title: "Multimodal & local",
+    desc: "Paste or @-attach images, fork from /history, export standalone /share HTML.",
     links: [
       { label: "Sessions", href: "/sessions" },
       { label: "File refs", href: "/docs/using-glue/file-references" },
@@ -210,7 +203,7 @@ const capabilities: Capability[] = [
   {
     num: "05",
     title: "MCP, Skills & ACP",
-    desc: "Connect stdio, HTTP/SSE, or WebSocket MCP servers with OAuth, run agentskills.io definitions via /skills, and plug Glue into ACP editors with glue acp.",
+    desc: "MCP servers with OAuth, Agent Skills, and glue acp for editors.",
     links: [
       { label: "MCP", href: "/docs/advanced/mcp" },
       { label: "Skills", href: "/docs/advanced/skills" },
@@ -219,10 +212,10 @@ const capabilities: Capability[] = [
   },
   {
     num: "06",
-    title: "Five native model adapters",
-    desc: "Anthropic, OpenAI, Google Gemini, OpenCode Go, Mistral, Groq, GitHub Copilot OAuth, and local Ollama — addressed as provider/model with explicit --reasoning effort.",
+    title: "Any model",
+    desc: "Native adapters for Anthropic, OpenAI, Gemini, Copilot, Ollama, and custom endpoints.",
     links: [
-      { label: "Model catalog", href: "/models" },
+      { label: "Models", href: "/models" },
       { label: "Providers", href: "/docs/using-glue/models-and-providers" },
     ],
   },
@@ -356,17 +349,14 @@ onMounted(() => {
         <div class="hero-copy">
           <div class="eyebrow">
             <span class="eyebrow-dot" aria-hidden="true" />
-            <span>terminal · local web ui · acp</span>
+            <span>terminal · web ui · acp</span>
           </div>
 
           <h1 class="headline">A small coding agent for the terminal.</h1>
 
           <p class="sub">
-            Edits files, runs shell, and keeps plain-text resumable sessions —
-            in an Obsidian TUI or a local browser workspace (<code>glue web</code>).
-            Built-in web tooling (Chrome CDP, PDF OCR fetch, search), MCP
-            servers, and Agent Skills. Runs on your host, in Docker, or in cloud
-            sandboxes.
+            Edits code, runs shell, drives a browser. Local sessions and an
+            optional <code>glue web</code> UI.
           </p>
 
           <div class="hero-actions">
@@ -476,12 +466,8 @@ onMounted(() => {
     <section class="section">
       <div class="wrap">
         <header class="sec-head">
-          <div class="kicker">capabilities</div>
-          <h2 class="sec-title">What ships in the binary.</h2>
-          <p class="sec-lede">
-            One compiled binary with no required cloud account. Everything below
-            runs locally against your own provider keys or Ollama.
-          </p>
+          <div class="kicker">built in</div>
+          <h2 class="sec-title">One binary. No account.</h2>
         </header>
 
         <div class="cap-grid">
@@ -503,35 +489,31 @@ onMounted(() => {
     <section class="section">
       <div class="wrap split">
         <div class="split-copy">
-          <div class="kicker">runtimes &amp; config</div>
-          <h2 class="sec-title">Host, Docker, or cloud sandboxes.</h2>
+          <div class="kicker">runtimes</div>
+          <h2 class="sec-title">Host, Docker, or cloud.</h2>
           <p class="sec-lede">
-            Start on your host shell for speed. Switch to an ephemeral Docker
-            container when running untrusted code, or offload to
-            <strong>Daytona</strong>, <strong>Sprites</strong>, or
-            <strong>Modal</strong> with a one-line config change. Browser
-            backends (local Chrome, Docker, or hosted CDP) compose on top.
+            Swap execution or browser backends with a single config line.
           </p>
 
           <dl class="ladder-list">
             <div>
               <dt><code>host</code></dt>
-              <dd>Direct shell and local tools. Default.</dd>
+              <dd>Your shell and local tools.</dd>
             </div>
             <div>
               <dt><code>docker</code></dt>
-              <dd>Ephemeral container, workspace mounted at <code>/workspace</code>.</dd>
+              <dd>Ephemeral container at <code>/workspace</code>.</dd>
             </div>
             <div>
               <dt><code>daytona · sprites · modal</code></dt>
-              <dd>Remote sandboxes with patch capture via <code>glue session apply</code>.</dd>
+              <dd>Remote sandboxes; pull patches via <code>glue session apply</code>.</dd>
             </div>
           </dl>
 
           <div class="inline-links">
             <a href="/runtimes">Runtime matrix →</a>
-            <a href="/web">Web &amp; browser backends →</a>
-            <a href="/docs/getting-started/configuration">All config keys →</a>
+            <a href="/web">Browser backends →</a>
+            <a href="/docs/getting-started/configuration">Config →</a>
           </div>
         </div>
 
@@ -574,27 +556,23 @@ onMounted(() => {
     <section class="section">
       <div class="wrap split">
         <div class="split-copy">
-          <div class="kicker">local-first sessions</div>
-          <h2 class="sec-title">Plain-text history you own.</h2>
+          <div class="kicker">sessions</div>
+          <h2 class="sec-title">Plain-text local history.</h2>
           <p class="sec-lede">
-            Every run writes append-only JSONL to
-            <code>~/.glue/sessions/&lt;id&gt;/</code> alongside content-addressed
-            image attachments and spilled tool outputs. No SaaS account, no
-            telemetry upload — <code>tail -f</code>, <code>jq</code>,
-            <code>glue web</code>, and <code>/share</code> all read the same
-            files.
+            Append-only JSONL and attachments in <code>~/.glue/sessions/</code>.
+            No SaaS, no telemetry.
           </p>
 
           <ul class="cli-list">
-            <li><code>glue --continue</code> <span>resume the latest session</span></li>
-            <li><code>glue web</code> <span>browse, search, and continue in browser</span></li>
-            <li><code>glue session diff &lt;id&gt;</code> <span>inspect cloud sandbox patches</span></li>
-            <li><code>glue acp --persist</code> <span>save editor sessions to the same store</span></li>
+            <li><code>glue --continue</code> <span>resume latest</span></li>
+            <li><code>glue web</code> <span>open browser workspace</span></li>
+            <li><code>glue session diff &lt;id&gt;</code> <span>inspect cloud patch</span></li>
+            <li><code>glue acp --persist</code> <span>save editor runs</span></li>
           </ul>
 
           <div class="inline-links">
             <a href="/sessions">Session format →</a>
-            <a href="/docs/using-glue/sessions">Sessions guide →</a>
+            <a href="/docs/using-glue/sessions">Guide →</a>
           </div>
         </div>
 
@@ -613,10 +591,9 @@ onMounted(() => {
     <!-- ─── Quiet Bottom CTA ──────────────────────────────────────────── -->
     <section class="section section-cta">
       <div class="wrap cta-wrap">
-        <h2 class="cta-title">Install it. Try it out.</h2>
+        <h2 class="cta-title">Try Glue.</h2>
         <p class="cta-sub">
-          macOS, Linux, and Windows. Bring any API key, GitHub Copilot OAuth, or
-          local Ollama.
+          macOS, Linux, Windows. Bring any API key or Ollama.
         </p>
         <div class="cta-install">
           <InstallSnippet />
@@ -747,7 +724,7 @@ onMounted(() => {
   line-height: 1.6;
   color: var(--fg-2);
   margin: 0 0 1.35rem;
-  max-inline-size: 68ch;
+  max-inline-size: 74ch;
 }
 
 .hero-actions {
