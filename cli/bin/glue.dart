@@ -15,6 +15,7 @@ import 'package:glue/src/commands/mcp_command.dart';
 import 'package:glue/src/commands/session_command.dart';
 import 'package:glue/src/commands/setup_command.dart';
 import 'package:glue/src/commands/trace_command.dart';
+import 'package:glue/src/commands/web_command.dart';
 import 'package:glue/src/terminal/where_report.dart';
 import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_runtimes/daytona.dart';
@@ -138,6 +139,7 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
     addCommand(SessionCommand());
     addCommand(SetupCommand());
     addCommand(TraceCommand());
+    addCommand(WebCommand());
   }
 
   @override

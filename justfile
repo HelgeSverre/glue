@@ -67,6 +67,7 @@ gen: build-info
     dart run tool/gen_models.dart
     dart run tool/gen_version.dart
     dart run tool/gen_share_assets.dart
+    dart run tool/gen_web_assets.dart
     dart run tool/gen_session_schemas.dart
     cd .. && just website::generate-reference
 

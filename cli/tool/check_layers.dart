@@ -46,6 +46,7 @@ const _cliSubsystemLayers = <String, _Layer>{
   'services': _Layer.surface,
   'terminal': _Layer.surface,
   'ui': _Layer.surface,
+  'web': _Layer.surface,
 };
 
 /// One entry per package. A package that is not listed is reported as

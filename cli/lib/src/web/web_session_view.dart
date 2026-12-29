@@ -1,0 +1,336 @@
+/// Read-only view projections for the Glue Web UI: serializes sessions,
+/// catalog models, context/usage snapshots, persisted transcripts, and
+/// workspace file search results into JSON payloads consumed by `app.js`.
+library;
+
+import 'dart:io';
+
+import 'package:glue/src/extensions/time_ago.dart';
+import 'package:glue/src/extensions/token_format.dart';
+import 'package:glue/src/web/web_diff.dart';
+import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
+import 'package:path/path.dart' as p;
+
+/// Directories skipped by `@file` workspace autocomplete search.
+const Set<String> _ignoredFileSearchDirs = {
+  '.git',
+  '.dart_tool',
+  '.idea',
+  '.vscode',
+  'node_modules',
+  'build',
+  'dist',
+  'target',
+  '.next',
+  '.cache',
+};
+
+/// Serializes persisted sessions for the left sidebar.
+List<Map<String, Object?>> serializeSessionList(
+  List<SessionMeta> sessions, {
+  int limit = 60,
+}) {
+  return [
+    for (final s in sessions.take(limit))
+      {
+        'id': s.id.value,
+        'title': s.title ?? s.id.value,
+        'workspace': s.cwd.isEmpty ? 'workspace' : p.basename(s.cwd),
+        'cwd': s.cwd,
+        'modelRef': s.modelRef,
+        'relativeTime': s.startTime.timeAgo,
+        'startTime': s.startTime.toUtc().toIso8601String(),
+      },
+  ];
+}
+
+/// Serializes catalog models for `/model` autocomplete.
+List<Map<String, Object?>> serializeCatalogModels(ModelCatalog catalog) {
+  final rows = <Map<String, Object?>>[];
+  for (final provider in catalog.providers.values) {
+    if (!provider.enabled) continue;
+    for (final model in provider.models.values) {
+      rows.add({
+        'ref': '${provider.id}/${model.id}',
+        'name': model.name,
+        'ctx': model.contextWindow ?? 0,
+        'recommended': model.recommended,
+      });
+    }
+  }
+  return rows;
+}
+
+/// Lists supported reasoning effort names for the active model (`auto` first).
+List<String> serializeSupportedEfforts(GlueConfig config) {
+  final def = config.resolveModel(config.activeModel).def;
+  final supported = def.reasoning?.efforts ?? const <ReasoningEffort>{};
+  return [
+    for (final effort in ReasoningEffort.values)
+      if (effort == ReasoningEffort.auto || supported.contains(effort))
+        effort.name,
+  ];
+}
+
+/// Serializes token usage and context-window occupancy for the right-hand card.
+Map<String, Object?> serializeUsageSnapshot({
+  required UsageStats usage,
+  required AgentCore agent,
+  required GlueConfig config,
+}) {
+  final cm = agent.contextManager;
+  final budget = cm?.budget;
+  final ctxLimit =
+      budget?.contextWindowTokens ?? _catalogContextWindow(config) ?? 0;
+
+  var ctxUsed = agent.lastTurnInputTokens;
+  if (ctxUsed <= 0 && cm != null && agent.conversation.isNotEmpty) {
+    ctxUsed = cm.estimateActiveTokens(
+      agent.conversation,
+      tools: agent.allowedTools,
+    );
+  }
+
+  final thresholdPct = budget != null && budget.contextWindowTokens > 0
+      ? ((budget.compactAt / budget.contextWindowTokens) * 100).round().clamp(
+          1,
+          99,
+        )
+      : ((1 - defaultReserveShare) * 100).round().clamp(1, 99);
+
+  return {
+    'input': usage.inputTokens,
+    'output': usage.outputTokens,
+    'cacheRead': usage.cacheReadTokens,
+    'reasoning': usage.reasoningTokens,
+    'turns': usage.turnCount,
+    'ctxUsed': ctxUsed,
+    'ctxLimit': ctxLimit,
+    'thresholdPct': thresholdPct,
+  };
+}
+
+int? _catalogContextWindow(GlueConfig config) {
+  final def = config
+      .catalogData
+      .providers[config.activeModel.providerId]
+      ?.models[config.activeModel.modelId];
+  return def?.contextWindow;
+}
+
+/// Result of projecting persisted JSONL events into Web UI transcript messages.
+class WebTranscriptProjection {
+  const WebTranscriptProjection({
+    required this.messages,
+    required this.touchedFiles,
+  });
+
+  final List<Map<String, Object?>> messages;
+  final List<String> touchedFiles;
+}
+
+/// Rebuilds the Web UI message list (user turns, assistant turns with thoughts,
+/// tool calls, unified diffs, and notices) from persisted `conversation.jsonl`
+/// records.
+WebTranscriptProjection projectPersistedEvents(
+  List<Map<String, dynamic>> rawEvents, {
+  String? cwd,
+}) {
+  final messages = <Map<String, Object?>>[];
+  final touchedFiles = <String>[];
+  final touchedSet = <String>{};
+
+  Map<String, Object?>? currentAssistant;
+  final toolsById = <String, Map<String, Object?>>{};
+
+  Map<String, Object?> ensureAssistant() {
+    if (currentAssistant != null) return currentAssistant!;
+    final msg = <String, Object?>{
+      'role': 'assistant',
+      'text': '',
+      'thought': '',
+      'thoughtDuration': '',
+      'tools': <Map<String, Object?>>[],
+      'streaming': false,
+    };
+    messages.add(msg);
+    currentAssistant = msg;
+    return msg;
+  }
+
+  void trackFile(String? filePath) {
+    if (filePath == null || filePath.isEmpty) return;
+    if (touchedSet.add(filePath)) touchedFiles.add(filePath);
+  }
+
+  for (final event in rawEvents) {
+    final type = event['type'] as String? ?? '';
+    switch (type) {
+      case 'user_message':
+        final text = event['text'] as String? ?? '';
+        if (text.isEmpty) continue;
+        currentAssistant = null;
+        messages.add({'role': 'user', 'text': text});
+
+      case 'assistant_thinking':
+        final text = event['text'] as String? ?? '';
+        if (text.isEmpty) continue;
+        final a = ensureAssistant();
+        final prev = a['thought'] as String? ?? '';
+        a['thought'] = prev.isEmpty ? text : '$prev\n$text';
+
+      case 'tool_call':
+        final name = (event['name'] as String? ?? '').trim();
+        if (name.isEmpty) continue;
+        final id = (event['id'] as String?) ?? 'replay_${toolsById.length + 1}';
+        final rawArgs = event['arguments'];
+        final args = rawArgs is Map
+            ? rawArgs.map((k, v) => MapEntry('$k', v))
+            : const <String, dynamic>{};
+        final a = ensureAssistant();
+        final tools = a['tools']! as List<Map<String, Object?>>;
+        final toolEntry = <String, Object?>{
+          'id': id,
+          'name': name,
+          'arg': formatToolSummary(name, args),
+          'status': 'ok',
+          'output': '',
+          'diff': null,
+        };
+        tools.add(toolEntry);
+        toolsById[id] = toolEntry;
+        trackFile(extractToolFilePath(name, args, cwd: cwd));
+
+      case 'tool_result':
+        final callId = event['call_id'] as String?;
+        final success = event['success'] as bool? ?? true;
+        final content = event['content'] as String? ?? '';
+        final summary = event['summary'] as String?;
+        final metadata = event['metadata'] is Map
+            ? (event['metadata'] as Map).map((k, v) => MapEntry('$k', v))
+            : const <String, dynamic>{};
+
+        List<Map<String, String>>? diffLines;
+        final rawDiff = metadata['diff'];
+        if (rawDiff is Map) {
+          final oldText = rawDiff['old_text'] as String?;
+          final newText = rawDiff['new_text'] as String?;
+          if (oldText != null || newText != null) {
+            diffLines = computeUnifiedDiffLines(
+              oldText: oldText ?? '',
+              newText: newText ?? '',
+              path: rawDiff['path'] as String?,
+            );
+          }
+        }
+        if (metadata['path'] is String) {
+          trackFile(
+            extractToolFilePath('', const {}, metadata: metadata, cwd: cwd),
+          );
+        }
+
+        final target = callId != null ? toolsById[callId] : null;
+        if (target != null) {
+          target['status'] = success ? 'ok' : 'err';
+          target['output'] = content.isNotEmpty ? content : (summary ?? '');
+          if (diffLines != null && diffLines.isNotEmpty) {
+            target['diff'] = diffLines;
+          }
+        }
+
+      case 'assistant_message':
+        final text = event['text'] as String? ?? '';
+        if (text.isEmpty) continue;
+        final a = ensureAssistant();
+        final prev = a['text'] as String? ?? '';
+        a['text'] = prev.isEmpty ? text : '$prev\n\n$text';
+
+      case 'compaction':
+        currentAssistant = null;
+        final record = CompactionRecord.tryFromJson(event);
+        if (record != null) {
+          final before = formatCompactTokens(record.tokensBefore);
+          final after = formatCompactTokens(record.tokensAfter);
+          messages.add({
+            'role': 'notice',
+            'text': 'Compacted context: ~$before → ~$after tokens.',
+            'isError': false,
+          });
+        }
+
+      case 'agent_notice':
+        final msg = event['message'] as String? ?? '';
+        if (msg.isEmpty) continue;
+        final kind = event['kind'] as String? ?? 'info';
+        messages.add({
+          'role': 'notice',
+          'text': msg,
+          'isError': kind == 'error',
+        });
+    }
+  }
+
+  return WebTranscriptProjection(
+    messages: messages,
+    touchedFiles: touchedFiles,
+  );
+}
+
+/// Bounded workspace file search for `@file` autocomplete.
+Future<List<String>> searchWorkspaceFiles(
+  String rootDir, {
+  String query = '',
+  int limit = 25,
+  int maxScanned = 4000,
+}) async {
+  final dir = Directory(rootDir);
+  if (!dir.existsSync()) return const [];
+
+  final needle = query.trim().toLowerCase();
+  final exactPrefix = <String>[];
+  final contains = <String>[];
+  var scanned = 0;
+
+  final queue = <Directory>[dir];
+  while (queue.isNotEmpty && scanned < maxScanned) {
+    final current = queue.removeAt(0);
+    List<FileSystemEntity> entries;
+    try {
+      entries = current.listSync(followLinks: false);
+    } on FileSystemException {
+      // Skip unreadable directories without aborting autocomplete.
+      continue;
+    }
+
+    for (final entity in entries) {
+      if (scanned >= maxScanned) break;
+      final base = p.basename(entity.path);
+      if (entity is Directory) {
+        if (_ignoredFileSearchDirs.contains(base)) continue;
+        queue.add(entity);
+        continue;
+      }
+      if (entity is! File) continue;
+      scanned++;
+
+      final rel = p.posix.joinAll(
+        p.split(p.relative(entity.path, from: rootDir)),
+      );
+      final lower = rel.toLowerCase();
+      if (needle.isEmpty) {
+        exactPrefix.add(rel);
+      } else if (lower.startsWith(needle) ||
+          base.toLowerCase().startsWith(needle)) {
+        exactPrefix.add(rel);
+      } else if (lower.contains(needle)) {
+        contains.add(rel);
+      }
+      if (exactPrefix.length >= limit && needle.isEmpty) break;
+    }
+  }
+
+  exactPrefix.sort();
+  contains.sort();
+  return [...exactPrefix, ...contains].take(limit).toList();
+}

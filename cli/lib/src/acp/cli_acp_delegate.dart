@@ -8,11 +8,17 @@
 /// [GlueConfig] / [Observability] / [SkillRuntime] from the locator's
 /// startup work.
 ///
-/// **ACP sessions are ephemeral** (ADR-0002): the editor client owns the
-/// transcript and the protocol owns the session lifecycle, so nothing here
-/// touches [SessionManager] or the on-disk session store. Persisting would
-/// litter `glue session list` and contend for the advisory lock `--resume`
-/// uses. `cli/test/acp/cli_acp_delegate_test.dart` pins that.
+/// **ACP sessions are ephemeral by default** (ADR-0002): the editor client owns
+/// the transcript and the protocol owns the session lifecycle, so by default
+/// nothing here touches [SessionManager] or the on-disk session store.
+/// Persisting implicitly would litter `glue session list` on every editor
+/// restart and contend for the advisory lock `--resume` uses.
+///
+/// Pass `persistSessions: true` (wired from `glue acp --persist`) to
+/// opt into persisting each active ACP conversation into `~/.glue/sessions/`
+/// lazily on its first prompt and releasing the session lock cleanly on
+/// [closeSession] / [dispose]. `cli/test/acp/cli_acp_delegate_test.dart` pins
+/// both modes.
 library;
 
 import 'dart:async';
@@ -25,17 +31,22 @@ import 'package:meta/meta.dart';
 class CliAcpDelegate extends AcpServerDelegate {
   // Keep the public `services:` parameter name (production call sites use it)
   // while storing into the nullable `_services` backing field.
-  // ignore: prefer_initializing_formals
-  CliAcpDelegate({required AppServices services}) : _services = services;
+  CliAcpDelegate({required AppServices services, this.persistSessions = false})
+    : _services = services; // ignore: prefer_initializing_formals
 
   /// Test-only constructor that builds a delegate without harness services.
   /// Pair with [debugInstallSession] to drive [prompt]'s permission flow
   /// against a hand-built [AgentCore] + [PermissionGate]. Production wiring
   /// always uses the default constructor.
   @visibleForTesting
-  CliAcpDelegate.forTest() : _services = null;
+  CliAcpDelegate.forTest({this.persistSessions = false}) : _services = null;
 
   final AppServices? _services;
+
+  /// When `true`, lazily persists ACP conversations to `~/.glue/sessions/` on
+  /// their first prompt so they appear in `glue session list`, `glue --resume`,
+  /// and `glue web`. Defaults to `false` per ADR-0002.
+  final bool persistSessions;
 
   /// Harness services. Non-null for production delegates; a
   /// [CliAcpDelegate.forTest] instance never calls into it.
@@ -52,8 +63,17 @@ class CliAcpDelegate extends AcpServerDelegate {
     String id, {
     required AgentCore agent,
     required PermissionGate gate,
+    SessionManager? sessionManager,
+    String cwd = '/tmp',
+    String modelRef = 'test/model',
   }) {
-    _sessions[id] = _AcpSession(agent: agent, gate: gate);
+    _sessions[id] = _AcpSession(
+      agent: agent,
+      gate: gate,
+      sessionManager: sessionManager,
+      cwd: cwd,
+      modelRef: modelRef,
+    );
   }
 
   @override
@@ -96,7 +116,20 @@ class CliAcpDelegate extends AcpServerDelegate {
       cwd: params.cwd,
     );
 
-    _sessions[id] = _AcpSession(agent: agent, gate: gate);
+    final sessionManager = persistSessions
+        ? SessionManager(
+            environment: services.environment,
+            observability: services.obs,
+          )
+        : null;
+
+    _sessions[id] = _AcpSession(
+      agent: agent,
+      gate: gate,
+      sessionManager: sessionManager,
+      cwd: params.cwd.isNotEmpty ? params.cwd : services.environment.cwd,
+      modelRef: services.config.activeModel.toString(),
+    );
     return id;
   }
 
@@ -112,6 +145,32 @@ class CliAcpDelegate extends AcpServerDelegate {
       throw StateError('unknown ACP session: $sessionId');
     }
 
+    final storeManager = session.sessionManager;
+    if (storeManager != null) {
+      storeManager.ensureSessionStore(
+        cwd: session.cwd,
+        modelRef: session.modelRef,
+      );
+      storeManager.logEvent('user_message', {'text': userMessage});
+    }
+
+    final turnText = StringBuffer();
+    final turnThinking = StringBuffer();
+
+    void flushThinking() {
+      if (storeManager == null || turnThinking.isEmpty) return;
+      storeManager.logEvent('assistant_thinking', {
+        'text': turnThinking.toString(),
+      });
+      turnThinking.clear();
+    }
+
+    void flushText() {
+      if (storeManager == null || turnText.isEmpty) return;
+      storeManager.logEvent('assistant_message', {'text': turnText.toString()});
+      turnText.clear();
+    }
+
     final controller = StreamController<AgentEvent>();
     session.activeController = controller;
     final agentEvents = session.agent.run(
@@ -121,6 +180,35 @@ class CliAcpDelegate extends AcpServerDelegate {
 
     final innerSub = agentEvents.listen(
       (event) async {
+        // Persist non-tool events when opt-in persistence is enabled.
+        if (storeManager != null) {
+          switch (event) {
+            case AgentThinkingDelta(:final delta):
+              turnThinking.write(delta);
+            case AgentTextDelta(:final delta):
+              flushThinking();
+              turnText.write(delta);
+            case AgentUsage(:final usage):
+              storeManager.recordUsage(
+                UsageStats()..record(usage),
+                role: 'main',
+              );
+            case AgentNotice(:final message, :final kind):
+              storeManager.logEvent('agent_notice', {
+                'kind': kind,
+                'message': message,
+              });
+            case AgentDone():
+              flushThinking();
+              flushText();
+            case AgentToolCallPending() ||
+                AgentToolCall() ||
+                AgentToolResult() ||
+                AgentError():
+              break;
+          }
+        }
+
         // Forward straight through for non-tool events.
         if (event is! AgentToolCall) {
           controller.add(event);
@@ -128,6 +216,15 @@ class CliAcpDelegate extends AcpServerDelegate {
         }
 
         // For tool calls: gate locally first, fall back to client.
+        if (storeManager != null) {
+          flushThinking();
+          flushText();
+          storeManager.logEvent('tool_call', {
+            'id': event.call.id.value,
+            'name': event.call.name,
+            'arguments': event.call.arguments,
+          });
+        }
         controller.add(event); // tell the client a tool is starting
 
         // The whole gate → permission → execute path must stay inside this
@@ -158,8 +255,19 @@ class CliAcpDelegate extends AcpServerDelegate {
           final result = granted
               ? await session.agent.executeTool(event.call)
               : ToolResult.denied(event.call.id);
-          session.agent.completeToolCall(result.withCallId(event.call.id));
-          controller.add(AgentToolResult(result.withCallId(event.call.id)));
+          final completed = result.withCallId(event.call.id);
+          session.agent.completeToolCall(completed);
+          if (storeManager != null) {
+            storeManager.logEvent('tool_result', {
+              'call_id': completed.callId.value,
+              'content': completed.content,
+              'success': completed.success,
+              'status': completed.success ? 'completed' : 'failed',
+              if (completed.summary != null) 'summary': completed.summary,
+              if (completed.metadata.isNotEmpty) 'metadata': completed.metadata,
+            });
+          }
+          controller.add(AgentToolResult(completed));
         } on Object catch (e) {
           final err = ToolResult(
             callId: event.call.id,
@@ -167,11 +275,23 @@ class CliAcpDelegate extends AcpServerDelegate {
             content: 'tool execution failed: $e',
           );
           session.agent.completeToolCall(err);
+          if (storeManager != null) {
+            storeManager.logEvent('tool_result', {
+              'call_id': err.callId.value,
+              'content': err.content,
+              'success': false,
+              'status': 'failed',
+            });
+          }
           controller.add(AgentToolResult(err));
         }
       },
       onError: controller.addError,
-      onDone: controller.close,
+      onDone: () {
+        flushThinking();
+        flushText();
+        controller.close();
+      },
     );
 
     try {
@@ -236,14 +356,31 @@ class CliAcpDelegate extends AcpServerDelegate {
     if (controller != null && !controller.isClosed) {
       await controller.close();
     }
+    await session?.sessionManager?.closeCurrent();
     // Tool resources (browsers, executors) are owned by AppServices;
     // closing them is the harness's responsibility on process exit.
+  }
+
+  /// Closes all open sessions and releases any acquired session locks.
+  Future<void> dispose() async {
+    for (final id in _sessions.keys.toList()) {
+      await closeSession(id);
+    }
   }
 }
 
 class _AcpSession {
-  _AcpSession({required this.agent, required this.gate});
+  _AcpSession({
+    required this.agent,
+    required this.gate,
+    this.sessionManager,
+    this.cwd = '',
+    this.modelRef = '',
+  });
   final AgentCore agent;
   final PermissionGate gate;
+  final SessionManager? sessionManager;
+  final String cwd;
+  final String modelRef;
   StreamController<AgentEvent>? activeController;
 }

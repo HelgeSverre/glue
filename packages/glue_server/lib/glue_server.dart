@@ -16,6 +16,9 @@ export 'package:glue_server/src/acp/content.dart';
 export 'package:glue_server/src/acp/http_host.dart';
 export 'package:glue_server/src/acp/messages.dart';
 export 'package:glue_server/src/acp/server.dart';
+export 'package:glue_server/src/web/web_host.dart';
+export 'package:glue_server/src/web/web_protocol.dart';
+export 'package:glue_server/src/web/web_server.dart';
 // JSON-RPC framing is a shared protocol library, not an ACP concern.
 // Re-exported so `package:glue_server/glue_server.dart` stays a complete
 // import for ACP consumers.

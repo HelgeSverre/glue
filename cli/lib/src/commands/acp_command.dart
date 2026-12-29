@@ -69,6 +69,14 @@ class AcpCommand extends Command<int> {
             'docs/plans/2026-04-29-mcp-client.md.',
       )
       ..addFlag(
+        'persist',
+        defaultsTo: false,
+        help:
+            'Persist ACP conversations to ~/.glue/sessions/ on first prompt '
+            'so they appear in `glue session list`, `glue --resume`, and '
+            '`glue web` (ephemeral by default per ADR-0002).',
+      )
+      ..addFlag(
         'debug',
         abbr: 'd',
         negatable: false,
@@ -95,6 +103,7 @@ class AcpCommand extends Command<int> {
   @override
   Future<int> run() async {
     final portRaw = argResults!.option('port');
+    final persistSessions = argResults!.flag('persist');
     final debug = argResults!.flag('debug');
 
     // Build process-wide harness services once. Per-connection state
@@ -108,13 +117,20 @@ class AcpCommand extends Command<int> {
         argResults!.option('host')!,
         argResults!.option('ws-path')!,
         argResults!.option('token'),
+        persistSessions: persistSessions,
       );
     }
-    return _runStdio(services);
+    return _runStdio(services, persistSessions: persistSessions);
   }
 
-  Future<int> _runStdio(AppServices services) async {
-    final delegate = CliAcpDelegate(services: services);
+  Future<int> _runStdio(
+    AppServices services, {
+    required bool persistSessions,
+  }) async {
+    final delegate = CliAcpDelegate(
+      services: services,
+      persistSessions: persistSessions,
+    );
     final transport = LineDelimitedTransport(input: stdin, output: stdout);
     final server = AcpServer(
       transport: transport,
@@ -124,6 +140,7 @@ class AcpCommand extends Command<int> {
     try {
       await server.serve();
     } finally {
+      await delegate.dispose();
       await transport.close();
       await services.obs.close();
     }
@@ -135,8 +152,9 @@ class AcpCommand extends Command<int> {
     String portRaw,
     String host,
     String wsPath,
-    String? token,
-  ) async {
+    String? token, {
+    required bool persistSessions,
+  }) async {
     final port = int.tryParse(portRaw);
     if (port == null || port < 0 || port > 65535) {
       stderr.writeln('Error: --port must be an integer in 0..65535');
@@ -157,8 +175,16 @@ class AcpCommand extends Command<int> {
       );
       return ExitCodes.usage;
     }
+    final activeDelegates = <CliAcpDelegate>[];
     final httpHost = AcpHttpHost(
-      delegateFactory: () => CliAcpDelegate(services: services),
+      delegateFactory: () {
+        final d = CliAcpDelegate(
+          services: services,
+          persistSessions: persistSessions,
+        );
+        activeDelegates.add(d);
+        return d;
+      },
       config: _config(),
       path: wsPath,
       bearerToken: (token != null && token.isNotEmpty) ? token : null,
@@ -199,6 +225,9 @@ class AcpCommand extends Command<int> {
     } finally {
       await sigintSub.cancel();
       await httpHost.stop();
+      for (final d in activeDelegates) {
+        await d.dispose();
+      }
       await services.obs.close();
     }
     return 0;

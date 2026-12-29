@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Glue</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div id="shell" class="shell">
+    <header class="topbar">
+      <button id="toggleSidebar" class="icon-btn active" type="button" title="Toggle sidebar (⌘B)" aria-label="Toggle sidebar">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+          <rect x="2" y="2.5" width="12" height="11" rx="1"/>
+          <line x1="6" y1="2.5" x2="6" y2="13.5"/>
+        </svg>
+      </button>
+
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>glue</span>
+      </div>
+
+      <span class="sep-v" aria-hidden="true"></span>
+
+      <nav class="breadcrumbs" aria-label="Session path">
+        <button id="crumbWorkspace" class="crumb" type="button"></button>
+        <span class="crumb-sep">›</span>
+        <span id="crumbTitle" class="crumb current">New session</span>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="topModelBtn" class="chip mono" type="button" title="Switch model (/model)">
+          <span id="connDot" class="dot-ok" aria-hidden="true"></span>
+          <span id="topModelText">loading…</span>
+        </button>
+        <button id="toggleStats" class="chip mono active" type="button" title="Toggle context & stats card (⌘.)">
+          <span class="ctx-mini-bar" aria-hidden="true"><span id="topCtxFill" class="ctx-mini-fill"></span></span>
+          <span id="topCtxPct" class="num">0%</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="sidebar" aria-label="Sessions">
+      <div class="sidebar-top">
+        <button id="newSessionBtn" class="new-session-btn" type="button">
+          <span class="mono" style="color:var(--text-secondary)">+</span>
+          <span>New session</span>
+          <span class="kbd">⌘N</span>
+        </button>
+        <input id="sessionFilter" class="sidebar-search" type="search" placeholder="Filter sessions…" aria-label="Filter sessions" />
+      </div>
+
+      <div id="sessionList" class="sidebar-list"></div>
+
+      <div class="sidebar-foot">
+        <button id="openProvidersBtn" class="foot-btn" type="button">Providers</button>
+        <span id="connLabel" class="conn-status">connecting…</span>
+      </div>
+    </aside>
+
+    <main class="main-stage">
+      <aside class="stats-dock" aria-label="Session context and telemetry">
+        <button id="statsPill" class="stats-pill-collapsed hidden" type="button" title="Expand context & stats">
+          <span class="brand-dot" style="inline-size:5px;block-size:5px"></span>
+          <span id="pillSummary" class="num">0%</span>
+        </button>
+
+        <section id="statsCard" class="stats-card">
+          <div class="stats-head">
+            <span class="stats-head-left">
+              <span class="brand-dot" style="inline-size:5px;block-size:5px"></span>
+              <span>Context &amp; Stats</span>
+            </span>
+            <button id="collapseStatsBtn" class="icon-btn" style="inline-size:20px;block-size:20px" type="button" title="Collapse card (⌘.)" aria-label="Collapse stats card">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                <line x1="3.5" y1="8" x2="12.5" y2="8"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row">
+              <span class="stats-key">Context window</span>
+              <span id="statCtxCount" class="stats-val num">0 / —</span>
+            </div>
+            <div class="ctx-bar-wrap" role="progressbar" aria-label="Context usage">
+              <span id="segUsed" class="ctx-seg-hist" style="width:0%"></span>
+              <span id="ctxThreshold" class="ctx-threshold" title="Auto-compact threshold"></span>
+            </div>
+            <div class="ctx-legend">
+              <span id="statCompactHint">auto-compact ready</span>
+              <button id="quickCompactBtn" class="mono link-btn" type="button">/compact</button>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row"><span class="stats-key">Input / Out</span><span id="statTok" class="stats-val num">0 · 0</span></div>
+            <div class="stats-row"><span class="stats-key">Cache read</span><span id="statCache" class="stats-val ok num">0</span></div>
+            <div class="stats-row"><span class="stats-key">Reasoning</span><span id="statThink" class="stats-val dim num">0</span></div>
+            <div class="stats-row"><span class="stats-key">Turns</span><span id="statTurns" class="stats-val dim num">0</span></div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row" style="margin-block-end:2px">
+              <span class="stats-key">Touched files</span>
+              <span id="statFileCount" class="stats-val dim num">0</span>
+            </div>
+            <div id="statFiles" class="file-list"></div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row"><span class="stats-key">Provider</span><span id="statProvider" class="stats-val dim">—</span></div>
+            <div class="stats-row"><span class="stats-key">Reasoning</span><span id="statReasoning" class="stats-val dim">auto</span></div>
+            <div class="stats-row"><span class="stats-key">Runtime</span><span id="statRuntime" class="stats-val dim">host</span></div>
+          </div>
+        </section>
+      </aside>
+
+      <div id="transcriptScroll" class="transcript-scroll">
+        <div id="transcript" class="transcript"></div>
+      </div>
+
+      <div class="composer-dock">
+        <div class="composer-wrap">
+          <div id="acMenu" class="ac-menu" role="listbox" aria-label="Autocomplete suggestions">
+            <div class="ac-head">
+              <span id="acTitle">Commands</span>
+            </div>
+            <div id="acList" class="ac-list"></div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-input-row">
+              <span class="composer-prompt" aria-hidden="true">›</span>
+              <textarea id="composerInput" rows="1" placeholder="Ask Glue anything, / for commands, @ for files…"></textarea>
+            </div>
+            <div class="composer-foot">
+              <button id="pillModel" class="composer-pill" type="button" title="Switch model (/model)"></button>
+              <button id="pillEffort" class="composer-pill" type="button" title="Set reasoning effort (/reasoning)"></button>
+              <button id="pillApproval" class="composer-pill" type="button" title="Toggle approval mode">confirm</button>
+              <div class="composer-right">
+                <button id="sendBtn" class="send-btn" type="button" title="Send" aria-label="Send">
+                  <svg id="sendIcon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 12.5V3.5"/>
+                    <path d="M4.25 7.25L8 3.5L11.75 7.25"/>
+                  </svg>
+                  <svg id="stopIcon" class="hidden" width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <rect x="3" y="3" width="10" height="10" rx="1"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ─── Provider Management & Auth Dialog (API Key + OAuth Device Flow) ─── -->
+  <dialog id="providerDialog" class="modal-dialog" aria-labelledby="providerDialogTitle">
+    <div class="modal-head">
+      <div class="modal-title-wrap">
+        <span class="brand-dot" style="inline-size:5px;block-size:5px"></span>
+        <span id="providerDialogTitle">Providers</span>
+      </div>
+      <button id="closeProviderDialog" class="icon-btn" type="button" aria-label="Close">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M4 4l8 8M12 4l-8 8"/>
+        </svg>
+      </button>
+    </div>
+    <div id="providerDialogBody" class="modal-body"></div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

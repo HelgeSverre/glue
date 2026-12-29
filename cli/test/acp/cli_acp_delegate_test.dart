@@ -70,6 +70,74 @@ void main() {
         reason: 'ACP sessions must not appear in `glue session list`',
       );
     });
+
+    test('persistSessions: true lazily writes transcript on prompt and releases lock on close', () async {
+      final tempDir = Directory.systemTemp.createTempSync('acp_persist_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final env = Environment.test(
+        home: tempDir.path,
+        cwd: tempDir.path,
+        vars: {'ANTHROPIC_API_KEY': 'sk-test-fake-for-validation'},
+      );
+      env.ensureDirectories();
+
+      final llm = _MockLlmClient()
+        ..responses.add([
+          ThinkingDelta('thinking carefully'),
+          TextDelta('hello from acp'),
+          UsageInfo(inputTokens: 40, outputTokens: 12),
+        ]);
+      final agent = AgentCore(llm: llm, tools: const {});
+      final gate = PermissionGate(
+        approvalMode: ApprovalMode.confirm,
+        trustedTools: const {},
+        tools: const {},
+        cwd: tempDir.path,
+      );
+      final manager = SessionManager(environment: env);
+      final delegate = CliAcpDelegate.forTest(persistSessions: true)
+        ..debugInstallSession(
+          's-persist',
+          agent: agent,
+          gate: gate,
+          sessionManager: manager,
+          cwd: tempDir.path,
+          modelRef: 'anthropic/claude-sonnet-5-6',
+        );
+
+      // Before the first prompt, nothing is persisted yet.
+      expect(SessionStore.listSessions(env.sessionsDir), isEmpty);
+
+      final events = await delegate
+          .prompt(
+            sessionId: 's-persist',
+            userMessage: 'hi acp',
+            requestPermission: (_) async => false,
+          )
+          .toList()
+          .timeout(const Duration(seconds: 5));
+
+      expect(
+        events.whereType<AgentTextDelta>().map((e) => e.delta).join(),
+        'hello from acp',
+      );
+
+      await delegate.closeSession('s-persist');
+
+      final persisted = SessionStore.listSessions(env.sessionsDir);
+      expect(persisted, hasLength(1));
+      expect(
+        persisted.single.terminationStatus,
+        SessionTerminationStatus.completed,
+      );
+      final records = SessionStore.loadConversation(
+        env.sessionDir(persisted.single.id),
+      );
+      expect(records.any((r) => r['type'] == 'user_message'), isTrue);
+      expect(records.any((r) => r['type'] == 'assistant_thinking'), isTrue);
+      expect(records.any((r) => r['type'] == 'assistant_message'), isTrue);
+      expect(records.any((r) => r['type'] == 'usage'), isTrue);
+    });
   });
 
   test(
