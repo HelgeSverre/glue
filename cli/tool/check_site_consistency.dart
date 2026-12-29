@@ -30,7 +30,6 @@ const _allowedStatuses = {'shipping', 'experimental', 'planned'};
 const _removalAllowlist = {
   'roadmap.md',
   'changelog.md',
-  'why.md',
   'sessions.md',
   'docs/advanced/observability.md',
   'docs/contributing/architecture.md',

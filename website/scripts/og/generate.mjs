@@ -147,7 +147,7 @@ const DEFAULTS = {
 const ROUTE_OVERRIDES = {
   "/": {
     eyebrow: "GLUE · LOCAL CODING AGENT",
-    title: "Zero lock-in. Mildly sticky.",
+    title: "A small coding agent that sticks around.",
     subtitle:
       "Edits code, runs shell, drives a browser. Terminal TUI, local glue web UI, and ACP server.",
   },

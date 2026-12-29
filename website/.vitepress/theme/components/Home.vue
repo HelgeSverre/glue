@@ -219,7 +219,7 @@ onMounted(() => {
     <section class="oc-hero">
       <div class="oc-hero-head">
         <div class="oc-hero-copy">
-          <h1 class="oc-h1">Zero lock-in. Mildly sticky.</h1>
+          <h1 class="oc-h1">A small coding agent that sticks around.</h1>
           <p class="oc-lead">
             Bring any provider or local Ollama. Edits code, runs shell, and
             drives a browser from your terminal, <code>glue web</code>, or
@@ -522,8 +522,8 @@ web:
           >
             GitHub ↗
           </a>
-          <a href="/why" class="sq-btn sq-btn-dark">Why Glue</a>
-          <a href="/features" class="sq-btn sq-btn-dark">Feature status</a>
+          <a href="/features" class="sq-btn sq-btn-dark">Features</a>
+          <a href="/changelog" class="sq-btn sq-btn-dark">Changelog</a>
         </div>
       </div>
     </section>

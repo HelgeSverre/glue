@@ -16,7 +16,6 @@ export const primaryNav: SlashNavItem[] = [
   { slug: "runtimes", label: "Runtimes", href: "/runtimes" },
   { slug: "web", label: "Web Tools", href: "/web" },
   { slug: "sessions", label: "Sessions", href: "/sessions" },
-  { slug: "why", label: "Why", href: "/why" },
 ];
 
 export const metaNav: MetaNavItem[] = [

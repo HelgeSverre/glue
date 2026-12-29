@@ -198,7 +198,7 @@ watch(
   max-inline-size: 1080px;
 }
 
-/* Editorial typography for markdown custom pages (/features, /why, /brand...) */
+/* Editorial typography for markdown custom pages (/features, /brand, /badges...) */
 .ms-doc :deep(h1) {
   font-family: var(--vp-font-family-mono);
   font-size: clamp(2rem, 4vw, 3.15rem);
