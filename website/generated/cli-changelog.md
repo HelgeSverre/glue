@@ -4,6 +4,31 @@ All notable changes to Glue CLI will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-29
+
+### Fixed
+
+- **OpenTelemetry OTLP/HTTP protobuf transport & GenAI/OpenInference parity.**
+  - Added a zero-dependency OTLP `ExportTraceServiceRequest` protobuf wire
+    encoder and switched `OtlpHttpTraceSink` to default to `http/protobuf`
+    (`Content-Type: application/x-protobuf`), fixing `415 Unsupported Media Type`
+    rejections on Arize Phoenix while remaining compatible with Jaeger, LLMFlow,
+    Grafana Tempo, and the OpenTelemetry Collector (`http/json` remains
+    available via `observability.otel.protocol: http/json` or
+    `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, now with spec-compliant integer
+    enums for `kind` and `status.code`).
+  - Dual-emits OpenTelemetry GenAI (`gen_ai.*` operation, provider, model,
+    uncached/cache-read/cache-creation/reasoning token usage, structured
+    `gen_ai.{input,output}.messages`, `gen_ai.conversation.id`, `gen_ai.agent.name`,
+    and `gen_ai.tool.*`) alongside OpenInference (`openinference.span.kind`,
+    `llm.*`, `tool.*`, `input.value`, `output.value`, `session.id`) and OTel
+    HTTP semantic conventions (`http.request.method`, `url.full`,
+    `http.response.status_code`).
+  - Propagates `session.id` and `gen_ai.conversation.id` onto all child spans,
+    parents `tool.*` spans as siblings of `llm.stream` under `agent.iteration`,
+    closes `agent.iteration` cleanly on failure with `ERROR` status across all
+    error spans, and surfaces JSON `output.value` on tool-call-only LLM turns.
+
 ## [0.13.0] - 2026-12-29
 
 ### Added
