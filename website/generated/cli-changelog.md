@@ -4,6 +4,91 @@ All notable changes to Glue CLI will be documented in this file.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- **Cache-safe lazy tool & skill lookup (`tool_search`, `call_tool`, `skill(query:)`).**
+  Drastically cuts Turn-1 prompt overhead (55%–79% on local 64K models with
+  dozens of skills) without mutating top-level `tools[]` or invalidating
+  Anthropic prompt caches / local KV prefix caches:
+  - **Tiered compact skill index:** under `context.skill_prompt_mode: auto`
+    (default), projects with `> 12` visible skills switch automatically from
+    full XML entries to 1-line project summaries + a dense global name index,
+    backed by `skill(query: "<keywords>")` BM25-style keyword search.
+  - **Deferred tool catalog:** under `context.lazy_tools: auto` (default),
+    connected MCP server tools populate `DeferredToolCatalog` (zero upfront
+    schemas, zero mid-session cache busts), and optional web built-ins
+    (`web_browser`, `web_search`, `web_fetch`) automatically defer on models
+    with context windows `≤ 64K`. Target-aware `PermissionGate` resolves the
+    real tool behind `call_tool` so safe/auto-approved targets run cleanly and
+    "Always allow" never blanket-trusts `call_tool`.
+  - **Slim subagent contexts:** spawned subagents omit `<available_skills>`
+    and receive only schemas for `allowedSubagentTools` (plus a safe-only
+    deferred search scope when web tools are deferred).
+  - **Live `/context` breakdown:** available in both TUI and Web UI (including
+    a live Breakdown section inside the Web UI Context & Stats card) showing
+    exact token attribution across `System`, `Guidance`, `Skills`, `Tools`,
+    `Conversation`, compaction headroom, and lazy-context savings.
+
+- **Core coding tool upgrades & new read-only `glob` tool.**
+  - **`read_file`:** optional 1-indexed `start_line` / `end_line` slices,
+    optional line numbers (`numbered`), and a 400-line default window cap on
+    large unbounded reads so single reads no longer saturate 64K windows.
+  - **`grep`:** optional `glob`, `case_insensitive`, `context_lines`,
+    `files_only`, and `max_results` (default `100` with overflow count).
+  - **`edit_file`:** optional `replace_all` and atomic multi-edit `edits[]`
+    (validates all edits pre-write, rejects overlaps, applies in one write).
+  - **`glob`:** read-only (`ToolTrust.safe`) recursive `Workspace` file finder
+    supporting `**`, `*`, `?`, and `{a,b}` brace alternation while skipping
+    `.git`, `.dart_tool`, `node_modules`, and `build` by default.
+
+- **Turn file-edit checkpoints & `/rewind` (TUI + Web UI).**
+  `TurnCheckpointTracker` captures pre-turn file snapshots automatically from
+  `write_file` and `edit_file` diff metadata (including across aborted turns)
+  and restores modified files / deletes newly created files via `/rewind`
+  (interactive obsidian picker, `/rewind last`, `/rewind <id>`) in TUI and
+  `turn.rewind` / `/rewind` + Context & Stats quick control in Web UI.
+
+- **Follow-up message queueing while streaming (TUI + Web UI).** Type and
+  submit follow-up prompts while a turn is running; queued prompts display in
+  the status bar / Web UI queue strip, drain FIFO on turn completion, and
+  clear cleanly on cancel.
+
+- **Multimodal image attachments (TUI + Web UI + OpenAI Responses API).**
+  - **TUI:** attach `@path/to/image.{png,jpg,jpeg,webp,gif}` directly in
+    prompts or run `/paste` (macOS `pngpaste` / `osascript` clipboard capture)
+    and `/paste clear`.
+  - **Web UI:** paste images from clipboard, drag-and-drop onto the composer,
+    or select via the attachment button with thumbnail previews and inline
+    user-message rendering.
+  - **OpenAI Responses API:** `OpenAiResponsesClient` now encodes `ImagePart`
+    as `input_image` alongside `input_text`.
+
+- **Web UI message forking & transcript search.** Added `session.fork` RPC
+  with a subtle `Fork` button on user messages, plus content-aware
+  `session.list({query})` search across persisted `conversation.jsonl`
+  transcripts with muted match snippets in the sidebar.
+
+- **OpenAI `prompt_cache_key`, Zone-scoped spans, & ACP `params.mcpServers`.**
+  - Sends a stable per-session `prompt_cache_key` on official OpenAI Chat
+    Completions and Responses requests (omitted on third-party proxies).
+  - Replaces mutable `Observability.activeSpan` with Zone-scoped
+    `runWithSpan` / `runWithSpanSync` so parallel subagents and concurrent
+    turns never cross-parent trace spans.
+  - `CliAcpDelegate` now parses and connects per-session ACP
+    `params.mcpServers` (`stdio`, `http`, `sse`, `ws`, custom headers) with
+    bounded startup timeout and automatic pool cleanup on session close.
+
+### Fixed
+
+- **Web UI back-to-back queued turn race.** Guarded `WebTurnRunner` stream
+  completion callbacks with a monotonic turn sequence so a finishing turn's
+  trailing `onDone` cannot prematurely finalize the next queued follow-up.
+- **ACP `session/close` pipelined response ordering.** Avoided awaiting null
+  handles in `CliAcpDelegate.closeSession` so pipelined follow-up requests do
+  not overtake `session/close` replies.
+
 ## [0.11.0] - 2026-12-29
 
 ### Added
