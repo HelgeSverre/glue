@@ -20,6 +20,9 @@ class Styled {
   Styled get dim => _add('\x1b[2m', '\x1b[22m');
   Styled get italic => _add('\x1b[3m', '\x1b[23m');
   Styled get underline => _add('\x1b[4m', '\x1b[24m');
+  Styled get curlyUnderline => _add('\x1b[4:3m', '\x1b[4:0m');
+  Styled get dottedUnderline => _add('\x1b[4:4m', '\x1b[4:0m');
+  Styled get dashedUnderline => _add('\x1b[4:5m', '\x1b[4:0m');
   Styled get inverse => _add('\x1b[7m', '\x1b[27m');
   Styled get strikethrough => _add('\x1b[9m', '\x1b[29m');
 
@@ -82,6 +85,10 @@ class Styled {
   /// 24-bit RGB background.
   Styled bgRgb(int r, int g, int b) =>
       _add('\x1b[48;2;$r;$g;${b}m', '\x1b[49m');
+
+  /// 24-bit RGB underline color (SGR 58:2::r:g:b / 59).
+  Styled underlineRgb(int r, int g, int b) =>
+      _add('\x1b[58:2::$r:$g:${b}m', '\x1b[59m');
 
   // -- Internal -------------------------------------------------------------
 

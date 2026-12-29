@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/terminal.dart';
+import 'package:glue/src/ui/surface_palette.dart';
 
 /// A choice in a confirmation modal.
 class ModalChoice {
@@ -79,39 +80,45 @@ class ConfirmModal {
     _completer.complete(noIndex >= 0 ? noIndex : 1);
   }
 
-  /// Render the modal as a calm obsidian confirmation card inline in the flow.
+  /// Render the modal as a calm confirmation card inline in the flow,
+  /// adapting to [SurfacePalette.active].
   List<String> render(int terminalWidth) {
+    final p = SurfacePalette.active;
     final safeW = terminalWidth < 4 ? 4 : terminalWidth;
     final cardW = safeW - 2;
     final lines = <String>[];
 
     // Subtle top hairline divider.
-    lines.add(' ${'─' * cardW}'.styled.fg256(238).toString());
+    lines.add(p.fgBorder(' ${'─' * cardW}'));
 
-    // Header row: restrained brand-yellow dot + bold title on dark obsidian.
-    final header = ' ${'●'.styled.yellow} ${title.styled.bold.brightWhite}';
-    lines.add(' ${ansiFit(header, cardW).styled.bg256(234)}');
+    // Header row: restrained brand dot + bold title on active surface.
+    final header = ' ${p.accentGlyph('●')} ${p.titleText(title)}';
+    lines.add(' ${ansiFit(header, cardW).styled.bg256(p.surfaceBg)}');
 
     // Body lines: command / arguments context.
     for (final line in bodyLines) {
       final clean = stripControlChars(line);
-      final body = '   ${clean.styled.fg256(252)}';
-      lines.add(' ${ansiFit(body, cardW).styled.bg256(234)}');
+      final body = '   ${p.fgPrimary(clean)}';
+      lines.add(' ${ansiFit(body, cardW).styled.bg256(p.surfaceBg)}');
     }
 
-    // Choices row: crisp light pill for selected choice, quiet dark pill for rest.
-    const cardBg = '\x1b[48;5;234m';
+    // Choices row: crisp inverted pill for selected choice, quiet chip for rest.
+    final cardBg = p.bgSurfaceCode;
     final choiceBuf = StringBuffer('   ');
     for (var i = 0; i < choices.length; i++) {
       final choice = choices[i];
       final label = ' (${choice.hotkey}) ${choice.label} ';
       if (i == _selected) {
-        choiceBuf.write('${label.styled.bold.black.bg256(252)}$cardBg  ');
+        choiceBuf.write('${p.selectedPill(label)}$cardBg  ');
       } else {
-        choiceBuf.write('${label.styled.fg256(245).bg256(236)}$cardBg  ');
+        choiceBuf.write(
+          '${label.styled.fg256(p.textSecondary).bg256(p.chipBg)}$cardBg  ',
+        );
       }
     }
-    lines.add(' ${ansiFit(choiceBuf.toString(), cardW).styled.bg256(234)}');
+    lines.add(
+      ' ${ansiFit(choiceBuf.toString(), cardW).styled.bg256(p.surfaceBg)}',
+    );
 
     return lines;
   }

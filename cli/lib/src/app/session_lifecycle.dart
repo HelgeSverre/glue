@@ -217,6 +217,95 @@ String applySessionResume({
   return result.message;
 }
 
+/// Streams an Ollama model pull for [tag], posting progress messages and
+/// invoking [onSuccess] once the pull succeeds.
+Future<void> streamOllamaModelPull({
+  required String tag,
+  required OllamaDiscovery discovery,
+  required bool Function() isDisposed,
+  required void Function(String message) addSystemMessage,
+  required void Function() render,
+  required void Function() onSuccess,
+}) async {
+  addSystemMessage("Pulling '$tag' from Ollama…");
+  render();
+  discovery.invalidateCache();
+
+  String? lastStatus;
+  OllamaPullProgress? finalFrame;
+  try {
+    await for (final frame in discovery.pullModel(tag)) {
+      if (isDisposed()) return;
+      finalFrame = frame;
+      if (frame.hasError) break;
+      if (frame.status != lastStatus) {
+        lastStatus = frame.status;
+        addSystemMessage('  ${frame.status}');
+        render();
+      }
+    }
+  } catch (e) {
+    addSystemMessage('Pull failed: $e');
+    render();
+    return;
+  }
+
+  if (finalFrame == null || finalFrame.hasError) {
+    addSystemMessage('Pull failed: ${finalFrame?.error ?? 'unknown error'}');
+    render();
+    return;
+  }
+  if (!finalFrame.isSuccess) {
+    addSystemMessage(
+      'Pull ended without success (last status: ${finalFrame.status}).',
+    );
+    render();
+    return;
+  }
+
+  discovery.invalidateCache();
+  onSuccess();
+}
+
+/// Applies `--resume` or `--continue` session selection during interactive
+/// startup.
+void runStartupResume({
+  required String? resumeSessionId,
+  required bool startupContinue,
+  required SessionManager sessionManager,
+  required void Function() executeResumePicker,
+  required String Function(SessionMeta session) resumeSession,
+  required void Function(String message) addSystemMessage,
+  required void Function() render,
+}) {
+  if (resumeSessionId != null) {
+    final sessions = sessionManager.listSessions();
+    if (resumeSessionId.isEmpty) {
+      executeResumePicker();
+    } else {
+      final match = sessions
+          .where((s) => s.id.value == resumeSessionId)
+          .toList();
+      if (match.isNotEmpty) {
+        final result = resumeSession(match.first);
+        if (result.isNotEmpty) addSystemMessage(result);
+      } else {
+        addSystemMessage('Session $resumeSessionId not found.');
+      }
+    }
+    render();
+  } else if (startupContinue) {
+    final sessions = sessionManager.listSessions();
+    if (sessions.isNotEmpty) {
+      final result = resumeSession(sessions.first);
+      if (result.isNotEmpty) addSystemMessage(result);
+    } else {
+      addSystemMessage('No sessions to continue.');
+    }
+    render();
+  }
+}
+
 /// Whether [context] carries enough conversation signal to warrant upgrading a
 /// provisional auto-generated session title.
 bool hasEnoughTitleReevaluationContext(TitleContext context) =>

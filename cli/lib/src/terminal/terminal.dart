@@ -2,6 +2,31 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:glue/src/terminal/capabilities.dart';
+import 'package:glue/src/terminal/protocol_parser.dart';
+import 'package:glue_harness/glue_harness.dart';
+import 'package:meta/meta.dart';
+
+export 'package:glue/src/terminal/capabilities.dart'
+    show CursorShape, TerminalThemeScheme;
+export 'package:glue/src/terminal/protocol_parser.dart'
+    show
+        ColorSchemeEvent,
+        DecrqmReply,
+        FocusEvent,
+        KittyGraphicsReply,
+        KittyKeyboardReply,
+        Osc22Reply,
+        Osc5522DataEvent,
+        Osc5522PasteEvent,
+        Osc7771Reply,
+        Osc99Reply,
+        PixelResizeEvent,
+        PrimaryDeviceAttributesReply,
+        ProtocolReplyEvent,
+        XtVersionReply,
+        XtgettcapReply;
+
 // ---------------------------------------------------------------------------
 // Event types
 // ---------------------------------------------------------------------------
@@ -41,7 +66,10 @@ enum Key {
 }
 
 /// Base class for all terminal input events.
-sealed class TerminalEvent {}
+///
+/// Kept `abstract` rather than `sealed` so extended protocol events can be
+/// introduced before downstream switch sites handle them explicitly.
+abstract class TerminalEvent {}
 
 /// A recognised special-key press.
 class KeyEvent extends TerminalEvent {
@@ -174,6 +202,10 @@ class Terminal {
   bool _inPaste = false;
   List<int> _pasteBytes = [];
   StringBuffer? _frameBuffer;
+  final ProtocolInputParser _protocolParser = ProtocolInputParser();
+  final List<String> _disableOnRestore = [];
+  bool _cursorShapeModified = false;
+  bool _pointerShapeModified = false;
 
   /// Stream of parsed terminal input events.
   Stream<TerminalEvent> get events => _inputController.stream;
@@ -211,9 +243,10 @@ class Terminal {
     });
   }
 
-  /// Restores normal terminal mode.
+  /// Restores normal terminal mode and disables any active progressive modes.
   void disableRawMode() {
     if (!_isRaw) return;
+    restoreProgressiveModes();
     // Disable bracketed paste mode before restoring terminal.
     stdout.write('\x1b[?2004l');
     stdin.echoMode = true;
@@ -221,8 +254,20 @@ class Terminal {
     _isRaw = false;
     _inPaste = false;
     _pasteBytes = [];
+    _protocolParser.reset();
     _stdinSub?.cancel();
     _sigwinchSub?.cancel();
+  }
+
+  /// Disables any active progressive modes in LIFO order and restores
+  /// cursor and pointer shapes.
+  @visibleForTesting
+  void restoreProgressiveModes() {
+    while (_disableOnRestore.isNotEmpty) {
+      write(_disableOnRestore.removeLast());
+    }
+    if (_cursorShapeModified) setCursorShape(CursorShape.defaultShape);
+    if (_pointerShapeModified) setPointerShape('');
   }
 
   /// Releases all resources.
@@ -233,6 +278,14 @@ class Terminal {
   }
 
   // ── Input parsing ───────────────────────────────────────────────────────
+
+  /// Feeds raw input bytes directly into the parser (for unit tests).
+  @visibleForTesting
+  void feedInputBytes(List<int> bytes) => _parseInput(bytes);
+
+  /// Feeds a UTF-8 encoded string directly into the parser (for unit tests).
+  @visibleForTesting
+  void feedInput(String input) => _parseInput(utf8.encode(input));
 
   void _parseInput(List<int> bytes) {
     _escTimer?.cancel();
@@ -269,18 +322,29 @@ class Terminal {
           return;
         }
         if (data[i + 1] == 0x5b) {
-          final (event, next, complete) = _parseCsiSafe(data, i + 2);
-          if (!complete) {
+          final csi = ProtocolInputParser.parseCsiSafe(data, i + 2);
+          if (!csi.complete) {
             _pending = data.sublist(i);
             return;
           }
-          if (event == null) {
-            // Bracketed paste start — switch to paste accumulation mode.
-            i = _accumulatePaste(data, next);
-            if (_inPaste) return; // still pasting
+          if (csi.startPaste) {
+            _inPaste = true;
+            _pasteBytes = [];
+            i = _accumulatePaste(data, csi.next);
+            if (_inPaste) return;
             continue;
           }
-          _emit(event);
+          if (csi.event != null) _emit(csi.event!);
+          i = csi.next;
+          continue;
+        }
+        // OSC (`]`), DCS (`P`), or APC (`_`) sequence
+        if (data[i + 1] == 0x5d || data[i + 1] == 0x50 || data[i + 1] == 0x5f) {
+          final next = _protocolParser.tryConsumeStringSequence(data, i, _emit);
+          if (next == null) {
+            _pending = data.sublist(i);
+            return;
+          }
           i = next;
           continue;
         }
@@ -378,146 +442,6 @@ class Terminal {
     0x7f => KeyEvent(Key.backspace),
     _ => KeyEvent(Key.unknown, ctrl: true, charCode: byte),
   };
-
-  /// Parse a CSI sequence starting after `ESC [`.
-  /// Returns (event, nextIndex, complete). If [complete] is false, the
-  /// sequence is incomplete and should be buffered for the next chunk.
-  /// Returns null event to signal bracketed paste start (caller switches
-  /// to paste accumulation mode).
-  (TerminalEvent?, int, bool) _parseCsiSafe(List<int> bytes, int start) {
-    var i = start;
-    final params = StringBuffer();
-
-    // Collect parameter bytes (digits, semicolons).
-    while (i < bytes.length && (bytes[i] >= 0x30 && bytes[i] <= 0x3f)) {
-      params.write(String.fromCharCode(bytes[i]));
-      i++;
-    }
-
-    // Final byte — if we've run out of data, the sequence is incomplete.
-    if (i >= bytes.length) {
-      return (KeyEvent(Key.escape), i, false);
-    }
-
-    final finalByte = bytes[i];
-    i++;
-
-    final paramStr = params.toString();
-
-    // SGR mouse: ESC [ < button;x;y M/m
-    if (paramStr.startsWith('<') && (finalByte == 0x4d || finalByte == 0x6d)) {
-      return (
-        _parseSgrMouse(paramStr.substring(1), finalByte == 0x4d),
-        i,
-        true,
-      );
-    }
-
-    // CSI modifier encoding: "1;M" where M is 1+bitmask
-    // (2=Shift, 3=Alt, 4=Shift+Alt, 5=Ctrl, etc).
-    final parts = paramStr.split(';');
-    final modifier = parts.length >= 2 ? (int.tryParse(parts.last) ?? 1) : 1;
-    final (:shift, :alt, :ctrl) = _decodeModifiers(modifier);
-
-    final TerminalEvent? event = switch (finalByte) {
-      0x41 => KeyEvent(Key.up, alt: alt, ctrl: ctrl, shift: shift),
-      0x42 => KeyEvent(Key.down, alt: alt, ctrl: ctrl, shift: shift),
-      0x43 => KeyEvent(Key.right, alt: alt, ctrl: ctrl, shift: shift),
-      0x44 => KeyEvent(Key.left, alt: alt, ctrl: ctrl, shift: shift),
-      0x48 => KeyEvent(Key.home, alt: alt, ctrl: ctrl, shift: shift),
-      0x46 => KeyEvent(Key.end, alt: alt, ctrl: ctrl, shift: shift),
-      0x5a => KeyEvent(Key.shiftTab), // CSI Z = Shift+Tab
-      // CSI u: keycode;modifiers u (Kitty keyboard protocol)
-      0x75 => _parseCsiU(paramStr),
-      0x7e => _parseTilde(paramStr),
-      _ => KeyEvent(Key.unknown, charCode: finalByte),
-    };
-
-    return (event, i, true);
-  }
-
-  /// Decode the xterm/Kitty modifier byte (1 + bitmask, where bit 0 = Shift,
-  /// bit 1 = Alt, bit 2 = Ctrl) into named flags.
-  ({bool shift, bool alt, bool ctrl}) _decodeModifiers(int modifier) => (
-    shift: (modifier - 1) & 0x01 != 0,
-    alt: (modifier - 1) & 0x02 != 0,
-    ctrl: (modifier - 1) & 0x04 != 0,
-  );
-
-  /// Map a Unicode [keycode] (carried by CSI-u and modifyOtherKeys) plus its
-  /// decoded modifier flags into a [TerminalEvent]. Ctrl+Shift+C is special-
-  /// cased to [Key.ctrlShiftC] so it stays distinct from cancelling Ctrl+C.
-  TerminalEvent _keyForKeycode(
-    int keycode, {
-    required bool shift,
-    required bool alt,
-    required bool ctrl,
-  }) {
-    if (ctrl && shift && (keycode == 67 || keycode == 99)) {
-      return KeyEvent(Key.ctrlShiftC, ctrl: true, shift: true);
-    }
-    return switch (keycode) {
-      13 => KeyEvent(Key.enter, shift: shift, alt: alt, ctrl: ctrl),
-      9 => KeyEvent(Key.tab, shift: shift, alt: alt, ctrl: ctrl),
-      27 => KeyEvent(Key.escape, shift: shift, alt: alt, ctrl: ctrl),
-      127 => KeyEvent(Key.backspace, shift: shift, alt: alt, ctrl: ctrl),
-      _ =>
-        keycode >= 32 && keycode < 127
-            ? CharEvent(String.fromCharCode(keycode), alt: alt)
-            : KeyEvent(Key.unknown, charCode: keycode),
-    };
-  }
-
-  /// Parse CSI u (Kitty keyboard protocol): ESC [ keycode;modifiers u
-  TerminalEvent _parseCsiU(String paramStr) {
-    final parts = paramStr.split(';');
-    final keycode = int.tryParse(parts.first) ?? 0;
-    final modifier = parts.length >= 2 ? (int.tryParse(parts[1]) ?? 1) : 1;
-    final (:shift, :alt, :ctrl) = _decodeModifiers(modifier);
-    return _keyForKeycode(keycode, shift: shift, alt: alt, ctrl: ctrl);
-  }
-
-  /// Parse SGR mouse: params = "button;x;y", isPress distinguishes M vs m.
-  TerminalEvent _parseSgrMouse(String params, bool isPress) {
-    final parts = params.split(';');
-    if (parts.length < 3) return KeyEvent(Key.unknown);
-    final button = int.tryParse(parts[0]) ?? 0;
-    final x = int.tryParse(parts[1]) ?? 0;
-    final y = int.tryParse(parts[2]) ?? 0;
-    return MouseEvent(x, y, button, isDown: isPress);
-  }
-
-  /// Parse tilde-terminated CSI sequences.
-  ///
-  /// Handles standard keys (Delete, Page Up/Down) and the xterm
-  /// modifyOtherKeys format: ESC[27;modifier;keycode~
-  /// Also detects bracketed paste start (ESC[200~) — returns null to
-  /// signal paste mode.
-  TerminalEvent? _parseTilde(String params) {
-    final parts = params.split(';');
-
-    // Bracketed paste start: ESC[200~
-    if (parts.first == '200') {
-      _inPaste = true;
-      _pasteBytes = [];
-      return null; // signal paste mode to caller
-    }
-
-    // xterm modifyOtherKeys: ESC[27;modifier;keycode~
-    if (parts.length == 3 && parts[0] == '27') {
-      final modifier = int.tryParse(parts[1]) ?? 1;
-      final keycode = int.tryParse(parts[2]) ?? 0;
-      final (:shift, :alt, :ctrl) = _decodeModifiers(modifier);
-      return _keyForKeycode(keycode, shift: shift, alt: alt, ctrl: ctrl);
-    }
-
-    return switch (parts.first) {
-      '3' => KeyEvent(Key.delete),
-      '5' => KeyEvent(Key.pageUp),
-      '6' => KeyEvent(Key.pageDown),
-      _ => KeyEvent(Key.unknown),
-    };
-  }
 
   /// Decode a single UTF-8 character starting at [offset].
   /// Returns (character, bytesConsumed, complete). If [complete] is false,
@@ -641,6 +565,135 @@ class Terminal {
       write('${style.open}$text${style.close}');
     } else {
       write(text);
+    }
+  }
+
+  // ── Progressive terminal protocol modes & capability probing ────────────
+
+  void _enableMode(String enableSeq, String disableSeq) {
+    if (_disableOnRestore.contains(disableSeq)) return;
+    _disableOnRestore.add(disableSeq);
+    write(enableSeq);
+  }
+
+  void _disableMode(String disableSeq) {
+    if (!_disableOnRestore.remove(disableSeq)) return;
+    write(disableSeq);
+  }
+
+  /// Pushes Kitty keyboard disambiguation flags (`CSI > 1 u`).
+  void enableKittyKeyboard() => _enableMode('\x1b[>1u', '\x1b[<u');
+
+  /// Pops Kitty keyboard flags (`CSI < u`).
+  void disableKittyKeyboard() => _disableMode('\x1b[<u');
+
+  /// Enables terminal window focus reporting (`CSI ? 1004 h`).
+  void enableFocusReporting() => _enableMode('\x1b[?1004h', '\x1b[?1004l');
+
+  /// Disables terminal window focus reporting (`CSI ? 1004 l`).
+  void disableFocusReporting() => _disableMode('\x1b[?1004l');
+
+  /// Enables in-band pixel resize notifications (`CSI ? 2048 h`).
+  void enableInBandResize() => _enableMode('\x1b[?2048h', '\x1b[?2048l');
+
+  /// Disables in-band pixel resize notifications (`CSI ? 2048 l`).
+  void disableInBandResize() => _disableMode('\x1b[?2048l');
+
+  /// Enables terminal color scheme change reporting (`CSI ? 2031 h`).
+  void enableColorSchemeReporting() =>
+      _enableMode('\x1b[?2031h', '\x1b[?2031l');
+
+  /// Disables terminal color scheme change reporting (`CSI ? 2031 l`).
+  void disableColorSchemeReporting() => _disableMode('\x1b[?2031l');
+
+  /// Enables Kitty Mode 5522 paste announcements (`CSI ? 5522 h`).
+  void enableKittyPasteEvents() => _enableMode('\x1b[?5522h', '\x1b[?5522l');
+
+  /// Disables Kitty Mode 5522 paste announcements (`CSI ? 5522 l`).
+  void disableKittyPasteEvents() => _disableMode('\x1b[?5522l');
+
+  /// Sets the terminal cursor shape via DECSCUSR.
+  void setCursorShape(CursorShape shape) {
+    _cursorShapeModified = shape != CursorShape.defaultShape;
+    write(shape.decscusrSequence);
+  }
+
+  /// Sets the Kitty mouse pointer shape (`OSC 22 ; <shape> ST`).
+  ///
+  /// Passing an empty string resets to the terminal default.
+  void setPointerShape(String shape) {
+    final clean = shape.replaceAll(RegExp(r'[\x00-\x1f\x7f;]'), '');
+    _pointerShapeModified = clean.isNotEmpty;
+    write('\x1b]22;$clean\x1b\\');
+  }
+
+  /// Requests [mimeType] from the terminal clipboard via OSC 5522.
+  ///
+  /// Sends both `name=<b64>` and `pw=<b64>` as required by Helge Terminal.
+  void requestOsc5522Read({
+    required String mimeType,
+    required String password,
+    String clientName = 'glue',
+  }) {
+    final encodedName = base64Encode(utf8.encode(clientName));
+    final encodedMime = base64Encode(utf8.encode(mimeType));
+    final pwPart = password.isNotEmpty
+        ? ':pw=${base64Encode(utf8.encode(password))}'
+        : '';
+    write('\x1b]5522;type=read:name=$encodedName$pwPart;$encodedMime\x1b\\');
+  }
+
+  /// Sends a single batched capability probe fenced by `DA1` and awaits replies.
+  ///
+  /// In non-raw, dumb, or headless/test terminals where no `DA1` reply arrives,
+  /// times out cleanly after [timeout] and returns the environment baseline.
+  Future<TerminalCapabilities> probeCapabilities({
+    Duration timeout = const Duration(milliseconds: 80),
+    Map<String, String>? environment,
+    List<int> checkCodePoints = TerminalCapabilityProbe.defaultProbeCodePoints,
+  }) async {
+    final env = environment ?? Environment.detect().vars;
+    final baseline = TerminalCapabilities.fromEnvironment(env);
+
+    if (_inputController.isClosed || env['TERM'] == 'dumb') {
+      return baseline;
+    }
+
+    final parser = TerminalCapabilityProbeParser(
+      baseline: baseline,
+      queriedCodePoints: checkCodePoints,
+    );
+    final completer = Completer<TerminalCapabilities>();
+    Timer? timer;
+    final sub = events.listen(
+      (event) {
+        parser.addEvent(event);
+        if (parser.isComplete && !completer.isCompleted) {
+          completer.complete(parser.finalize());
+        }
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.complete(parser.finalize());
+        }
+      },
+    );
+
+    try {
+      timer = Timer(timeout, () {
+        if (!completer.isCompleted) {
+          completer.complete(parser.finalize());
+        }
+      });
+      write(
+        TerminalCapabilityProbe.buildProbeSequence(
+          checkCodePoints: checkCodePoints,
+        ),
+      );
+      return await completer.future;
+    } finally {
+      timer?.cancel();
+      await sub.cancel();
     }
   }
 }

@@ -21,10 +21,14 @@ import 'package:glue/src/terminal/styled.dart';
 class MarkdownRenderer {
   final int width;
 
+  /// When `true`, style markdown links with progressive dotted slate
+  /// underlines (`SGR 4:4` + `SGR 58:2`) instead of plain solid `\x1b[4m`.
+  final bool styledUnderlines;
+
   static final _tableRowPattern = RegExp(r'^\s*\|.*\|\s*$');
   static final _tableSepPattern = RegExp(r'^\s*\|[\s:?\-|]+\|\s*$');
 
-  MarkdownRenderer(this.width);
+  MarkdownRenderer(this.width, {this.styledUnderlines = false});
 
   /// Render markdown text to ANSI-styled terminal output.
   ///
@@ -189,10 +193,13 @@ class MarkdownRenderer {
       (m) => '${m.group(1)!.styled.italic}',
     );
     // Links: [text](url) → OSC 8 clickable link, underlined
-    text = text.replaceAllMapped(
-      RegExp(r'\[(.+?)\]\((.+?)\)'),
-      (m) => '${osc8Link(m.group(2)!, m.group(1)).styled.underline}',
-    );
+    text = text.replaceAllMapped(RegExp(r'\[(.+?)\]\((.+?)\)'), (m) {
+      final linked = osc8Link(m.group(2)!, m.group(1));
+      if (styledUnderlines) {
+        return '\x1b[4:4m\x1b[58:2::113:113:122m$linked\x1b[59m\x1b[4:0m';
+      }
+      return '${linked.styled.underline}';
+    });
     // Bare URLs: https://... and http://...
     // Runs after markdown links. linkifyUrls' lookbehinds prevent re-matching
     // URLs already inside OSC 8 sequences (href position after \x1b]8;; and

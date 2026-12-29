@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:glue/glue.dart';
+import 'package:glue/src/rendering/ansi_utils.dart';
+import 'package:glue/src/rendering/terminal_graphics.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -170,6 +172,51 @@ void main() {
     test('returns correct length for mixed CSI + OSC text', () {
       const text = '\x1b[31m\x1b]8;;https://x.com\x07hi\x1b]8;;\x07\x1b[0m';
       expect(visibleLength(text), equals(2)); // "hi" = 2
+    });
+
+    test('Kitty placeholder U+10EEEE is width 1 and all 297 diacritics are '
+        'width 0', () {
+      expect(charWidth(KittyPlaceholderGraphics.placeholderCodePoint), 1);
+      for (final cp in KittyPlaceholderGraphics.diacritics) {
+        expect(
+          charWidth(cp),
+          equals(0),
+          reason:
+              'Kitty diacritic U+${cp.toRadixString(16).toUpperCase()} '
+              'must have width 0',
+        );
+      }
+
+      // Row spanning BMP and Plane-1 diacritics (including indices >= 283).
+      final lines = KittyPlaceholderGraphics.buildPlaceholderLines(
+        imageId: 42,
+        placementId: 7,
+        cols: 297,
+        rows: 1,
+        indent: '   ',
+      );
+      expect(visibleLength(lines.single), equals(3 + 297));
+
+      // ansiTruncate and ansiFit keep diacritics attached to kept cells.
+      final truncated = ansiTruncate(lines.single, 8);
+      expect(visibleLength(truncated), equals(8));
+      expect(truncated, endsWith('…\x1b[0m'));
+      final keptRunes = stripAnsi(truncated).substring(3).runes.toList();
+      // 4 placeholder cells (3 runes each: U+10EEEE + row + col) + '…'
+      expect(keptRunes.length, equals(4 * 3 + 1));
+      expect(keptRunes[11], equals(KittyPlaceholderGraphics.diacritics[3]));
+
+      final fitted = ansiFit(
+        KittyPlaceholderGraphics.buildPlaceholderLines(
+          imageId: 1,
+          placementId: 1,
+          cols: 10,
+          rows: 1,
+          indent: '   ',
+        ).single,
+        20,
+      );
+      expect(visibleLength(fitted), equals(20));
     });
   });
 

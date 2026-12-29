@@ -11,7 +11,7 @@ class ShellAutocomplete
     with AutocompleteSelection
     implements AutocompleteOverlay {
   final ShellCompleter _completer;
-  final bool useNerdFont;
+  bool useNerdFont;
 
   bool _active = false;
   int _tokenStart = 0;

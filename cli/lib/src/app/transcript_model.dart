@@ -68,6 +68,12 @@ class TranscriptReleaseToggle extends TranscriptRelease {
 
 /// The laid-out transcript plus its selection and gesture state.
 class TranscriptModel {
+  TranscriptModel({this.styledUnderlines = false});
+
+  /// Whether progressive styled/colored underlines (`SGR 4:x` + `SGR 58:2`)
+  /// should be forwarded to [BlockRenderer] on each frame.
+  bool styledUnderlines;
+
   final List<String> _ansiLines = [];
   final List<String> _plainLines = [];
   final List<(String blockId, int lineStartOffset)?> _anchors = [];
@@ -254,6 +260,13 @@ class TranscriptModel {
   Object? tagAt(int y) {
     final index = lineAt(y);
     return index == null ? null : _tags[index];
+  }
+
+  /// Whether screen row [y] contains a clickable tag or an OSC 8 hyperlink.
+  bool isInteractiveRow(int y) {
+    final index = lineAt(y);
+    if (index == null) return false;
+    return _tags[index] != null || _ansiLines[index].contains('\x1b]8;;');
   }
 
   // ── Hit testing & selection ───────────────────────────────────────────

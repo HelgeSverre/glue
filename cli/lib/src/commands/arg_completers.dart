@@ -110,6 +110,7 @@ const Map<String, String> shareFormats = {
   'html': 'Export HTML only',
   'md': 'Export Markdown only',
   'gist': 'Export Markdown and publish a gist with gh',
+  'download': 'Export and trigger terminal save dialog (html|md)',
 };
 
 List<SlashArgCandidate> sessionArgCandidates(
@@ -124,10 +125,22 @@ List<SlashArgCandidate> sessionArgCandidates(
 }
 
 List<SlashArgCandidate> shareArgCandidates(List<String> prior, String partial) {
+  if (prior.length == 1 && prior.first == 'download') {
+    return const {'html': 'Download HTML', 'md': 'Download Markdown'}.entries
+        .where((e) => e.key.startsWith(partial))
+        .map((e) => SlashArgCandidate(value: e.key, description: e.value))
+        .toList();
+  }
   if (prior.isNotEmpty) return const [];
   return shareFormats.entries
       .where((e) => e.key.startsWith(partial))
-      .map((e) => SlashArgCandidate(value: e.key, description: e.value))
+      .map(
+        (e) => SlashArgCandidate(
+          value: e.key,
+          description: e.value,
+          continues: e.key == 'download',
+        ),
+      )
       .toList();
 }
 

@@ -24,7 +24,14 @@ library;
 
 // Surface — owned by this (cli) package.
 export 'src/app.dart' show App, AppMode;
+export 'src/app/terminal_enhancements.dart' show TerminalEnhancements;
 export 'src/build_info.dart' show BuildInfo;
+export 'src/terminal/capabilities.dart'
+    show
+        CursorShape,
+        TerminalCapabilities,
+        TerminalGraphicsProtocol,
+        TerminalThemeScheme;
 export 'src/terminal/terminal.dart'
     show
         Terminal,
@@ -108,6 +115,7 @@ export 'src/ui/modal_surface.dart' show ModalSurface;
 export 'src/ui/at_file_hint.dart' show AtFileHint;
 export 'src/ui/autocomplete_overlay.dart'
     show AutocompleteOverlay, AcceptResult;
+export 'src/ui/surface_palette.dart' show SurfacePalette;
 
 // Core data types — re-exported from glue_core so consumers of the cli
 // barrel can keep their existing import path.

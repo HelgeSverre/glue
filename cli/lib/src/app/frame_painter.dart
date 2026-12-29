@@ -156,7 +156,10 @@ class AppFramePainter {
       bottom: dockInsets.bottom,
     );
 
-    final renderer = BlockRenderer(layout.outputWidth);
+    final renderer = BlockRenderer(
+      layout.outputWidth,
+      styledUnderlines: transcript.styledUnderlines,
+    );
 
     // 1. Build all output lines from blocks.
     transcript.beginFrame();

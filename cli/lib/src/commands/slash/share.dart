@@ -1,12 +1,18 @@
+import 'dart:io';
+
+import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:glue/src/commands/arg_completers.dart' as arg_completers;
 import 'package:glue/src/commands/slash_command_context.dart';
 import 'package:glue/src/commands/slash_commands.dart';
 
-/// `/share` — export the current session as html, markdown, or a public gist.
+/// `/share` — export the current session as html, markdown, gist, or download.
 class ShareCommand extends SlashCommand {
   ShareCommand(this.ctx);
+
+  static const _usage = 'Usage: /share [html|md|gist|download [html|md]]';
 
   final SlashCommandContext ctx;
   final SessionShareExporter _exporter = SessionShareExporter();
@@ -17,7 +23,7 @@ class ShareCommand extends SlashCommand {
 
   @override
   String get description =>
-      'Export the current session as html, markdown, or gist';
+      'Export the current session as html, markdown, gist, or download';
 
   @override
   SlashArgCompleter? get argCompleter => arg_completers.shareArgCandidates;
@@ -34,14 +40,20 @@ class ShareCommand extends SlashCommand {
         .map((e) => e.trim().toLowerCase())
         .where((e) => e.isNotEmpty)
         .toList();
-    if (normalized.length > 1) return 'Usage: /share [html|md|gist]';
-    final format = normalized.isEmpty ? 'html' : normalized.first;
-    if (!{'html', 'md', 'markdown', 'gist'}.contains(format)) {
-      return 'Usage: /share [html|md|gist]';
-    }
+    final isDownload = normalized.isNotEmpty && normalized.first == 'download';
+    if (isDownload && normalized.length > 2) return _usage;
+    if (!isDownload && normalized.length > 1) return _usage;
+
+    final format = isDownload
+        ? (normalized.length == 2 ? normalized[1] : 'html')
+        : (normalized.isEmpty ? 'html' : normalized.first);
+    final allowed = isDownload
+        ? const {'html', 'md', 'markdown'}
+        : const {'html', 'md', 'markdown', 'gist'};
+    if (!allowed.contains(format)) return _usage;
 
     final outputDir = ctx.cwd;
-    final publishGist = format == 'gist';
+    final publishGist = !isDownload && format == 'gist';
     final shareFormat = switch (format) {
       'html' => ShareFormat.html,
       'gist' => ShareFormat.markdown,
@@ -51,6 +63,10 @@ class ShareCommand extends SlashCommand {
 
     () async {
       try {
+        if (isDownload) {
+          await _exportForDownload(store: store, shareFormat: shareFormat);
+          return;
+        }
         final result = await _exporter.export(
           store: store,
           outputDir: outputDir,
@@ -100,6 +116,39 @@ class ShareCommand extends SlashCommand {
     }();
 
     return '';
+  }
+
+  Future<void> _exportForDownload({
+    required SessionStore store,
+    required ShareFormat shareFormat,
+  }) async {
+    final tempDir = await Directory.systemTemp.createTemp('glue_share_');
+    try {
+      final result = await _exporter.export(
+        store: store,
+        outputDir: tempDir.path,
+        format: shareFormat,
+      );
+      final exportedPath = shareFormat == ShareFormat.markdown
+          ? result.markdownPath!
+          : result.htmlPath!;
+      final filename = p.basename(exportedPath);
+      final bytes = await File(exportedPath).readAsBytes();
+      if (ctx.offerTerminalDownload(filename, bytes)) {
+        ctx.conversation.notify(
+          '✓ Offered $filename for download via terminal save dialog.',
+        );
+        return;
+      }
+      final fallbackPath = p.join(ctx.cwd, filename);
+      await File(fallbackPath).writeAsBytes(bytes);
+      ctx.conversation.notify(
+        'Exported transcript to $fallbackPath '
+        '(terminal download unavailable).',
+      );
+    } finally {
+      await bestEffort(() => tempDir.delete(recursive: true));
+    }
   }
 
   String _gistDescription(SessionMeta meta) {

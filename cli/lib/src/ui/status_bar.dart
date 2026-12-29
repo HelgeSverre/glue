@@ -7,6 +7,7 @@ library;
 
 import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/terminal/styled.dart';
+import 'package:glue/src/ui/surface_palette.dart';
 
 /// Separator between status segments.
 const String statusSegmentSeparator = ' · ';
@@ -49,26 +50,26 @@ class StatusLine {
     int attachedImageCount = 0,
     StatusTone? tone,
   }) {
+    final p = SurfacePalette.active;
     final resolvedTone = tone ?? _inferTone(modeLabel);
-    final sep = statusSegmentSeparator.styled.fg256(240).toString();
+    final sep = p.fgMuted(statusSegmentSeparator);
 
     final leftParts = <String>[
-      _formatMode(modeLabel, resolvedTone),
-      modelLabel.styled.fg256(245).toString(),
-      if (reasoningLabel != null) reasoningLabel.styled.fg256(240).toString(),
+      _formatMode(modeLabel, resolvedTone, p),
+      p.fgSecondary(modelLabel),
+      if (reasoningLabel != null) p.fgMuted(reasoningLabel),
     ];
 
     final mcp = _mcpSegment(mcpUnhealthy, mcpAwaitingAuth);
     final rightParts = <String>[
-      approvalLabel.styled.fg256(240).toString(),
-      ansiTruncate(cwd, 30).styled.fg256(240).toString(),
-      if (attachedImageCount > 0)
-        '$attachedImageCount img'.styled.yellow.toString(),
-      if (queuedCount > 0) '$queuedCount queued'.styled.yellow.toString(),
-      if (scrollOffset > 0) '↑$scrollOffset'.styled.yellow.toString(),
-      if (mcp != null) mcp.styled.fg256(214).toString(),
-      if (contextGauge != null) _styleContextGauge(contextGauge),
-      tokenLabel.styled.fg256(240).toString(),
+      p.fgMuted(approvalLabel),
+      p.fgMuted(ansiTruncate(cwd, 30)),
+      if (attachedImageCount > 0) p.accentGlyph('$attachedImageCount img'),
+      if (queuedCount > 0) p.accentGlyph('$queuedCount queued'),
+      if (scrollOffset > 0) p.accentGlyph('↑$scrollOffset'),
+      if (mcp != null) p.fgWarning(mcp),
+      if (contextGauge != null) _styleContextGauge(contextGauge, p),
+      p.fgMuted(tokenLabel),
     ];
 
     return StatusLine(
@@ -84,38 +85,45 @@ class StatusLine {
     return StatusTone.active;
   }
 
-  static String _formatMode(String modeLabel, StatusTone tone) {
+  static String _formatMode(
+    String modeLabel,
+    StatusTone tone,
+    SurfacePalette p,
+  ) {
     final trimmed = modeLabel.trim();
     if (tone == StatusTone.ready) {
-      return '${'●'.styled.fg256(78)} ${trimmed.styled.fg256(252)}';
+      return '${p.fgSuccess('●')} ${p.fgPrimary(trimmed)}';
     }
     if (tone == StatusTone.error) {
+      if (p.isLight) {
+        return '${p.fgDanger('●')} ${p.fgDanger(trimmed)}';
+      }
       return '${'●'.styled.red} ${trimmed.styled.red}';
     }
     if (tone == StatusTone.confirm) {
       final clean = trimmed.startsWith('?')
           ? trimmed.substring(1).trimLeft()
           : trimmed;
-      return '${'?'.styled.yellow} ${clean.styled.fg256(252)}';
+      return '${p.accentGlyph('?')} ${p.fgPrimary(clean)}';
     }
     // Active (generating / tool running / bash running): if the caller passed
-    // a leading spinner glyph, tint just the glyph yellow; otherwise add ●.
+    // a leading spinner glyph, tint just the glyph; otherwise add ●.
     final spaceIdx = trimmed.indexOf(' ');
     if (spaceIdx > 0 && spaceIdx <= 2) {
       final glyph = trimmed.substring(0, spaceIdx);
       final rest = trimmed.substring(spaceIdx + 1);
-      return '${glyph.styled.yellow} ${rest.styled.fg256(252)}';
+      return '${p.accentGlyph(glyph)} ${p.fgPrimary(rest)}';
     }
-    return '${'●'.styled.yellow} ${trimmed.styled.fg256(252)}';
+    return '${p.accentGlyph('●')} ${p.fgPrimary(trimmed)}';
   }
 
-  static String _styleContextGauge(String gauge) {
+  static String _styleContextGauge(String gauge, SurfacePalette p) {
     final match = _contextPercentPattern.firstMatch(gauge);
     final pct = match != null ? int.tryParse(match.group(1)!) : null;
     if (pct != null && pct >= _highContextThresholdPct) {
-      return gauge.styled.fg256(214).toString();
+      return p.fgWarning(gauge);
     }
-    return gauge.styled.fg256(245).toString();
+    return p.fgSecondary(gauge);
   }
 
   /// MCP health is silent when nothing is wrong. When every unhealthy server
@@ -127,6 +135,10 @@ class StatusLine {
     return 'MCP:$unhealthy⚠';
   }
 }
+
+/// Renders the footer hairline divider tinted with [SurfacePalette.active].
+String statusHairline(int width) =>
+    SurfacePalette.active.fgBorder('─' * (width < 0 ? 0 : width));
 
 /// The reasoning-effort segment, e.g. `R:high+thoughts`.
 String formatReasoningLabel(String effort, {required bool showThoughts}) =>

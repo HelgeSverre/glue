@@ -94,8 +94,13 @@ void _walkCells(
     int advance;
     if (codeUnit >= 0xD800 && codeUnit <= 0xDBFF && i + 1 < s.length) {
       final low = s.codeUnitAt(i + 1);
-      cp = 0x10000 + ((codeUnit - 0xD800) << 10) + (low - 0xDC00);
-      advance = 2;
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        cp = 0x10000 + ((codeUnit - 0xD800) << 10) + (low - 0xDC00);
+        advance = 2;
+      } else {
+        cp = codeUnit;
+        advance = 1;
+      }
     } else {
       cp = codeUnit;
       advance = 1;
@@ -192,15 +197,15 @@ String ansiTruncate(String text, int maxVisible) {
       buf.write(seq);
     },
     onCell: (cell) {
-      if (stopped || visible >= maxVisible - 1) {
-        stopped = true;
-        return;
-      }
+      if (stopped) return;
+      // Keep zero-width marks (combining accents, Kitty row/col diacritics)
+      // attached to the cell that was just emitted, even if that cell filled
+      // the final available column before '…'.
       if (cell.width == 0) {
         buf.write(cell.text);
         return;
       }
-      if (visible + cell.width > maxVisible - 1) {
+      if (visible >= maxVisible - 1 || visible + cell.width > maxVisible - 1) {
         stopped = true;
         return;
       }
@@ -476,6 +481,45 @@ String spliceOverlayRow(
   return '$before$overlay${' ' * overlayPad}$after';
 }
 
+// Sorted, non-overlapping inclusive [start, end] pairs for zero-width marks:
+// combining marks (including all 297 Kitty row/column placeholder diacritics
+// across BMP and Plane 1), variation selectors, and joiners.
+// dart format off
+const _zeroWidthRanges = <int>[
+  0x0300, 0x036F, 0x0483, 0x0489, 0x0591, 0x05BD, 0x05C4, 0x05C5,
+  0x0610, 0x061A, 0x064B, 0x065F, 0x06D6, 0x06DC, 0x06DF, 0x06E4,
+  0x06E7, 0x06E8, 0x06EA, 0x06ED, 0x0730, 0x074A, 0x07EB, 0x07F3,
+  0x0816, 0x0819, 0x081B, 0x0823, 0x0825, 0x0827, 0x0829, 0x082D,
+  0x0951, 0x0957, 0x0F80, 0x0F84, 0x0F86, 0x0F87, 0x135D, 0x135F,
+  0x17DD, 0x17DD, 0x1939, 0x193B, 0x1A17, 0x1A18, 0x1A73, 0x1A7C,
+  0x1AB0, 0x1AFF, 0x1B6B, 0x1B73, 0x1CD0, 0x1CD2, 0x1CD4, 0x1CE0,
+  0x1DC0, 0x1DFF, 0x200B, 0x200D, 0x20D0, 0x20FF, 0x2CEF, 0x2CF1,
+  0x2DE0, 0x2DFF, 0xA66F, 0xA672, 0xA674, 0xA67D, 0xA6F0, 0xA6F1,
+  0xA8E0, 0xA8F1, 0xAAB0, 0xAAB0, 0xAAB2, 0xAAB4, 0xAAB7, 0xAAB8,
+  0xAABE, 0xAABF, 0xAAC1, 0xAAC1, 0xFE00, 0xFE0F, 0xFE20, 0xFE2F,
+  0xFEFF, 0xFEFF, 0x10A0C, 0x10A0F, 0x10A38, 0x10A3A, 0x1D185, 0x1D18B,
+  0x1D1AA, 0x1D1AD, 0x1D242, 0x1D244, 0xE0100, 0xE01EF,
+];
+// dart format on
+
+bool _isZeroWidth(int cp) {
+  var lo = 0;
+  var hi = (_zeroWidthRanges.length >> 1) - 1;
+  while (lo <= hi) {
+    final mid = (lo + hi) >> 1;
+    final start = _zeroWidthRanges[mid << 1];
+    final end = _zeroWidthRanges[(mid << 1) + 1];
+    if (cp < start) {
+      hi = mid - 1;
+    } else if (cp > end) {
+      lo = mid + 1;
+    } else {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Terminal column width of a single Unicode code point.
 ///
 /// LIMITATION (L14): this measures one *code point* in isolation and cannot see
@@ -493,18 +537,15 @@ String spliceOverlayRow(
 /// segmentation (UAX #29) plus an emoji-width table, which is out of scope here;
 /// callers should not rely on exact widths for arbitrary emoji input.
 int charWidth(int cp) {
+  // Fast path: ASCII and Latin blocks below Combining Diacritical Marks.
+  if (cp < 0x0300) return 1;
+
+  // Kitty Unicode Placeholder character (U+10EEEE) always occupies 1 cell;
+  // its row/column combining diacritics return 0 via [_isZeroWidth].
+  if (cp == 0x10EEEE) return 1;
+
   // Zero-width: combining marks, variation selectors, joiners
-  if ((cp >= 0x0300 && cp <= 0x036F) ||
-      (cp >= 0x1AB0 && cp <= 0x1AFF) ||
-      (cp >= 0x1DC0 && cp <= 0x1DFF) ||
-      (cp >= 0x20D0 && cp <= 0x20FF) ||
-      (cp >= 0xFE00 && cp <= 0xFE0F) ||
-      (cp >= 0xFE20 && cp <= 0xFE2F) ||
-      (cp >= 0xE0100 && cp <= 0xE01EF) ||
-      cp == 0x200B ||
-      cp == 0x200C ||
-      cp == 0x200D ||
-      cp == 0xFEFF) {
+  if (_isZeroWidth(cp)) {
     return 0;
   }
 

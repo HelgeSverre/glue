@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:glue/src/rendering/ansi_utils.dart';
-import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/terminal.dart';
 import 'package:glue/src/ui/box.dart';
 import 'package:glue/src/ui/panel_modal.dart';
+import 'package:glue/src/ui/surface_palette.dart';
 
 class SelectOption<T> {
   final T value;
@@ -36,7 +36,7 @@ class SelectPanel<T> implements PanelOverlay {
   final bool searchEnabled;
   final String searchHint;
   final Box box;
-  final String borderColor;
+  final String? borderColor;
   final BarrierStyle barrier;
   final PanelSize _width;
   final PanelSize _height;
@@ -60,7 +60,7 @@ class SelectPanel<T> implements PanelOverlay {
     this.searchEnabled = true,
     this.searchHint = 'Type to filter',
     this.box = Box.light,
-    this.borderColor = _hairlineFg,
+    this.borderColor,
     this.barrier = BarrierStyle.dim,
     PanelSize? width,
     PanelSize? height,
@@ -207,14 +207,19 @@ class SelectPanel<T> implements PanelOverlay {
       (i) => i < dimmed.length ? dimmed[i] : '',
     );
 
+    final p = SurfacePalette.active;
+    final resolvedBorderColor = borderColor ?? p.fgBorderCode;
     final border = box.renderFrame(
       panelW,
       panelH,
       title,
-      color: borderColor,
-      background: _obsidianBg,
+      color: resolvedBorderColor,
+      titleColor: p.titleStyleCode,
+      background: p.bgSurfaceCode,
     );
-    final (leftBorder, rightBorder) = box.styledSides(color: borderColor);
+    final (leftBorder, rightBorder) = box.styledSides(
+      color: resolvedBorderColor,
+    );
     final topRow = (termHeight - panelH) ~/ 2;
     final leftCol = (termWidth - panelW) ~/ 2;
 
@@ -233,7 +238,7 @@ class SelectPanel<T> implements PanelOverlay {
                   border.last,
                   currentPage,
                   totalPages,
-                  borderColor: borderColor,
+                  borderColor: resolvedBorderColor,
                 )
               : border.last,
         );
@@ -251,14 +256,16 @@ class SelectPanel<T> implements PanelOverlay {
       );
       final padded = ansiFit(raw.$1, contentW);
       if (raw.$2) {
-        final inner = restoreSurfaceBg(padded, 237);
-        final gutter = '▸'.styled.yellow.toString();
+        final inner = restoreSurfaceBg(padded, p.selectionBg);
+        final gutter = p.accentGlyph('▸');
         panelLines.add(
-          '$_obsidianBg$leftBorder$_slateBg$gutter$inner $_obsidianBg$rightBorder$_bgReset',
+          '${p.bgSurfaceCode}$leftBorder${p.bgSelectionCode}$gutter$inner ${p.bgSurfaceCode}$rightBorder$_bgReset',
         );
       } else {
-        final inner = restoreSurfaceBg(padded, 234);
-        panelLines.add('$_obsidianBg$leftBorder $inner $rightBorder$_bgReset');
+        final inner = restoreSurfaceBg(padded, p.surfaceBg);
+        panelLines.add(
+          '${p.bgSurfaceCode}$leftBorder $inner $rightBorder$_bgReset',
+        );
       }
     }
 
@@ -309,21 +316,23 @@ class SelectPanel<T> implements PanelOverlay {
       return (option.renderLabel(_lastContentWidth), selected);
     }
 
+    final p = SurfacePalette.active;
     if (filtered.isEmpty && listRow == 0) {
-      return ('${emptyText.styled.fg256(240)}', false);
+      return (p.fgMuted(emptyText), false);
     }
     if (listRow == 0 && options.isEmpty) {
-      return ('${'No items available.'.styled.fg256(240)}', false);
+      return (p.fgMuted('No items available.'), false);
     }
     return ('', false);
   }
 
   String _renderSearchRow(int filteredCount) {
     if (!searchEnabled) return '';
+    final p = SurfacePalette.active;
     if (_query.isEmpty) {
-      return '${'/$searchHint'.styled.fg256(240)} ${'(${options.length})'.styled.fg256(240)}';
+      return '${p.fgMuted('/$searchHint')} ${p.fgMuted('(${options.length})')}';
     }
-    return '${'/$_query'.styled.fg256(252)} ${'($filteredCount/${options.length})'.styled.fg256(240)}';
+    return '${p.fgPrimary('/$_query')} ${p.fgMuted('($filteredCount/${options.length})')}';
   }
 
   List<int> _filteredIndices() {
@@ -383,8 +392,5 @@ class SelectPanel<T> implements PanelOverlay {
     return rune >= 0x20 && rune != 0x7f;
   }
 
-  static const String _obsidianBg = '\x1b[48;5;234m';
-  static const String _slateBg = '\x1b[48;5;237m';
-  static const String _hairlineFg = '\x1b[38;5;238m';
   static const String _bgReset = '\x1b[49m';
 }

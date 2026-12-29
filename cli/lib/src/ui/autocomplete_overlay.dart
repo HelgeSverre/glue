@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/terminal/styled.dart';
+import 'package:glue/src/ui/surface_palette.dart';
 import 'package:glue_core/glue_core.dart';
 
 /// Nerd Font folder glyph (`nf-fa-folder`, U+F07B — single-cell width,
@@ -9,17 +10,50 @@ import 'package:glue_core/glue_core.dart';
 /// built-in Nerd Font symbol tables).
 const String kNerdFontFolderIcon = '\uF07B';
 
+/// OSC 66 text-sizing width-locked Nerd Font folder glyph (`w=2`), preventing
+/// ambiguous-width Nerd Font glyphs from colliding with adjacent filenames.
+const String kWidthLockedNerdFontFolderIcon =
+    '\x1b]66;w=2;$kNerdFontFolderIcon\x07';
+
 /// Emoji fallback folder icon for terminals without Nerd Font glyphs.
 const String kEmojiFolderIcon = '📁';
 
 /// Returns the folder icon prefix and matching non-folder indent so directory
-/// and file names stay column-aligned in both Nerd Font and emoji modes.
-String directoryPrefix({required bool isDirectory, required bool useNerdFont}) {
+/// and file names stay column-aligned in Nerd Font, OSC 66 width-locked, and
+/// emoji modes.
+///
+/// When [useTextSizingWidthLock] is omitted, falls back to
+/// [AutocompleteOverlay.useTextSizingWidthLock].
+String directoryPrefix({
+  required bool isDirectory,
+  required bool useNerdFont,
+  bool? useTextSizingWidthLock,
+}) {
+  final widthLock =
+      useTextSizingWidthLock ?? AutocompleteOverlay.useTextSizingWidthLock;
   if (useNerdFont) {
+    if (widthLock) {
+      return isDirectory ? '$kWidthLockedNerdFontFolderIcon ' : '   ';
+    }
     return isDirectory ? '$kNerdFontFolderIcon ' : '  ';
   }
   return isDirectory ? '$kEmojiFolderIcon ' : '   ';
 }
+
+/// Formats the file/directory icon prefix for autocomplete overlays.
+///
+/// When [useNerdFont] is true and [useTextSizingWidthLock] is true, wraps the
+/// Nerd Font folder glyph (`\uF07B`) in `\x1b]66;w=2;\uF07B\x07` so wide or
+/// ambiguous Nerd Font glyphs never overlap filenames.
+String formatFileIcon({
+  required bool isDirectory,
+  required bool useNerdFont,
+  bool? useTextSizingWidthLock,
+}) => directoryPrefix(
+  isDirectory: isDirectory,
+  useNerdFont: useNerdFont,
+  useTextSizingWidthLock: useTextSizingWidthLock,
+);
 
 bool? _cachedLocalNerdFontInstalled;
 
@@ -124,30 +158,31 @@ bool _detectLocalNerdFont(String? home) {
   return found;
 }
 
-/// Shared obsidian/slate row renderer for all autocomplete overlays
+/// Shared surface row renderer for all autocomplete overlays
 /// (`SlashAutocomplete`, `ShellAutocomplete`, `AtFileHint`).
 ///
-/// Selected rows use a subtle slate fill (`bg256(237)`) with a brand-yellow
-/// `▸` indicator; unselected rows sit on a quiet obsidian fill (`bg256(234)`).
+/// Adapts automatically to [SurfacePalette.active]: on dark surfaces, selected
+/// rows use slate (`bg256(237)`) with a brand-yellow `▸` and unselected rows
+/// sit on obsidian (`bg256(234)`); on light surfaces, rows flip to stone
+/// (`bg256(253)` / `bg256(255)`) with amber `▸` (`fg256(136)`).
 String renderAutocompleteRow({
   required String primary,
   String secondary = '',
   required int width,
   required bool selected,
 }) {
-  final styledPrimary = selected
-      ? primary.styled.bold.brightWhite.toString()
-      : primary.styled.fg256(252).toString();
+  final p = SurfacePalette.active;
+  final styledPrimary = selected ? p.titleText(primary) : p.fgPrimary(primary);
   final styledSecondary = secondary.isEmpty
       ? ''
       : selected
-      ? ' ${secondary.styled.fg256(250)}'
-      : ' ${secondary.styled.fg256(245)}';
-  final lead = selected ? ' ${'▸'.styled.yellow} ' : '   ';
+      ? ' ${p.fgSecondarySelected(secondary)}'
+      : ' ${p.fgSecondary(secondary)}';
+  final lead = selected ? ' ${p.accentGlyph('▸')} ' : '   ';
   final fitted = ansiFit('$lead$styledPrimary$styledSecondary', width);
   return selected
-      ? fitted.styled.bg256(237).toString()
-      : fitted.styled.bg256(234).toString();
+      ? fitted.styled.bg256(p.selectionBg).toString()
+      : fitted.styled.bg256(p.surfaceBg).toString();
 }
 
 /// Result of accepting an autocomplete suggestion.
@@ -175,6 +210,10 @@ class AcceptResult {
 /// interface — each overlay keeps its own `update`/`requestCompletions`
 /// entry point.
 abstract class AutocompleteOverlay {
+  /// Global opt-in for OSC 66 text-sizing width-lock on Nerd Font folder
+  /// glyphs (`\x1b]66;w=2;\uF07B\x07`). Defaults to `false`.
+  static bool useTextSizingWidthLock = false;
+
   /// Whether the overlay is currently shown and intercepting input.
   bool get active;
 

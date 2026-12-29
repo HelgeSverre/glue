@@ -317,5 +317,53 @@ void main() {
       expect(term.clearScreenCalls, 1);
       expect(term.resetScrollRegionCalls, 1);
     });
+
+    test('forwards TranscriptModel.styledUnderlines to BlockRenderer', () {
+      final term = _StubTerminal();
+      final layout = Layout(term);
+      final painter = AppFramePainter();
+      final transcript = TranscriptModel(styledUnderlines: true);
+      final editor = TextAreaEditor();
+      final dockManager = DockManager();
+      final toast = Toast(onRender: () {});
+      final slash = SlashAutocomplete(SlashCommandRegistry());
+      final shell = ShellAutocomplete(ShellCompleter(), useNerdFont: false);
+      final atHint = AtFileHint(useNerdFont: false);
+      final llm = _PlainLlm();
+
+      painter.paint(
+        terminal: term,
+        layout: layout,
+        editor: editor,
+        transcript: transcript,
+        blocks: [ConversationEntry.error('broken build')],
+        resolveToolCallState: (_) => null,
+        streamingText: '',
+        streamingThinking: '',
+        activeModal: null,
+        panelStack: const [],
+        dockManager: dockManager,
+        toast: toast,
+        shellComplete: shell,
+        slashComplete: slash,
+        atHint: atHint,
+        config: null,
+        llm: llm,
+        modelId: 'test/model',
+        shortenedCwd: '~/repo',
+        modeIndicator: 'Ready',
+        approvalLabel: 'confirm',
+        totalTokens: 0,
+        lastTurnInputTokens: 0,
+        mcpUnhealthy: 0,
+        mcpAwaitingAuth: 0,
+        spinnerChar: '⠋',
+        isIdle: true,
+        isConfirming: false,
+        bashMode: false,
+      );
+
+      expect(transcript.ansiLines.join('\n'), contains('\x1b[4:3m'));
+    });
   });
 }

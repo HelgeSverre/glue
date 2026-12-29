@@ -206,3 +206,25 @@ String? persistTrustedToolToConfig({
         '(it stays trusted for this session only).';
   }
 }
+
+/// Emits a completed `tool.approval` observability span when [obs] is active.
+void recordToolApprovalSpan(
+  Observability? obs, {
+  required ToolCallId callId,
+  required String toolName,
+  Map<String, dynamic> extra = const {},
+}) {
+  final span = obs?.startSpan(
+    'tool.approval',
+    kind: 'tool.approval',
+    attributes: {
+      'openinference.span.kind': 'TOOL',
+      'tool_call.id': callId,
+      'tool.name': toolName,
+      ...extra,
+    },
+  );
+  if (span == null) return;
+  span.setStatus('ok');
+  obs!.endSpan(span);
+}

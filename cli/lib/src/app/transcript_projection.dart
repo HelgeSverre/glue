@@ -14,6 +14,7 @@ import 'package:glue/src/app/transcript_model.dart';
 import 'package:glue/src/app/transcript_selection.dart';
 import 'package:glue/src/conversation/entry.dart';
 import 'package:glue/src/rendering/block_renderer.dart';
+import 'package:glue/src/terminal/styled.dart';
 import 'package:glue_core/glue_core.dart';
 
 /// Resolves the render state for a `toolCallRef` block, whose [block.text]
@@ -55,6 +56,14 @@ void projectTranscript({
           spinnerChar: spinnerChar,
         ),
       );
+      continue;
+    }
+
+    if (block.kind == EntryKind.inlineImage) {
+      final caption = '   ${'· ${block.text}'.styled.dim}';
+      transcript.addUnselectableRows([caption, ...?block.preRenderedLines]);
+      transcript.addSpacer();
+      i++;
       continue;
     }
 
@@ -121,5 +130,9 @@ String _renderBlock(
       block.text,
       maxLines: bashMaxLines,
     ),
+    EntryKind.inlineImage => [
+      '   ${'· ${block.text}'.styled.dim}',
+      ...?block.preRenderedLines,
+    ].join('\n'),
   };
 }

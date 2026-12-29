@@ -25,6 +25,7 @@ import 'package:glue/src/app/print_session_prep.dart';
 import 'package:glue/src/app/session_lifecycle.dart';
 import 'package:glue/src/app/startup_banner.dart';
 import 'package:glue/src/app/subagent_ui.dart';
+import 'package:glue/src/app/terminal_enhancements.dart';
 import 'package:glue/src/app/bash_runner.dart';
 import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/app/transcript_model.dart';
@@ -181,7 +182,9 @@ class App {
   bool _bashMode = false;
   late final BashRunner _bashRunner;
   late final ApprovalState _approvalState;
+  late final TerminalEnhancements _enhancements;
   DateTime? _lastCtrlC;
+  DateTime? _turnStartedAt;
 
   final Map<String, SubagentGroup> _subagentGroups = {};
 
@@ -310,9 +313,10 @@ class App {
     if (extraTrustedTools != null) {
       _autoApprovedTools.addAll(extraTrustedTools);
     }
+    _enhancements = TerminalEnhancements(envVars: _environment.vars);
     _initCommands();
     _autocomplete = SlashAutocomplete(_commands);
-    final useNerd = supportsNerdFont(_environment.vars);
+    final useNerd = _enhancements.effectiveNerdFont;
     _atHint = AtFileHint(useNerdFont: useNerd);
     _shellComplete = ShellAutocomplete(ShellCompleter(), useNerdFont: useNerd);
   }
@@ -397,6 +401,7 @@ class App {
 
   /// Request a clean exit. Can be called from signal handlers.
   void requestExit() {
+    _enhancements.dismissApprovalNotification(terminal);
     _activeModal?.cancel();
     if (!_exitCompleter.isCompleted) _exitCompleter.complete();
   }
@@ -422,6 +427,10 @@ class App {
     }
 
     terminal.enableRawMode();
+    await _enhancements.probeAndApply(terminal, environment: _environment.vars);
+    _atHint.useNerdFont = _enhancements.effectiveNerdFont;
+    _shellComplete.useNerdFont = _enhancements.effectiveNerdFont;
+    _transcript.styledUnderlines = _enhancements.capabilities.styledUnderlines;
     terminal.enableAltScreen();
     terminal.enableMouse();
     terminal.clearScreen();
@@ -443,41 +452,15 @@ class App {
 
     _render();
 
-    if (_resumeSessionId != null) {
-      final sessions = _sessionManager.listSessions();
-      if (_resumeSessionId.isEmpty) {
-        _commands.execute('/resume');
-        _render();
-      } else {
-        final match = sessions
-            .where((s) => s.id.value == _resumeSessionId)
-            .toList();
-        if (match.isNotEmpty) {
-          final result = _resumeSession(match.first);
-          if (result.isNotEmpty) {
-            _blocks.add(ConversationEntry.system(result));
-          }
-          _render();
-        } else {
-          _blocks.add(
-            ConversationEntry.system('Session $_resumeSessionId not found.'),
-          );
-          _render();
-        }
-      }
-    } else if (_startupContinue) {
-      final sessions = _sessionManager.listSessions();
-      if (sessions.isNotEmpty) {
-        final result = _resumeSession(sessions.first);
-        if (result.isNotEmpty) {
-          _blocks.add(ConversationEntry.system(result));
-        }
-        _render();
-      } else {
-        _blocks.add(ConversationEntry.system('No sessions to continue.'));
-        _render();
-      }
-    }
+    runStartupResume(
+      resumeSessionId: _resumeSessionId,
+      startupContinue: _startupContinue,
+      sessionManager: _sessionManager,
+      executeResumePicker: () => _commands.execute('/resume'),
+      resumeSession: _resumeSession,
+      addSystemMessage: _addSystemMessage,
+      render: _render,
+    );
 
     if (_startupPrompt case final prompt? when prompt.isNotEmpty) {
       _events.add(UserSubmit(prompt));
@@ -510,6 +493,7 @@ class App {
       await _subagentSub?.cancel();
       _toast.dismiss();
       await _events.close();
+      _enhancements.clearGraphics(terminal);
       terminal.disableMouse();
       terminal.resetScrollRegion();
       terminal.showCursor();
@@ -528,9 +512,7 @@ class App {
   }
 
   /// Cleanly shut down the application.
-  void shutdown() {
-    requestExit();
-  }
+  void shutdown() => requestExit();
 
   // ── Slash commands ──────────────────────────────────────────────────────
 
@@ -544,7 +526,10 @@ class App {
         _streamingText = '';
         _streamingThinking = '';
       },
-      clearScreen: terminal.clearScreen,
+      clearScreen: () {
+        _enhancements.clearGraphics(terminal);
+        terminal.clearScreen();
+      },
       resetScrollOffset: _transcript.scrollToBottom,
       clearToolUi: _toolCalls.clear,
       clearSubagentGroups: _subagentGroups.clear,
@@ -579,6 +564,9 @@ class App {
         _render();
       },
       pendingImageCountGetter: () => _pendingImages.length,
+      terminalCapabilitiesGetter: () => _enhancements.capabilities,
+      offerTerminalDownload: (name, bytes) =>
+          _enhancements.offerDownload(terminal, filename: name, bytes: bytes),
       ensureSession: _ensureSessionStore,
       backfillTitle: _generateTitle,
       resumeSession: _resumeWithSettings,
@@ -709,47 +697,14 @@ class App {
         return;
       }
 
-      _addSystemMessage("Pulling '$tag' from Ollama…");
-      _render();
-
-      discovery.invalidateCache();
-
-      String? lastStatus;
-      OllamaPullProgress? finalFrame;
-      try {
-        await for (final frame in discovery.pullModel(tag)) {
-          if (_exitCompleter.isCompleted) return;
-          finalFrame = frame;
-          if (frame.hasError) break;
-          if (frame.status != lastStatus) {
-            lastStatus = frame.status;
-            _addSystemMessage('  ${frame.status}');
-            _render();
-          }
-        }
-      } catch (e) {
-        _addSystemMessage('Pull failed: $e');
-        _render();
-        return;
-      }
-
-      if (finalFrame == null || finalFrame.hasError) {
-        final err = finalFrame?.error ?? 'unknown error';
-        _addSystemMessage('Pull failed: $err');
-        _render();
-        return;
-      }
-
-      if (!finalFrame.isSuccess) {
-        _addSystemMessage(
-          'Pull ended without success (last status: ${finalFrame.status}).',
-        );
-        _render();
-        return;
-      }
-
-      discovery.invalidateCache();
-      onPull();
+      await streamOllamaModelPull(
+        tag: tag,
+        discovery: discovery,
+        isDisposed: () => _exitCompleter.isCompleted,
+        addSystemMessage: _addSystemMessage,
+        render: _render,
+        onSuccess: onPull,
+      );
     }();
   }
 
@@ -794,6 +749,14 @@ class App {
       AppMode.confirming => '? Approve',
       AppMode.bashRunning => '$spin Running',
     };
+
+    _enhancements.prepareFrame(
+      terminal,
+      isEditingPrompt:
+          !_isConfirming &&
+          _panelStack.isEmpty &&
+          !_dockManager.hasFocusedPanel,
+    );
 
     _framePainter.paint(
       terminal: terminal,
@@ -884,6 +847,19 @@ class App {
       _events.add(UserScroll(event.isScrollUp ? 3 : -3));
       return;
     }
+    if (event.isMotion) {
+      _enhancements.updatePointerForMouse(
+        terminal,
+        y: event.y,
+        hasActiveOverlay:
+            _isConfirming ||
+            _panelStack.isNotEmpty ||
+            _dockManager.hasFocusedPanel,
+        inputTop: layout.inputTop,
+        inputBottom: layout.inputBottom,
+        rowHasLink: _transcript.isInteractiveRow(event.y),
+      );
+    }
     if (event.shift) {
       // Cancel any in-progress drag and let the terminal handle it.
       _transcript.cancelDrag();
@@ -969,6 +945,7 @@ class App {
       text,
       expandedMessage: expansion.text != text ? expansion.text : null,
       userContentParts: expansion.contentParts,
+      attachedImageLabels: expansion.attachedImages,
     );
   }
 
@@ -1004,6 +981,17 @@ class App {
   }
 
   void _handleTerminalEvent(TerminalEvent event) {
+    if (_enhancements.handleEvent(
+      event,
+      terminal: terminal,
+      onResize: (cols, rows) => _events.add(UserResize(cols, rows)),
+      onThemeChanged: _render,
+      onPasteText: _insertPastedText,
+      onPasteImage: _attachPastedImage,
+    )) {
+      return;
+    }
+
     switch (event) {
       case CharEvent() || KeyEvent():
         // Panel modal gets first crack at input.
@@ -1224,19 +1212,25 @@ class App {
       case final MouseEvent mouse:
         _handleMouseEvent(mouse);
 
-      case PasteEvent():
-        // Dismiss popups before inserting paste content.
-        _autocomplete.dismiss();
-        _atHint.dismiss();
-        final action = editor.handle(event);
-        if (action == InputAction.changed) {
-          _autocomplete.update(editor.text, editor.cursor);
-          if (!_autocomplete.active) {
-            _atHint.update(editor.text, editor.cursor);
-          }
-          _render();
-        }
+      case PasteEvent(:final content):
+        _insertPastedText(content);
     }
+  }
+
+  void _insertPastedText(String text) {
+    _autocomplete.dismiss();
+    _atHint.dismiss();
+    if (editor.handle(PasteEvent(text)) == InputAction.changed) {
+      _autocomplete.update(editor.text, editor.cursor);
+      if (!_autocomplete.active) _atHint.update(editor.text, editor.cursor);
+      _render();
+    }
+  }
+
+  void _attachPastedImage(ImagePart part, String label) {
+    _pendingImages.add((part: part, label: label));
+    _addSystemMessage(_enhancements.formatPastedImageNotice(part));
+    _render();
   }
 
   // ── Agent orchestration ────────────────────────────────────────────────
@@ -1285,10 +1279,20 @@ class App {
     String displayMessage, {
     String? expandedMessage,
     List<ContentPart> userContentParts = const [],
+    List<String> attachedImageLabels = const [],
   }) {
-    _blocks.add(
-      ConversationEntry.user(displayMessage, expandedText: expandedMessage),
-    );
+    _turnStartedAt = DateTime.now();
+    _blocks
+      ..add(
+        ConversationEntry.user(displayMessage, expandedText: expandedMessage),
+      )
+      ..addAll(
+        _enhancements.inlineImageEntriesForParts(
+          userContentParts,
+          labels: attachedImageLabels,
+          outputWidth: layout.outputWidth,
+        ),
+      );
     _mode = AppMode.streaming;
     _startSpinner();
     _streamingText = '';
@@ -1322,6 +1326,7 @@ class App {
       },
       onError: (Object e) {
         completedNormally = false;
+        _turnStartedAt = null;
         _endTurnSpan(extra: {'error': e.toString()});
         _blocks.add(ConversationEntry.error(e.toString()));
         _stopSpinner();
@@ -1387,50 +1392,34 @@ class App {
               const ModalChoice('Always', 'a'),
             ],
           );
+          _enhancements.notifyApprovalNeeded(terminal, name);
           _render();
 
           _activeModal!.result.then((choiceIndex) {
             _activeModal = null;
-            final span = _obs?.startSpan(
-              'tool.approval',
-              kind: 'tool.approval',
-              attributes: {
-                'openinference.span.kind': 'TOOL',
-                'tool_call.id': id,
-                'tool.name': name,
+            _enhancements.dismissApprovalNotification(terminal);
+            recordToolApprovalSpan(
+              _obs,
+              callId: id,
+              toolName: name,
+              extra: {
                 'tool.approval.stage': 'early',
                 'tool.approval.choice': choiceIndex,
               },
             );
-            if (span != null) {
-              span.setStatus('ok');
-              _obs!.endSpan(span);
+            if (choiceIndex == 2) _persistTrustedTool(name);
+            if (choiceIndex == 0 || choiceIndex == 2) {
+              _earlyApprovedIds.add(id);
+              _toolCalls.setPhase(id, ToolPhase.preparing);
+            } else {
+              // Deny just this tool (symmetric to early-approve) and keep the
+              // turn alive so the model can react when AgentToolCall arrives.
+              _earlyDeniedIds.add(id);
+              _toolCalls.setPhase(id, ToolPhase.denied);
             }
-            switch (choiceIndex) {
-              case 0: // Yes
-                _earlyApprovedIds.add(id);
-                _toolCalls.setPhase(id, ToolPhase.preparing);
-                _mode = AppMode.streaming;
-                _startSpinner();
-                _render();
-              case 2: // Always
-                _persistTrustedTool(name);
-                _earlyApprovedIds.add(id);
-                _toolCalls.setPhase(id, ToolPhase.preparing);
-                _mode = AppMode.streaming;
-                _startSpinner();
-                _render();
-              default: // No
-                // Deny just this tool (symmetric to early-approve) and keep
-                // the turn alive so the model can react to the denial — rather
-                // than aborting the whole turn. The denial is applied when the
-                // full AgentToolCall arrives (its completer exists by then).
-                _earlyDeniedIds.add(id);
-                _toolCalls.setPhase(id, ToolPhase.denied);
-                _mode = AppMode.streaming;
-                _startSpinner();
-                _render();
-            }
+            _mode = AppMode.streaming;
+            _startSpinner();
+            _render();
           });
           return;
         }
@@ -1492,6 +1481,13 @@ class App {
 
       case AgentToolResult(:final result):
         _toolCalls.recordResult(result);
+        _blocks.addAll(
+          _enhancements.inlineImageEntriesForParts(
+            result.contentParts,
+            fallbackLabel: result.summary ?? 'screenshot.png',
+            outputWidth: layout.outputWidth,
+          ),
+        );
         _sessionManager.logEvent('tool_result', {
           'call_id': result.callId,
           'content': result.content,
@@ -1511,6 +1507,9 @@ class App {
 
       case AgentDone():
         _flushThinking();
+        final preview = _streamingText.isNotEmpty
+            ? _streamingText
+            : (_conversation.lastAssistantText(includeStreaming: false) ?? '');
         if (_streamingText.isNotEmpty) {
           _ensureSessionStore();
           _sessionManager.logEvent('assistant_message', {
@@ -1518,12 +1517,19 @@ class App {
           });
           _flushAssistant();
         }
+        _enhancements.notifyTurnDone(
+          terminal,
+          startedAt: _turnStartedAt,
+          preview: preview,
+        );
+        _turnStartedAt = null;
         _reevaluateTitle();
         _stopSpinner();
         _mode = AppMode.idle;
         _render();
 
       case AgentError(:final error):
+        _turnStartedAt = null;
         _blocks.add(ConversationEntry.error(error.toString()));
         _stopSpinner();
         _mode = AppMode.idle;
@@ -1556,6 +1562,7 @@ class App {
   }
 
   void _cancelAgent() {
+    _turnStartedAt = null;
     agent.abort();
     _agentSub?.cancel();
     _endTurnSpan(extra: {'cancelled': true});
@@ -1626,10 +1633,12 @@ class App {
         const ModalChoice('Always', 'a'),
       ],
     );
+    _enhancements.notifyApprovalNeeded(terminal, approval.toolName);
     _render();
 
     _activeModal!.result.then((choiceIndex) {
       _activeModal = null;
+      _enhancements.dismissApprovalNotification(terminal);
       switch (choiceIndex) {
         case 0: // Yes
           _traceToolApproval(call, 'allow');
@@ -1645,21 +1654,13 @@ class App {
     });
   }
 
-  void _traceToolApproval(ToolCall call, String decision) {
-    final span = _obs?.startSpan(
-      'tool.approval',
-      kind: 'tool.approval',
-      attributes: {
-        'openinference.span.kind': 'TOOL',
-        'tool_call.id': call.id,
-        'tool.name': _permissionGate.effectiveToolName(call),
-        'tool.approval.decision': decision,
-      },
-    );
-    if (span == null) return;
-    span.setStatus('ok');
-    _obs!.endSpan(span);
-  }
+  void _traceToolApproval(ToolCall call, String decision) =>
+      recordToolApprovalSpan(
+        _obs,
+        callId: call.id,
+        toolName: _permissionGate.effectiveToolName(call),
+        extra: {'tool.approval.decision': decision},
+      );
 
   // ── Session runtime (print mode, titling, resume) ──────────────────────
 
@@ -1811,22 +1812,8 @@ class App {
   }
 
   void _handleJobEvent(JobEvent event) {
-    switch (event) {
-      case JobStarted(:final id, :final command):
-        _blocks.add(ConversationEntry.system('↳ Started job #$id: $command'));
-        _render();
-      case JobExited(:final id, :final exitCode):
-        final job = _jobManager.getJob(id);
-        final cmd = job?.command ?? '?';
-        final label = exitCode == 0 ? 'exited' : 'failed';
-        _blocks.add(
-          ConversationEntry.system('↳ Job #$id $label ($exitCode): $cmd'),
-        );
-        _render();
-      case JobError(:final id, :final error):
-        _blocks.add(ConversationEntry.system('↳ Job #$id error: $error'));
-        _render();
-    }
+    _addSystemMessage(formatJobEventNotice(event, _jobManager));
+    _render();
   }
 
   // ── MCP pool events ────────────────────────────────────────────────────
@@ -1868,7 +1855,6 @@ class App {
 
   // ── Misc ───────────────────────────────────────────────────────────────
 
-  void _addSystemMessage(String message) {
-    _blocks.add(ConversationEntry.system(message));
-  }
+  void _addSystemMessage(String message) =>
+      _blocks.add(ConversationEntry.system(message));
 }

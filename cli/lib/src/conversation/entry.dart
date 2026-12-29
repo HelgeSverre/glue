@@ -15,6 +15,7 @@ enum EntryKind {
   subagent,
   subagentGroup,
   bash,
+  inlineImage,
 }
 
 /// A single entry in the rendered conversation transcript.
@@ -28,6 +29,7 @@ class ConversationEntry {
   final Map<String, dynamic>? args;
   final String? expandedText;
   final SubagentGroup? group;
+  final List<String>? preRenderedLines;
 
   /// Stable identifier assigned at construction. Used by transcript
   /// selection to anchor positions to a logical block rather than a
@@ -42,6 +44,7 @@ class ConversationEntry {
     this.args,
     this.expandedText,
     this.group,
+    this.preRenderedLines,
   }) : id = 'e${_nextId++}';
 
   static int _nextId = 0;
@@ -75,6 +78,13 @@ class ConversationEntry {
 
   factory ConversationEntry.bash(String command, String output) =>
       ConversationEntry._(EntryKind.bash, output, expandedText: command);
+
+  factory ConversationEntry.inlineImage(String caption, List<String> lines) =>
+      ConversationEntry._(
+        EntryKind.inlineImage,
+        caption,
+        preRenderedLines: List<String>.unmodifiable(lines),
+      );
 }
 
 /// One step inside a subagent group fold (tool call, partial output, etc.).

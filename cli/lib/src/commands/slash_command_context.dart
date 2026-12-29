@@ -9,6 +9,7 @@ import 'package:glue/src/services/approval_state.dart';
 import 'package:glue/src/services/conversation_view.dart';
 import 'package:glue/src/services/conversation_settings_controller.dart';
 import 'package:glue/src/services/lifecycle.dart';
+import 'package:glue/src/terminal/capabilities.dart';
 import 'package:glue/src/ui/dock_manager.dart';
 import 'package:glue/src/ui/model_panel_formatter.dart' show CatalogRow;
 import 'package:glue/src/ui/modal_surface.dart';
@@ -45,6 +46,8 @@ class SlashCommandContext {
     int Function()? pendingImageCountGetter,
     Future<clipboard_image.ClipboardImageResult?> Function()?
     readClipboardImage,
+    TerminalCapabilities? Function()? terminalCapabilitiesGetter,
+    bool Function(String filename, List<int> bytes)? offerTerminalDownload,
     required this.ensureSession,
     required this.backfillTitle,
     ConversationSessionResumeResult Function(SessionMeta meta)? resumeSession,
@@ -82,7 +85,9 @@ class SlashCommandContext {
            readClipboardImage ??
            (() => clipboard_image.readClipboardImage(
              environment: environment.vars,
-           ));
+           )),
+       _terminalCapabilities = terminalCapabilitiesGetter ?? (() => null),
+       _offerTerminalDownload = offerTerminalDownload ?? ((_, _) => false);
 
   /// Currently-active config, if any. May be `null` until startup completes.
   GlueConfig? get config => _config();
@@ -151,6 +156,14 @@ class SlashCommandContext {
   Future<clipboard_image.ClipboardImageResult?> readClipboardImage() =>
       _readClipboardImage();
 
+  /// Active terminal capabilities snapshot, if available.
+  TerminalCapabilities? get terminalCapabilities => _terminalCapabilities();
+
+  /// Offers [bytes] via terminal download (`OSC 1337 File=`), returning `true`
+  /// when supported and written to the terminal.
+  bool offerTerminalDownload(String filename, List<int> bytes) =>
+      _offerTerminalDownload(filename, bytes);
+
   /// Ensures the current session has a backing store (creates one if needed).
   /// Commands that log events or persist state should call this before
   /// touching `session.logEvent` / `session.currentStore`.
@@ -207,4 +220,6 @@ class SlashCommandContext {
   final int Function() _pendingImageCount;
   final Future<clipboard_image.ClipboardImageResult?> Function()
   _readClipboardImage;
+  final TerminalCapabilities? Function() _terminalCapabilities;
+  final bool Function(String filename, List<int> bytes) _offerTerminalDownload;
 }

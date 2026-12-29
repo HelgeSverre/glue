@@ -64,13 +64,17 @@ class BlockRenderer {
   /// Total terminal width.
   final int width;
 
+  /// When `true`, emit progressive styled/colored underlines (`SGR 4:x` +
+  /// `SGR 58:2`) for markdown links, error headers, and system error lines.
+  final bool styledUnderlines;
+
   /// Usable content width (excluding 1-char left + right margin).
   int get _inner => (width - 2).clamp(1, width);
 
   /// Matches grep-style output: file:line:content
   static final _grepLinePattern = RegExp(r'^(\S+?):(\d+):');
 
-  BlockRenderer(this.width);
+  BlockRenderer(this.width, {this.styledUnderlines = false});
 
   /// Wrap a file path in an OSC 8 file:// hyperlink.
   String _linkPath(String path, [String? text]) {
@@ -98,7 +102,7 @@ class BlockRenderer {
   /// Render an assistant message block.
   String renderAssistant(String text) {
     final header = ' ${'◆ Glue'.styled.bold.yellow}';
-    final md = MarkdownRenderer(_inner - 2);
+    final md = MarkdownRenderer(_inner - 2, styledUnderlines: styledUnderlines);
     final body = md.render(text);
     final indented = body.split('\n').map((l) => '   $l').join('\n');
     return '$header\n$indented';
@@ -109,7 +113,7 @@ class BlockRenderer {
   /// `▸` differentiates from the assistant's `◆` and the user's `❯`.
   String renderThinking(String text) {
     final header = ' ${'▸ Thinking'.styled.dim.gray}';
-    final md = MarkdownRenderer(_inner - 2);
+    final md = MarkdownRenderer(_inner - 2, styledUnderlines: styledUnderlines);
     final body = md.render(text);
     final indented = body
         .split('\n')
@@ -193,7 +197,9 @@ class BlockRenderer {
 
   /// Render an error block.
   String renderError(String message) {
-    final header = ' ${'✗ Error'.styled.bold.red}';
+    final header = styledUnderlines
+        ? ' ${'✗ \x1b[4:3m\x1b[58:2::248:113:113mError\x1b[59m\x1b[4:0m'.styled.bold.red}'
+        : ' ${'✗ Error'.styled.bold.red}';
     final body = wrapIndented(
       linkifyUrls(message),
       _inner,
@@ -235,9 +241,15 @@ class BlockRenderer {
           '!' => glyph.styled.fg256(214).toString(),
           _ => glyph.styled.fg256(240).toString(),
         };
-        final bodyStyle = indent.isEmpty && (glyph == '!' || glyph == '✓')
-            ? (String s) => s.styled.fg256(252).toString()
-            : (String s) => s.styled.fg256(245).toString();
+        final String Function(String) bodyStyle;
+        if (styledUnderlines && glyph == '✗') {
+          bodyStyle = (String s) =>
+              '\x1b[4:3m\x1b[58:2::248:113:113m${s.styled.fg256(245)}\x1b[59m\x1b[4:0m';
+        } else if (indent.isEmpty && (glyph == '!' || glyph == '✓')) {
+          bodyStyle = (String s) => s.styled.fg256(252).toString();
+        } else {
+          bodyStyle = (String s) => s.styled.fg256(245).toString();
+        }
         final wrapped = wrapIndented(
           linkifyUrls(rest),
           (_inner - 1 - indent.length - 2).clamp(8, _inner),

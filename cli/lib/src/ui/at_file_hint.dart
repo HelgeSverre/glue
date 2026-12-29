@@ -22,7 +22,7 @@ class _TreeEntry {
 
 class AtFileHint with AutocompleteSelection implements AutocompleteOverlay {
   final String cwd;
-  final bool useNerdFont;
+  bool useNerdFont;
   static const maxVisible = AppConstants.maxVisibleDropdownItems;
 
   bool _active = false;

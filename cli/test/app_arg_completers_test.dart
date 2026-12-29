@@ -231,7 +231,12 @@ void main() {
   group('shareArgCandidates', () {
     test('empty partial returns all share formats', () {
       final candidates = shareArgCandidates(const [], '');
-      expect(candidates.map((c) => c.value).toList(), ['html', 'md', 'gist']);
+      expect(candidates.map((c) => c.value).toList(), [
+        'html',
+        'md',
+        'gist',
+        'download',
+      ]);
     });
 
     test('prefix narrows to matching formats', () {
@@ -244,10 +249,18 @@ void main() {
       expect(shareArgCandidates(const [], 'g').map((c) => c.value).toList(), [
         'gist',
       ]);
+      expect(shareArgCandidates(const [], 'd').map((c) => c.value).toList(), [
+        'download',
+      ]);
     });
 
-    test('non-empty priorArgs returns empty', () {
+    test('download completes html and md; other priorArgs return empty', () {
+      expect(
+        shareArgCandidates(['download'], '').map((c) => c.value).toList(),
+        ['html', 'md'],
+      );
       expect(shareArgCandidates(['html'], ''), isEmpty);
+      expect(shareArgCandidates(['download', 'html'], ''), isEmpty);
     });
   });
 

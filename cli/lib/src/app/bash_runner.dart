@@ -175,3 +175,13 @@ class BashRunner {
     return buffer.toString();
   }
 }
+
+/// Formats a background shell [JobEvent] into a single-line transcript notice.
+String formatJobEventNotice(JobEvent event, ShellJobManager jobManager) =>
+    switch (event) {
+      JobStarted(:final id, :final command) => '↳ Started job #$id: $command',
+      JobExited(:final id, :final exitCode) =>
+        '↳ Job #$id ${exitCode == 0 ? 'exited' : 'failed'} '
+            '($exitCode): ${jobManager.getJob(id)?.command ?? '?'}',
+      JobError(:final id, :final error) => '↳ Job #$id error: $error',
+    };

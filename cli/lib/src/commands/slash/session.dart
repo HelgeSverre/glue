@@ -80,6 +80,10 @@ class SessionCommand extends SlashCommand {
         '(Shift+Tab to toggle)',
       )
       ..writeln('  Auto-approve: ${trusted.join(", ")}');
+    final caps = ctx.terminalCapabilities;
+    if (caps != null) {
+      buf.writeln('  Terminal:     ${caps.toSummary()}');
+    }
     // Phase 3: surface cloud runtime info when present so the user
     // knows where the patch is going to land.
     if (meta?.runtimeId != null && meta!.runtimeId != 'host') {

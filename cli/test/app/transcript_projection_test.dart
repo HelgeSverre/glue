@@ -196,4 +196,23 @@ void main() {
       expect(model.blockOrder, isNot(contains(kStreamingThinkingId)));
     });
   });
+
+  group('inline image blocks', () {
+    test('renders dim caption followed verbatim by placeholder rows as unselectable', () {
+      final placeholders = [
+        '   \x1b[38;2;0;0;1m\u{10EEEE}\u0305\u0305\x1b[39m\x1b[59m',
+        '   \x1b[38;2;0;0;1m\u{10EEEE}\u030D\u0305\x1b[39m\x1b[59m',
+      ];
+      final model = project(
+        blocks: [ConversationEntry.inlineImage('screenshot.png', placeholders)],
+      );
+      expect(model.blockOrder, isEmpty);
+      expect(model.ansiLines.length, greaterThanOrEqualTo(3));
+      expect(stripAnsi(model.ansiLines[0]), '   · screenshot.png');
+      expect(model.ansiLines[1], placeholders[0]);
+      expect(model.ansiLines[2], placeholders[1]);
+      // Placeholder rows are unselectable so drag-select cannot corrupt them.
+      expect(model.positionAt(4, 2), isNull);
+    });
+  });
 }

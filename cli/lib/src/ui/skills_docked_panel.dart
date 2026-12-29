@@ -5,6 +5,7 @@ import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/terminal.dart';
 import 'package:glue/src/ui/docked_panel.dart';
+import 'package:glue/src/ui/surface_palette.dart';
 import 'package:glue_harness/glue_harness.dart';
 
 /// A deduplicated group of skill discovery diagnostics sharing the same
@@ -355,6 +356,7 @@ class SkillsDockedPanel extends DockedPanel {
   }
 
   List<String> _renderSkillsSheet(int width, int height, int listH) {
+    final p = SurfacePalette.active;
     final leftW = width > 52
         ? (width * 0.36).floor().clamp(24, width - 26)
         : (width ~/ 2).clamp(6, width - 6);
@@ -372,28 +374,31 @@ class SkillsDockedPanel extends DockedPanel {
     final currentPage = (_scrollOffset ~/ listH) + 1;
 
     final rows = <String>[];
-    // Row 0: dim top hairline separating floating obsidian sheet from chat.
-    rows.add(('─' * width).styled.fg256(238).toString());
+    // Row 0: dim top hairline separating floating sheet from chat.
+    rows.add(p.fgBorder('─' * width));
 
-    // Row 1: header bar on obsidian surface.
+    // Row 1: header bar on active surface.
     final queryPart = _query.isEmpty
-        ? '  ${'/ filter (${_skills.length})'.styled.fg256(240)}'
-        : '  ${'/$_query'.styled.fg256(252)} ${'(${filtered.length}/${_skills.length})'.styled.fg256(240)}';
+        ? '  ${p.fgMuted('/ filter (${_skills.length})')}'
+        : '  ${p.fgPrimary('/$_query')} ${p.fgMuted('(${filtered.length}/${_skills.length})')}';
     final diagBadge = _diagnostics.isEmpty
         ? ''
-        : '  ${' ! ${_diagnostics.length} ${_diagNoun()} · Tab '.styled.fg256(214).bg256(236)}$_obsBg';
+        : '  ${' ! ${_diagnostics.length} ${_diagNoun()} · Tab '.styled.fg256(p.warningFg).bg256(p.chipBg)}${p.bgSurfaceCode}';
     final hLeft =
-        ' ${'●'.styled.yellow} ${'Skills'.styled.bold.brightWhite}$queryPart$diagBadge';
+        ' ${p.accentGlyph('●')} ${p.titleText('Skills')}$queryPart$diagBadge';
     final pageSuffix = filtered.length > listH
-        ? '  ${'$currentPage/$totalPages'.styled.fg256(245)}'
+        ? '  ${p.fgSecondary('$currentPage/$totalPages')}'
         : '';
     final hRight =
-        '${'↑↓ navigate · Enter activate · Esc close'.styled.fg256(240)}$pageSuffix ';
+        '${p.fgMuted('↑↓ navigate · Enter activate · Esc close')}$pageSuffix ';
     rows.add(_justifyOnObsidian(hLeft, hRight, width));
 
     // Row 2: sub-divider with ┬ joining vertical pane split.
     rows.add(
-      '${'─' * leftW}┬${'─' * rightW}'.styled.fg256(238).bg256(234).toString(),
+      '${'─' * leftW}┬${'─' * rightW}'.styled
+          .fg256(p.borderFg)
+          .bg256(p.surfaceBg)
+          .toString(),
     );
 
     // Rows 3..height-1: left list │ right detail.
@@ -405,21 +410,24 @@ class SkillsDockedPanel extends DockedPanel {
             ? '   No skills found'
             : '   No matching skills';
         leftCell = ansiFit(
-          msg.styled.fg256(240).toString(),
+          p.fgMuted(msg),
           leftW,
-        ).styled.bg256(234).toString();
+        ).styled.bg256(p.surfaceBg).toString();
       } else if (listPos < filtered.length) {
         final skillIdx = filtered[listPos];
         final skill = _skills[skillIdx];
         final isSel = skillIdx == selectedIndex;
         leftCell = _renderSkillRow(skill, leftW, selected: isSel);
       } else {
-        leftCell = (' ' * leftW).styled.bg256(234).toString();
+        leftCell = (' ' * leftW).styled.bg256(p.surfaceBg).toString();
       }
 
       final detailRaw = r < detailLines.length ? detailLines[r] : '';
-      final rightCell = ansiFit(detailRaw, rightW).styled.bg256(234).toString();
-      final sep = '│'.styled.fg256(238).bg256(234).toString();
+      final rightCell = ansiFit(
+        detailRaw,
+        rightW,
+      ).styled.bg256(p.surfaceBg).toString();
+      final sep = '│'.styled.fg256(p.borderFg).bg256(p.surfaceBg).toString();
       rows.add('$leftCell$sep$rightCell');
     }
 
@@ -427,6 +435,7 @@ class SkillsDockedPanel extends DockedPanel {
   }
 
   List<String> _renderDiagnosticsSheet(int width, int height, int listH) {
+    final p = SurfacePalette.active;
     final groups = groupSkillDiagnostics(_diagnostics);
     final leftW = width > 56
         ? (width * 0.44).floor().clamp(26, width - 26)
@@ -444,13 +453,16 @@ class SkillsDockedPanel extends DockedPanel {
         : _buildDiagnosticDetail(activeGroup, rightW);
 
     final rows = <String>[
-      ('─' * width).styled.fg256(238).toString(),
+      p.fgBorder('─' * width),
       _justifyOnObsidian(
-        ' ${'!'.styled.fg256(214)} ${'Skill diagnostics'.styled.bold.brightWhite}  ${'(${_diagnostics.length} in ${groups.length} ${groups.length == 1 ? 'cause' : 'causes'})'.styled.fg256(240)}',
-        '${'↑↓ inspect · '.styled.fg256(240)}${'Tab'.styled.fg256(252)}${' skills · Esc back '.styled.fg256(240)}',
+        ' ${p.fgWarning('!')} ${p.titleText('Skill diagnostics')}  ${p.fgMuted('(${_diagnostics.length} in ${groups.length} ${groups.length == 1 ? 'cause' : 'causes'})')}',
+        '${p.fgMuted('↑↓ inspect · ')}${p.fgPrimary('Tab')}${p.fgMuted(' skills · Esc back ')}',
         width,
       ),
-      '${'─' * leftW}┬${'─' * rightW}'.styled.fg256(238).bg256(234).toString(),
+      '${'─' * leftW}┬${'─' * rightW}'.styled
+          .fg256(p.borderFg)
+          .bg256(p.surfaceBg)
+          .toString(),
     ];
 
     for (var r = 0; r < listH; r++) {
@@ -459,17 +471,15 @@ class SkillsDockedPanel extends DockedPanel {
       if (pos < groups.length) {
         final g = groups[pos];
         final isSel = pos == _diagSelectedIndex;
-        final bg = isSel ? _selBg : _obsBg;
-        final lead = isSel ? ' ${'▸'.styled.yellow} ' : '   ';
+        final bg = isSel ? p.bgSelectionCode : p.bgSurfaceCode;
+        final lead = isSel ? ' ${p.accentGlyph('▸')} ' : '   ';
         final glyph = g.severity == SkillDiagnosticSeverity.error
-            ? '✗'.styled.fg256(203).toString()
-            : '!'.styled.fg256(214).toString();
-        final countTag = '×${g.count} '.styled.fg256(240).toString();
+            ? p.fgDanger('✗')
+            : p.fgWarning('!');
+        final countTag = p.fgMuted('×${g.count} ');
         final availMsg = max(6, leftW - 6 - visibleLength(countTag));
         final msgCut = ansiTruncate(stripControlChars(g.message), availMsg);
-        final styledMsg = isSel
-            ? msgCut.styled.bold.brightWhite.toString()
-            : msgCut.styled.fg256(252).toString();
+        final styledMsg = isSel ? p.titleText(msgCut) : p.fgPrimary(msgCut);
         final left = '$lead$glyph $styledMsg';
         final gap = max(
           1,
@@ -478,12 +488,15 @@ class SkillsDockedPanel extends DockedPanel {
         final fitted = ansiFit('$left${' ' * gap}$countTag', leftW);
         leftCell = '$bg$fitted\x1b[49m';
       } else {
-        leftCell = (' ' * leftW).styled.bg256(234).toString();
+        leftCell = (' ' * leftW).styled.bg256(p.surfaceBg).toString();
       }
 
       final detailRaw = r < detailLines.length ? detailLines[r] : '';
-      final rightCell = ansiFit(detailRaw, rightW).styled.bg256(234).toString();
-      final sep = '│'.styled.fg256(238).bg256(234).toString();
+      final rightCell = ansiFit(
+        detailRaw,
+        rightW,
+      ).styled.bg256(p.surfaceBg).toString();
+      final sep = '│'.styled.fg256(p.borderFg).bg256(p.surfaceBg).toString();
       rows.add('$leftCell$sep$rightCell');
     }
 
@@ -491,18 +504,16 @@ class SkillsDockedPanel extends DockedPanel {
   }
 
   String _renderSkillRow(SkillMeta skill, int width, {required bool selected}) {
-    final bg = selected ? _selBg : _obsBg;
-    final lead = selected ? ' ${'▸'.styled.yellow} ' : '   ';
+    final p = SurfacePalette.active;
+    final bg = selected ? p.bgSelectionCode : p.bgSurfaceCode;
+    final lead = selected ? ' ${p.accentGlyph('▸')} ' : '   ';
     final srcText = '${skill.source.label} ';
     final srcStyled = _isProjectSource(skill.source)
-        ? srcText.styled.fg256(78).toString()
-        : (selected ? srcText.styled.fg256(245) : srcText.styled.fg256(240))
-              .toString();
+        ? p.fgSuccess(srcText)
+        : (selected ? p.fgSecondary(srcText) : p.fgMuted(srcText));
     final availName = max(4, width - 4 - visibleLength(srcText));
     final nameCut = ansiTruncate(stripControlChars(skill.name), availName);
-    final nameStyled = selected
-        ? nameCut.styled.bold.brightWhite.toString()
-        : nameCut.styled.fg256(252).toString();
+    final nameStyled = selected ? p.titleText(nameCut) : p.fgPrimary(nameCut);
     final left = '$lead$nameStyled';
     final gap = max(1, width - visibleLength(left) - visibleLength(srcStyled));
     final fitted = ansiFit('$left${' ' * gap}$srcStyled', width);
@@ -510,8 +521,9 @@ class SkillsDockedPanel extends DockedPanel {
   }
 
   List<String> _buildDetail(int index, int width) {
+    final p = SurfacePalette.active;
     if (_skills.isEmpty || index < 0 || index >= _skills.length) {
-      return ['  ${'No skills found.'.styled.fg256(240)}'];
+      return ['  ${p.fgMuted('No skills found.')}'];
     }
     final skill = _skills[index];
     final lines = <String>[];
@@ -519,11 +531,11 @@ class SkillsDockedPanel extends DockedPanel {
     // Title + subtle source badge aligned to the right.
     final badgeText = ' ${skill.source.label} ';
     final badgeStyled = _isProjectSource(skill.source)
-        ? '${badgeText.styled.fg256(78).bg256(236)}$_obsBg '
-        : '${badgeText.styled.fg256(245).bg256(236)}$_obsBg ';
+        ? '${badgeText.styled.fg256(p.successFg).bg256(p.chipBg)}${p.bgSurfaceCode} '
+        : '${badgeText.styled.fg256(p.textSecondary).bg256(p.chipBg)}${p.bgSurfaceCode} ';
     final maxTitleW = max(4, width - visibleLength(badgeStyled) - 3);
     final clippedTitle = ansiTruncate(stripControlChars(skill.name), maxTitleW);
-    final titleLeft = '  ${clippedTitle.styled.bold.brightWhite}';
+    final titleLeft = '  ${p.titleText(clippedTitle)}';
     final titleGap = max(
       1,
       width - visibleLength(titleLeft) - visibleLength(badgeStyled),
@@ -534,7 +546,7 @@ class SkillsDockedPanel extends DockedPanel {
     // Wrapped description with 2-column horizontal padding.
     final wrapW = max(10, width - 4);
     for (final line in _wrapText(stripControlChars(skill.description), wrapW)) {
-      lines.add('  ${line.styled.fg256(248)}');
+      lines.add('  ${p.fgBody(line)}');
     }
     lines.add('');
 
@@ -543,9 +555,7 @@ class SkillsDockedPanel extends DockedPanel {
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       final clipped = ansiTruncate(cleanVal, max(8, width - 15));
-      lines.add(
-        '  ${key.padRight(10).styled.fg256(240)} ${clipped.styled.fg256(245)}',
-      );
+      lines.add('  ${p.fgMuted(key.padRight(10))} ${p.fgSecondary(clipped)}');
     }
 
     addMeta('Source', _shortenHome(skill.skillDir, homeDir));
@@ -574,33 +584,34 @@ class SkillsDockedPanel extends DockedPanel {
   }
 
   List<String> _buildDiagnosticDetail(SkillDiagnosticGroup group, int width) {
+    final p = SurfacePalette.active;
     final glyph = group.severity == SkillDiagnosticSeverity.error
-        ? '✗'.styled.fg256(203).toString()
-        : '!'.styled.fg256(214).toString();
+        ? p.fgDanger('✗')
+        : p.fgWarning('!');
     final lines = <String>[
-      '  $glyph ${group.code.styled.bold.brightWhite}  ${'(${group.count} affected)'.styled.fg256(240)}',
+      '  $glyph ${p.titleText(group.code)}  ${p.fgMuted('(${group.count} affected)')}',
     ];
     for (final w in _wrapText(
       stripControlChars(group.message),
       max(10, width - 4),
     )) {
-      lines.add('  ${w.styled.fg256(248)}');
+      lines.add('  ${p.fgBody(w)}');
     }
     lines.add('');
-    lines.add('  ${'Affected skills'.styled.fg256(240)}');
+    lines.add('  ${p.fgMuted('Affected skills')}');
     for (final item in group.items.take(6)) {
       final label = item.skillName ?? 'skill';
-      lines.add('  ${stripControlChars(label).styled.fg256(252)}');
+      lines.add('  ${p.fgPrimary(stripControlChars(label))}');
       if (item.path != null && item.path!.isNotEmpty) {
         final pShort = ansiTruncate(
           stripControlChars(_shortenHome(item.path!, homeDir)),
           max(10, width - 6),
         );
-        lines.add('    ${pShort.styled.fg256(240)}');
+        lines.add('    ${p.fgMuted(pShort)}');
       }
     }
     if (group.items.length > 6) {
-      lines.add('  ${'… +${group.items.length - 6} more'.styled.fg256(240)}');
+      lines.add('  ${p.fgMuted('… +${group.items.length - 6} more')}');
     }
     return lines;
   }
@@ -612,7 +623,7 @@ class SkillsDockedPanel extends DockedPanel {
     final combined = gap >= 1
         ? '$left${' ' * gap}$right'
         : ansiFit(left, width);
-    return '$_obsBg${ansiFit(combined, width)}\x1b[49m';
+    return '${SurfacePalette.active.bgSurfaceCode}${ansiFit(combined, width)}\x1b[49m';
   }
 
   String _diagNoun() {
@@ -721,7 +732,4 @@ class SkillsDockedPanel extends DockedPanel {
     if (current.isNotEmpty) lines.add(current);
     return lines;
   }
-
-  static const String _obsBg = '\x1b[48;5;234m';
-  static const String _selBg = '\x1b[48;5;237m';
 }

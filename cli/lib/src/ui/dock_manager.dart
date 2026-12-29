@@ -75,6 +75,9 @@ class DockManager {
   bool get hasVisibleFloatingPanels =>
       visiblePanels.any((panel) => panel.mode == DockMode.floating);
 
+  bool get hasFocusedPanel =>
+      _panels.any((panel) => panel.visible && panel.hasFocus);
+
   void add(DockedPanel panel) {
     if (_panels.contains(panel)) return;
     _panels.add(panel);

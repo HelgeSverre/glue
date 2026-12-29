@@ -126,6 +126,8 @@ class _CommandTestFixture {
     DeferredToolCatalog? deferredTools,
     Workspace? workspace,
     Future<ClipboardImageResult?> Function()? readClipboardImage,
+    TerminalCapabilities? terminalCapabilities,
+    bool Function(String filename, List<int> bytes)? offerTerminalDownload,
     bool isIdle = true,
   }) : this._resolved(
          environment: environment ?? _isolatedEnv(),
@@ -136,6 +138,8 @@ class _CommandTestFixture {
          deferredTools: deferredTools,
          workspace: workspace,
          readClipboardImage: readClipboardImage,
+         terminalCapabilities: terminalCapabilities,
+         offerTerminalDownload: offerTerminalDownload,
          isIdle: isIdle,
        );
 
@@ -148,6 +152,8 @@ class _CommandTestFixture {
     this.deferredTools,
     this.workspace,
     this.readClipboardImage,
+    this.terminalCapabilities,
+    this.offerTerminalDownload,
     this.isIdle = true,
   }) : session = session ?? SessionManager(environment: environment),
        skills =
@@ -211,6 +217,8 @@ class _CommandTestFixture {
   DeferredToolCatalog? deferredTools;
   Workspace? workspace;
   Future<ClipboardImageResult?> Function()? readClipboardImage;
+  TerminalCapabilities? terminalCapabilities;
+  bool Function(String filename, List<int> bytes)? offerTerminalDownload;
   bool isIdle;
   final List<({ImagePart part, String label})> pendingImages = [];
 
@@ -240,6 +248,8 @@ class _CommandTestFixture {
     clearPendingImages: pendingImages.clear,
     pendingImageCountGetter: () => pendingImages.length,
     readClipboardImage: readClipboardImage,
+    terminalCapabilitiesGetter: () => terminalCapabilities,
+    offerTerminalDownload: offerTerminalDownload,
     ensureSession: () {},
     backfillTitle: (_) {},
     switchModel: (_) => '',
@@ -410,7 +420,28 @@ void main() {
       final result = registry.execute('/session')!;
       expect(result, startsWith('Session Info'));
       expect(result, contains('Session ID:   (none)'));
+      expect(result, isNot(contains('Terminal:')));
     });
+
+    test(
+      '/session includes Terminal summary when capabilities are present',
+      () {
+        final fx = _CommandTestFixture(
+          terminalCapabilities: const TerminalCapabilities(
+            terminalName: 'HelgeTerminal',
+            terminalVersion: '0.8.0',
+            probed: true,
+            kittyGraphics: true,
+            kittyPlaceholders: true,
+            themeScheme: TerminalThemeScheme.dark,
+          ),
+        );
+        final registry = createRegistry(fixture: fx);
+        final result = registry.execute('/session')!;
+        expect(result, contains('  Terminal:     HelgeTerminal 0.8.0'));
+        expect(result, contains('graphics=kittyPlaceholders'));
+      },
+    );
 
     test('/session copy with no active session reports nothing to copy', () {
       final registry = createRegistry();
@@ -478,8 +509,67 @@ void main() {
       );
       final registry = createRegistry(fixture: fx);
       final result = registry.execute('/share xml');
-      expect(result, 'Usage: /share [html|md|gist]');
+      expect(result, 'Usage: /share [html|md|gist|download [html|md]]');
     });
+
+    test('/share download offers HTML via terminal download when supported', () async {
+      final offered = <(String, List<int>)>[];
+      final fx = _CommandTestFixture(
+        offerTerminalDownload: (name, bytes) {
+          offered.add((name, bytes));
+          return true;
+        },
+      );
+      fx.session.ensureSessionStore(
+        cwd: fx.environment.cwd,
+        modelRef: 'anthropic/claude-sonnet-4.6',
+      );
+      fx.session.logEvent('user_message', {'text': 'Hello Glue'});
+      fx.session.logEvent('assistant_message', {'text': 'Hi there!'});
+
+      final registry = createRegistry(fixture: fx);
+      expect(registry.execute('/share download'), '');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(offered, hasLength(1));
+      expect(offered.single.$1, endsWith('.html'));
+      expect(offered.single.$2, isNotEmpty);
+      expect(
+        fx.blocks.where((e) => e.kind == EntryKind.system).map((e) => e.text),
+        contains(
+          '✓ Offered ${offered.single.$1} for download via terminal save dialog.',
+        ),
+      );
+    });
+
+    test(
+      '/share download md falls back to saving in cwd when unsupported',
+      () async {
+        final fx = _CommandTestFixture(offerTerminalDownload: (_, _) => false);
+        fx.session.ensureSessionStore(
+          cwd: fx.environment.cwd,
+          modelRef: 'anthropic/claude-sonnet-4.6',
+        );
+        fx.session.logEvent('user_message', {'text': 'Hello markdown'});
+        fx.session.logEvent('assistant_message', {'text': 'Saved cleanly.'});
+
+        final registry = createRegistry(fixture: fx);
+        expect(registry.execute('/share download md'), '');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        final notices = fx.blocks
+            .where((e) => e.kind == EntryKind.system)
+            .map((e) => e.text)
+            .join('\n');
+        expect(notices, contains('.md'));
+        expect(notices, contains('terminal download unavailable'));
+        final exportedFiles = Directory(fx.environment.cwd)
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.md'));
+        expect(exportedFiles, hasLength(1));
+      },
+    );
 
     test(
       '/skills returns empty inline output (panel orchestration is async)',
