@@ -4,6 +4,42 @@ All notable changes to Glue CLI will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-29
+
+### Added
+
+- **Progressive modern terminal enhancements (Helge Terminal & Kitty/OSC protocols).**
+  Startup capability probing (`XTVERSION`, `DA1`, `DECRQM`, Kitty Graphics,
+  OSC 5522, OSC 99, OSC 11) enables progressive upgrades automatically when
+  supported while preserving clean fallbacks elsewhere:
+  - **Inline Kitty Unicode-placeholder images** for attached/pasted images.
+  - **OSC 5522 native clipboard image paste** alongside macOS clipboard capture.
+  - **OSC 99 desktop notifications** for approval prompts and completed turns.
+  - **Adaptive dark/light palette** from OSC 11 background probing and **styled
+    underlines** (`4:3` curly / `4:4` dotted / `4:5` dashed).
+
+- **Persisted multimodal session attachments & pinned TUI pending previews.**
+  - Pending clipboard / `@`-attached images now pin cleanly above the TUI prompt
+    until submitted rather than cluttering the transcript prematurely.
+  - Sent image attachments are persisted under
+    `~/.glue/sessions/<id>/attachments/` and referenced by `conversation.jsonl`
+    so they render inline in `glue web`, survive session resume/replay, and
+    embed cleanly as base64 data URIs in self-contained `/share` HTML exports.
+
+### Changed
+
+- **Website & documentation overhaul (`getglue.dev`).**
+  - Refreshed the README, CLI README, and reference docs with live TUI/Web UI
+    walkthroughs and screenshots.
+  - Rebuilt `getglue.dev` around a unified Obsidian `#09090b` shell, Slash
+    Command rail, lowercase `glue` `JetBrains Mono` lockup, animated SVG mascot,
+    prominent hero install bar, collapsible docs sections, dismissible floating
+    Splash card, custom interactive pages (`/runtimes`, `/models`, `/web`,
+    `/sessions`, `/badges`), and symmetric glyph-measured SVG/PNG badges.
+  - Overhauled the [ACP integration guide](https://getglue.dev/docs/advanced/acp-server)
+    with JetBrains Air (`~/.jetbrains/acp.json`), Splash, T3 Code, VS Code
+    (`formulahendry.acp-client`), Toad, acpx, and Obsidian setups.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added
