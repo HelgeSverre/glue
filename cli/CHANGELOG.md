@@ -4,6 +4,29 @@ All notable changes to Glue CLI will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-29
+
+### Fixed
+
+- **Self-contained Linux release binaries (`glue-linux-arm64`, `glue-linux-x64`).**
+  Switched release and local CLI builds from `dart build cli` (which split Linux
+  output into bare `dartaotruntime` + a discarded `libdartaotglue.so`) to
+  `dart compile exe`, and hardened CI smoke checks to verify `--version` prints
+  `glue v…`, `--help`, and `--where`.
+- **Fresh-install & Linux portability hardening.**
+  - Fixed `install.sh` asset lookup to match exact filename suffixes instead of
+    substrings so `.sha256`/`.tar.gz` assets can never shadow the binary.
+  - Boot `glue acp` with `requireCredentials: false` so fresh-install ACP
+    editors (Zed, JetBrains Air, VS Code, etc.) complete `initialize` and
+    receive `authMethods` before credentials are configured; added `-m/--model`
+    and `--reasoning` (plus global flag forwarding) to `glue acp` and `glue web`.
+  - Fall back to `$COLUMNS`/`$LINES` (`80×24`) when a Linux/Docker/SSH PTY
+    reports `0×0` before `TIOCSWINSZ` instead of exiting with `StdoutException`.
+  - Fall back to `sh` in `ShellConfig.detect()` when `$SHELL` is blank, a
+    `nologin`/`false` pseudo-shell, or a path that does not exist on disk.
+  - Align `Environment.detect()` with `homeFromVars()` for empty `HOME=""` and
+    report a clean error instead of an unhandled stack trace in `glue completions`.
+
 ## [0.13.1] - 2026-12-29
 
 ### Fixed
