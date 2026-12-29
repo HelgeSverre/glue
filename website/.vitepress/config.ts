@@ -212,6 +212,7 @@ export default defineConfig({
       "/docs/": [
         {
           text: "Getting Started",
+          collapsed: false,
           items: [
             {
               text: "Installation",
@@ -226,6 +227,7 @@ export default defineConfig({
         },
         {
           text: "Using Glue",
+          collapsed: false,
           items: [
             {
               text: "Interactive Mode",
@@ -257,6 +259,7 @@ export default defineConfig({
         },
         {
           text: "Advanced",
+          collapsed: false,
           items: [
             { text: "Runtimes", link: "/docs/advanced/runtimes" },
             {

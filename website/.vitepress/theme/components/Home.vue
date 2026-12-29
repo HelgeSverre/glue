@@ -92,7 +92,20 @@ const mediaItems: MediaItem[] = [
 const reducedMotion = ref(false);
 const lightboxRef = ref<HTMLDialogElement | null>(null);
 const activeMediaId = ref<string>("tui-walkthrough");
+const installMethod = ref<"curl" | "brew">("curl");
+const installCommands: Record<"curl" | "brew", { cmd: string; note: string }> = {
+  curl: {
+    cmd: "curl -fsSL https://getglue.dev/install.sh | sh",
+    note: "macOS & Linux · installs to ~/.local/bin",
+  },
+  brew: {
+    cmd: "brew install helgesverre/tap/glue",
+    note: "macOS Homebrew tap",
+  },
+};
+const activeInstall = computed(() => installCommands[installMethod.value]);
 const copiedInstall = ref(false);
+let copyInstallTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeMedia = computed(
   () => mediaItems.find((m) => m.id === activeMediaId.value) ?? mediaItems[0],
@@ -111,11 +124,13 @@ function openMedia(id: string) {
 
 async function copyInstall() {
   try {
-    await navigator.clipboard.writeText(
-      "curl -fsSL https://getglue.dev/install.sh | sh",
-    );
+    await navigator.clipboard.writeText(activeInstall.value.cmd);
     copiedInstall.value = true;
-    setTimeout(() => (copiedInstall.value = false), 1400);
+    if (copyInstallTimer) clearTimeout(copyInstallTimer);
+    copyInstallTimer = setTimeout(() => {
+      copiedInstall.value = false;
+      copyInstallTimer = null;
+    }, 1500);
   } catch {
     /* clipboard blocked */
   }
@@ -229,6 +244,57 @@ onMounted(() => {
         <GlueMascot class="oc-hero-mascot" />
       </div>
 
+      <!-- Prominent install strip -->
+      <div class="hero-install" aria-label="Install Glue">
+        <div class="hi-top">
+          <div class="hi-tabs" role="tablist" aria-label="Install method">
+            <button
+              type="button"
+              role="tab"
+              class="hi-tab"
+              :aria-selected="installMethod === 'curl'"
+              :class="{ active: installMethod === 'curl' }"
+              @click="installMethod = 'curl'"
+            >
+              curl
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="hi-tab"
+              :aria-selected="installMethod === 'brew'"
+              :class="{ active: installMethod === 'brew' }"
+              @click="installMethod = 'brew'"
+            >
+              homebrew
+            </button>
+          </div>
+          <span class="hi-note">{{ activeInstall.note }}</span>
+          <a href="/docs/getting-started/installation" class="hi-more">
+            All installs →
+          </a>
+        </div>
+
+        <div class="hi-row">
+          <button
+            type="button"
+            class="hi-cmd"
+            @click="copyInstall"
+            title="Click to copy install command"
+          >
+            <span class="hi-prompt" aria-hidden="true">$</span>
+            <code>{{ activeInstall.cmd }}</code>
+          </button>
+          <button
+            type="button"
+            class="sq-btn sq-btn-accent hi-copy"
+            @click="copyInstall"
+          >
+            {{ copiedInstall ? "Copied ✓" : "Copy" }}
+          </button>
+        </div>
+      </div>
+
       <!-- 4-column surface strip -->
       <div class="surfaces">
         <!-- 1. Terminal -->
@@ -255,13 +321,12 @@ onMounted(() => {
             <code>/rewind</code>.
           </p>
           <div class="surface-cta">
-            <button
-              type="button"
+            <a
+              href="/docs/using-glue/interactive-mode"
               class="sq-btn sq-btn-light"
-              @click="copyInstall"
             >
-              {{ copiedInstall ? "Copied install ✓" : "Copy install" }}
-            </button>
+              Terminal docs
+            </a>
             <button
               type="button"
               class="sq-btn sq-btn-icon"
@@ -528,30 +593,6 @@ web:
       </div>
     </section>
 
-    <!-- ─── Closing Feature Block (Glue Web) ──────────────────────────── -->
-    <section class="closing">
-      <div class="closing-box">
-        <div class="closing-kicker">GLUE WEB</div>
-        <h2 class="closing-title">Same harness, in your browser.</h2>
-        <p class="closing-sub">
-          Browse grouped sessions, inspect unified diffs, preview pasted
-          screenshots, and connect providers locally on port 4583.
-        </p>
-        <div class="closing-actions">
-          <a href="/docs/using-glue/web-ui" class="sq-btn sq-btn-accent">
-            Explore Web UI
-          </a>
-          <button
-            type="button"
-            class="sq-btn sq-btn-dark"
-            @click="openMedia('web-walkthrough')"
-          >
-            Watch walkthrough ▶
-          </button>
-        </div>
-      </div>
-    </section>
-
     <!-- ─── Native Full-Resolution Media Lightbox ─────────────────────── -->
     <dialog
       ref="lightboxRef"
@@ -629,7 +670,7 @@ web:
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 1.5rem 2.25rem;
-  margin-block-end: 2.5rem;
+  margin-block-end: 1.75rem;
 }
 
 .oc-hero-copy {
@@ -664,6 +705,124 @@ web:
 
   .oc-hero-mascot {
     justify-self: center;
+  }
+}
+
+/* ── Prominent Hero Install Strip ─────────────────────────────────────── */
+.hero-install {
+  border: 1px solid var(--line-strong);
+  background: #0c0c10;
+  margin-block-end: 2.25rem;
+}
+
+.hi-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0 0.9rem 0 0;
+  border-block-end: 1px solid var(--line);
+  background: #0f0f13;
+}
+
+.hi-tabs {
+  display: inline-flex;
+}
+
+.hi-tab {
+  border: 0;
+  border-inline-end: 1px solid var(--line);
+  background: transparent;
+  padding: 0.45rem 0.9rem;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.74rem;
+  color: var(--fg-3);
+  cursor: pointer;
+  transition:
+    color 110ms ease,
+    background-color 110ms ease;
+}
+
+.hi-tab:hover {
+  color: var(--fg-2);
+}
+
+.hi-tab.active {
+  background: #14141a;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.hi-note {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+  color: var(--fg-3);
+  margin-inline-end: auto;
+}
+
+.hi-more {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  color: var(--fg-2);
+  text-decoration: none;
+  padding-block: 0.35rem;
+}
+
+.hi-more:hover {
+  color: var(--accent);
+}
+
+.hi-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.85rem 0.9rem 0.85rem 1.05rem;
+  min-inline-size: 0;
+}
+
+.hi-cmd {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-x: auto;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--vp-font-family-mono);
+  font-size: clamp(0.84rem, 1.15vw, 0.96rem);
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+.hi-cmd code {
+  white-space: nowrap;
+  font-size: inherit;
+  color: var(--fg);
+}
+
+.hi-prompt {
+  color: var(--accent);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.hi-copy {
+  flex-shrink: 0;
+  padding: 0.48rem 0.95rem;
+}
+
+@media (max-width: 600px) {
+  .hi-note {
+    display: none;
+  }
+
+  .hi-more {
+    margin-inline-start: auto;
   }
 }
 
@@ -1088,49 +1247,6 @@ web:
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-/* ── Closing Feature Block ────────────────────────────────────────────── */
-.closing {
-  padding-block-start: 2rem;
-}
-
-.closing-box {
-  background: #101014;
-  border: 1px solid var(--line-strong);
-  padding: clamp(2rem, 4vw, 3.25rem);
-}
-
-.closing-kicker {
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-  color: var(--fg-3);
-  margin-block-end: 0.85rem;
-}
-
-.closing-title {
-  font-family: var(--vp-font-family-mono);
-  font-size: clamp(1.5rem, 2.8vw, 2.15rem);
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
-  margin: 0 0 0.85rem;
-  color: var(--fg);
-}
-
-.closing-sub {
-  margin: 0 0 1.75rem;
-  font-size: 0.94rem;
-  line-height: 1.6;
-  color: var(--fg-2);
-  max-inline-size: 56ch;
-}
-
-.closing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
 }
 
 /* ── Native Media Lightbox ────────────────────────────────────────────── */

@@ -14,6 +14,7 @@ import RuntimesPage from "./components/pages/RuntimesPage.vue";
 import WebToolsPage from "./components/pages/WebToolsPage.vue";
 import ModelsPage from "./components/pages/ModelsPage.vue";
 import SessionsPage from "./components/pages/SessionsPage.vue";
+import BadgesPage from "./components/pages/BadgesPage.vue";
 
 const theme: Theme = {
   extends: DefaultTheme,
@@ -30,6 +31,7 @@ const theme: Theme = {
     app.component("WebToolsPage", WebToolsPage);
     app.component("ModelsPage", ModelsPage);
     app.component("SessionsPage", SessionsPage);
+    app.component("BadgesPage", BadgesPage);
   },
 };
 

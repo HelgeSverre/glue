@@ -259,6 +259,21 @@
   display: none !important;
 }
 
+.VPSidebarItem.level-0 > .item {
+  align-items: center;
+}
+
+.VPSidebarItem.level-0 > .item > .caret {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-inline-end: 0;
+  color: var(--vp-c-text-3);
+}
+
+.VPSidebarItem.level-0 > .item > .caret .caret-icon {
+  font-size: 0.85rem;
+}
+
 .VPSidebarItem.level-0 > .item > .text,
 .VPSidebarItem.level-0 > .item > .link > .text {
   font-family: var(--vp-font-family-mono);
