@@ -149,7 +149,10 @@ class WebTurnRunner {
       broadcast(WebNotification.turnDone, {
         'sessionId': sessionManager.currentSessionId?.value,
         'usage': usagePayloadBuilder(),
-        'sessions': serializeSessionList(sessionManager.listSessions()),
+        'sessions': serializeSessionList(
+          sessionManager.listSessions(),
+          sessionsDir: services.environment.sessionsDir,
+        ),
       });
     }
     return true;
@@ -386,7 +389,10 @@ class WebTurnRunner {
     broadcast(WebNotification.turnDone, {
       'sessionId': sessionManager.currentSessionId?.value,
       'usage': usagePayloadBuilder(),
-      'sessions': serializeSessionList(sessionManager.listSessions()),
+      'sessions': serializeSessionList(
+        sessionManager.listSessions(),
+        sessionsDir: services.environment.sessionsDir,
+      ),
     });
   }
 

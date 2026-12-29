@@ -320,5 +320,93 @@ void main() {
       });
       expect(filesRes['files'], contains('lib_main.dart'));
     });
+
+    test('renames active and inactive sessions, runs /rename, and projects untitled preview', () async {
+      final (services, tempDir) = await _createTestServices();
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      // Create two saved sessions on disk: one untitled with a user prompt, one active.
+      const s1Id = SessionId('1798517000001-1111-alpha1');
+      final s1 = SessionStore(
+        sessionDir: services.environment.sessionDir(s1Id),
+        meta: SessionMeta(
+          id: s1Id,
+          cwd: services.environment.cwd,
+          modelRef: 'anthropic/claude-sonnet-5-6',
+          startTime: DateTime.utc(2026, 12, 29, 3, 0),
+        ),
+      );
+      s1.logEvent('user_message', {
+        'text': 'Compare Gemma4 vs Qwen4 benchmarks',
+      });
+
+      const s2Id = SessionId('1798517000002-2222-beta2');
+      final s2 = SessionStore(
+        sessionDir: services.environment.sessionDir(s2Id),
+        meta: SessionMeta(
+          id: s2Id,
+          cwd: services.environment.cwd,
+          modelRef: 'anthropic/claude-sonnet-5-6',
+          startTime: DateTime.utc(2026, 12, 29, 4, 0),
+        ),
+      );
+      s2.logEvent('user_message', {'text': 'Build sidebar treeview'});
+
+      final llm = _QueuedLlmClient();
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      // Bootstrap should expose null title + extracted first-prompt preview.
+      final boot = await bridge.handleRequest(WebMethod.bootstrap, const {});
+      final bootSessions = (boot['sessions']! as List)
+          .cast<Map<String, Object?>>();
+      final s1Row = bootSessions.firstWhere((r) => r['id'] == s1Id.value);
+      expect(s1Row['title'], isNull);
+      expect(s1Row['preview'], 'Compare Gemma4 vs Qwen4 benchmarks');
+
+      // Load s2 as active session, then rename INACTIVE s1 by explicit sessionId.
+      await bridge.handleRequest(WebMethod.sessionLoad, {
+        'sessionId': s2Id.value,
+      });
+      final renameInactive = await bridge.handleRequest(
+        WebMethod.sessionRename,
+        {'sessionId': s1Id.value, 'title': 'Model benchmark notes'},
+      );
+      expect(renameInactive['sessionId'], s1Id.value);
+      expect(renameInactive['title'], 'Model benchmark notes');
+      final persistedS1 = SessionStore.findSession(
+        services.environment.sessionsDir,
+        s1Id.value,
+      );
+      expect(persistedS1?.title, 'Model benchmark notes');
+      expect(persistedS1?.titleSource, SessionTitleSource.user);
+
+      // Rename active session via /rename slash command.
+      final slashRename = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/rename Sidebar Treeview Polish',
+      });
+      expect(slashRename['ok'], isTrue);
+      final persistedS2 = SessionStore.findSession(
+        services.environment.sessionsDir,
+        s2Id.value,
+      );
+      expect(persistedS2?.title, 'Sidebar Treeview Polish');
+
+      // Delete inactive s1.
+      final delRes = await bridge.handleRequest(WebMethod.sessionDelete, {
+        'sessionId': s1Id.value,
+      });
+      expect(delRes['deleted'], isTrue);
+      expect(
+        SessionStore.findSession(services.environment.sessionsDir, s1Id.value),
+        isNull,
+      );
+    });
   });
 }

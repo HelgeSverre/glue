@@ -5,12 +5,25 @@
     { cmd: '/model',     desc: 'Switch active model', argHint: '<provider/model>' },
     { cmd: '/reasoning', desc: 'Set reasoning effort', argHint: '<effort>' },
     { cmd: '/compact',   desc: 'Compact older context', argHint: '[focus]' },
+    { cmd: '/rename',    desc: 'Rename current chat', argHint: '<title>' },
     { cmd: '/provider',  desc: 'Connect, test, or disconnect providers', argHint: 'list|add|remove|test' },
     { cmd: '/clear',     desc: 'Start a fresh session', argHint: '' },
     { cmd: '/sessions',  desc: 'Toggle session sidebar', argHint: '' },
     { cmd: '/stats',     desc: 'Toggle context & stats card', argHint: '' },
     { cmd: '/help',      desc: 'Show shortcuts and commands', argHint: '' },
   ];
+
+  const PAGE_LIMIT = 6;
+  const PREF_WIDTH = 'glue.web.sidebarWidth';
+  const PREF_GROUP = 'glue.web.groupBy';
+  const PREF_DENSITY = 'glue.web.density';
+
+  function loadPref(key, fallback) {
+    try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+  }
+  function savePref(key, value) {
+    try { localStorage.setItem(key, String(value)); } catch { /* ignore */ }
+  }
 
   const state = {
     connected: false,
@@ -27,6 +40,13 @@
     busy: false,
     sidebarCollapsed: false,
     statsCollapsed: false,
+    groupBy: loadPref(PREF_GROUP, 'workspace') === 'day' ? 'day' : 'workspace',
+    density: loadPref(PREF_DENSITY, 'compact') === 'detailed' ? 'detailed' : 'compact',
+    expandedByMode: { workspace: new Set(), day: new Set(['Today', 'Yesterday']) },
+    expandedInitialized: false,
+    expandedLimits: new Set(),
+    editingRowId: null,
+    confirmDeleteId: null,
     sessions: [],
     models: [],
     providers: [],
@@ -131,9 +151,48 @@
     state.sessions = boot.sessions || [];
     state.usage = { ...state.usage, ...(boot.usage || {}) };
     state.activeSessionId = boot.activeSessionId || null;
+    if (!state.expandedInitialized) {
+      state.expandedInitialized = true;
+      state.expandedByMode.workspace.add(state.workspaceName);
+      const activeMeta = state.sessions.find((s) => s.id === state.activeSessionId);
+      if (activeMeta?.workspace) state.expandedByMode.workspace.add(activeMeta.workspace);
+    }
     if (boot.messages) state.messages = boot.messages;
     if (boot.touchedFiles) state.touchedFiles = boot.touchedFiles;
     renderAll();
+  }
+
+  async function renameSession(sessionId, title) {
+    const clean = (title || '').trim();
+    if (!sessionId || !clean) return;
+    try {
+      const res = await rpc('session.rename', { sessionId, title: clean });
+      if (res.sessions) state.sessions = res.sessions;
+      renderAll();
+    } catch (err) {
+      addNotice(`Could not rename session: ${err.message}`, true);
+    }
+  }
+
+  async function deleteSession(sessionId) {
+    if (state.busy || !sessionId) return;
+    try {
+      const wasActive = sessionId === state.activeSessionId;
+      const res = await rpc('session.delete', { sessionId });
+      if (res.sessions) state.sessions = res.sessions;
+      if (wasActive) {
+        state.activeSessionId = null;
+        state.messages = [];
+        state.touchedFiles = [];
+        state.pendingApproval = null;
+        activeAssistant = null;
+        state.usage = { ...state.usage, input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0 };
+      }
+      state.confirmDeleteId = null;
+      renderAll();
+    } catch (err) {
+      addNotice(`Could not delete session: ${err.message}`, true);
+    }
   }
 
   async function loadSession(sessionId) {
@@ -420,6 +479,7 @@
       if (res.supportedEfforts) state.activeEfforts = res.supportedEfforts;
       if (typeof res.providerConnected === 'boolean') state.providerConnected = res.providerConnected;
       if (res.providers) state.providers = res.providers;
+      if (res.sessions) state.sessions = res.sessions;
       if (res.usage) state.usage = { ...state.usage, ...res.usage };
       if (res.message) addNotice(res.message, res.ok === false);
       renderAll();
@@ -740,41 +800,271 @@
     return String(n);
   }
 
+  function shortSuffix(id) {
+    const parts = String(id || '').split('-');
+    return parts[parts.length - 1] || String(id || '').slice(-6);
+  }
+
+  function displaySessionTitle(s) {
+    if (s.title && s.title.trim()) return { text: s.title.trim(), untitled: false };
+    if (s.preview && s.preview.trim()) return { text: s.preview.trim(), untitled: false };
+    const suffix = shortSuffix(s.id);
+    return { text: `Untitled · ${suffix}`, untitled: true, suffix };
+  }
+
+  function dayBucketFor(iso) {
+    if (!iso) return { key: 'Older', sortOrder: -1 };
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return { key: 'Older', sortOrder: -1 };
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.round((startOfToday - startOfDay) / 86400000);
+    if (diffDays <= 0) return { key: 'Today', sortOrder: startOfDay };
+    if (diffDays === 1) return { key: 'Yesterday', sortOrder: startOfDay };
+    const sameYear = d.getFullYear() === now.getFullYear();
+    const key = d.toLocaleDateString(undefined, sameYear
+      ? { month: 'short', day: 'numeric' }
+      : { month: 'short', day: 'numeric', year: 'numeric' });
+    return { key, sortOrder: startOfDay };
+  }
+
+  function groupIconSvg(mode) {
+    if (mode === 'day') {
+      return '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10.5" rx="1.5"/><path d="M2.5 6.5h11M5.5 1.8v2.2M10.5 1.8v2.2"/></svg>';
+    }
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5z"/></svg>';
+  }
+
   function renderSidebar() {
     const filter = $('sessionFilter').value.trim().toLowerCase();
+    const mode = state.groupBy;
+    const expandedSet = state.expandedByMode[mode];
     const grouped = new Map();
-    for (const s of state.sessions) {
-      const hay = `${s.title || ''} ${s.workspace || ''} ${s.modelRef || ''}`.toLowerCase();
-      if (filter && !hay.includes(filter)) continue;
-      const wsName = s.workspace || state.workspaceName;
-      if (!grouped.has(wsName)) grouped.set(wsName, []);
-      grouped.get(wsName).push(s);
+    const daySortKey = new Map();
+
+    let ordered = [...state.sessions];
+    if (mode === 'workspace') {
+      ordered.sort((a, b) => {
+        const aCur = (a.workspace || state.workspaceName) === state.workspaceName ? 0 : 1;
+        const bCur = (b.workspace || state.workspaceName) === state.workspaceName ? 0 : 1;
+        if (aCur !== bCur) return aCur - bCur;
+        return (b.startTime || '').localeCompare(a.startTime || '');
+      });
+    } else {
+      ordered.sort((a, b) => (b.startTime || '').localeCompare(a.startTime || ''));
     }
+
+    let matchedCount = 0;
+    for (const s of ordered) {
+      const wsName = s.workspace || state.workspaceName;
+      const dt = displaySessionTitle(s);
+      const bucket = dayBucketFor(s.startTime);
+      const hay = `${dt.text} ${wsName} ${s.modelRef || ''} ${bucket.key} ${s.id}`.toLowerCase();
+      if (filter && !hay.includes(filter)) continue;
+      matchedCount++;
+      const key = mode === 'workspace' ? wsName : bucket.key;
+      if (!grouped.has(key)) {
+        grouped.set(key, []);
+        daySortKey.set(key, bucket.sortOrder);
+      }
+      grouped.get(key).push(s);
+    }
+
+    $('subbarGroupLabel').textContent = mode === 'workspace' ? 'project' : 'day';
+    $('subbarDensityLabel').textContent = state.density;
+    $('subbarCountLabel').textContent = String(matchedCount);
 
     const list = $('sessionList');
     list.innerHTML = '';
-    for (const [wsName, items] of grouped) {
+
+    if (matchedCount === 0) {
+      list.innerHTML = `<div class="sidebar-empty">${filter ? 'No matching sessions.' : 'No saved sessions yet.'}</div>`;
+      return;
+    }
+
+    const entries = [...grouped.entries()];
+    if (mode === 'day') {
+      entries.sort((a, b) => (daySortKey.get(b[0]) ?? -1) - (daySortKey.get(a[0]) ?? -1));
+    }
+
+    for (const [key, items] of entries) {
+      const isHighlight = mode === 'workspace' ? key === state.workspaceName : key === 'Today';
+      const isOpen = filter ? true : expandedSet.has(key);
+      const limitKey = `${mode}:${key}`;
+
       const group = document.createElement('div');
-      group.className = 'ws-group';
-      group.innerHTML = `<div class="ws-label"><span>${escapeHtml(wsName)}</span><span>${items.length}</span></div>`;
-      for (const s of items) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'session-row' + (s.id === state.activeSessionId ? ' active' : '');
-        const shortModel = (s.modelRef || '').split('/').pop() || '—';
-        btn.innerHTML = `
-          <span class="session-row-title">${escapeHtml(s.title || s.id)}</span>
-          <span class="session-row-meta">
-            <span>${escapeHtml(shortModel)}</span>
-            <span>·</span>
-            <span>${escapeHtml(s.relativeTime || '')}</span>
-          </span>
-        `;
-        btn.addEventListener('click', () => loadSession(s.id));
-        group.appendChild(btn);
+      group.className = 'tree-group' + (isOpen ? ' open' : '');
+
+      const folderBtn = document.createElement('button');
+      folderBtn.type = 'button';
+      folderBtn.className = 'tree-folder' + (isHighlight ? ' is-current' : '');
+      folderBtn.setAttribute('aria-expanded', String(isOpen));
+      folderBtn.innerHTML = `
+        <span class="tree-chev" aria-hidden="true">
+          <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M4 2.5L8 6l-4 3.5" />
+          </svg>
+        </span>
+        <span class="tree-folder-icon">${groupIconSvg(mode)}</span>
+        <span class="tree-folder-name">${escapeHtml(key)}</span>
+        ${mode === 'workspace' && isHighlight ? '<span class="tree-current-tag">cwd</span>' : ''}
+        <span class="tree-count num">${items.length}</span>
+      `;
+      folderBtn.addEventListener('click', () => {
+        if (expandedSet.has(key)) expandedSet.delete(key);
+        else expandedSet.add(key);
+        renderSidebar();
+      });
+      group.appendChild(folderBtn);
+
+      const children = document.createElement('div');
+      children.className = 'tree-children';
+
+      const showAll = Boolean(filter) || state.expandedLimits.has(limitKey);
+      const visible = showAll ? items : items.slice(0, PAGE_LIMIT);
+      for (const s of visible) children.appendChild(buildSessionRow(s, mode));
+
+      if (!showAll && items.length > PAGE_LIMIT) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'tree-more-btn';
+        more.textContent = `Show ${items.length - PAGE_LIMIT} more…`;
+        more.addEventListener('click', () => {
+          state.expandedLimits.add(limitKey);
+          renderSidebar();
+        });
+        children.appendChild(more);
       }
+
+      group.appendChild(children);
       list.appendChild(group);
     }
+  }
+
+  function buildSessionRow(s, mode) {
+    const wsName = s.workspace || state.workspaceName;
+    const shortModel = (s.modelRef || '').split('/').pop() || '—';
+    const dt = displaySessionTitle(s);
+    const row = document.createElement('div');
+    row.className = 'tree-row'
+      + (s.id === state.activeSessionId ? ' active' : '')
+      + (s.id === state.confirmDeleteId ? ' confirming-delete' : '');
+    row.setAttribute('role', 'treeitem');
+    row.title = `${dt.text}\n${wsName} · ${s.modelRef || '—'} · ${s.relativeTime || ''}`;
+
+    if (state.editingRowId === s.id) {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'row-rename-input';
+      inp.value = (s.title && s.title.trim()) || (s.preview && s.preview.trim()) || '';
+      inp.placeholder = 'Chat title…';
+      let settled = false;
+      const finish = (save) => {
+        if (settled) return;
+        settled = true;
+        const next = inp.value.trim();
+        state.editingRowId = null;
+        if (save && next && next !== (s.title || '').trim()) {
+          renameSession(s.id, next);
+        } else {
+          renderSidebar();
+        }
+      };
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      });
+      inp.addEventListener('blur', () => finish(true));
+      row.appendChild(inp);
+      requestAnimationFrame(() => { inp.focus(); inp.select(); });
+      return row;
+    }
+
+    const titleHtml = dt.untitled
+      ? `Untitled <span class="untitled-id">· ${escapeHtml(dt.suffix)}</span>`
+      : escapeHtml(dt.text);
+
+    const main = document.createElement('div');
+    main.className = 'tree-row-main';
+    const rightIdleHtml = mode === 'day'
+      ? `<span class="tree-row-right-idle"><span class="tree-row-ws-pill">${escapeHtml(wsName)}</span><span class="tree-row-time num">${escapeHtml(s.relativeTime || '')}</span></span>`
+      : `<span class="tree-row-right-idle"><span class="tree-row-time num">${escapeHtml(s.relativeTime || '')}</span></span>`;
+    main.innerHTML = `
+      <span class="tree-row-title${dt.untitled ? ' untitled' : ''}">${titleHtml}</span>
+      ${rightIdleHtml}
+    `;
+
+    const actions = document.createElement('span');
+    actions.className = 'tree-row-actions';
+    if (state.confirmDeleteId === s.id) {
+      actions.innerHTML = `
+        <span class="delete-confirm-label">Delete?</span>
+        <button type="button" class="row-act-btn ok" data-act="confirm-del" title="Confirm delete" aria-label="Confirm delete">✓</button>
+        <button type="button" class="row-act-btn" data-act="cancel-del" title="Cancel" aria-label="Cancel delete">✕</button>
+      `;
+    } else {
+      actions.innerHTML = `
+        <button type="button" class="row-act-btn" data-act="rename" title="Rename (double-click)" aria-label="Rename chat">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M11.5 2.5l2 2-8.5 8.5H3v-2l8.5-8.5z" />
+          </svg>
+        </button>
+        <button type="button" class="row-act-btn danger" data-act="delete" title="Delete session" aria-label="Delete session">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+          </svg>
+        </button>
+      `;
+    }
+
+    actions.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      e.stopPropagation();
+      const act = btn.dataset.act;
+      if (act === 'rename') {
+        state.confirmDeleteId = null;
+        state.editingRowId = s.id;
+        renderSidebar();
+      } else if (act === 'delete') {
+        state.confirmDeleteId = s.id;
+        renderSidebar();
+      } else if (act === 'cancel-del') {
+        state.confirmDeleteId = null;
+        renderSidebar();
+      } else if (act === 'confirm-del') {
+        deleteSession(s.id);
+      }
+    });
+    main.appendChild(actions);
+    row.appendChild(main);
+
+    const sub = document.createElement('div');
+    sub.className = 'tree-row-sub';
+    sub.innerHTML = `
+      <span class="tree-row-sub-left">
+        ${mode === 'day' ? `<span class="tree-row-ws-pill">${escapeHtml(wsName)}</span>` : ''}
+        <span class="tree-row-model">${escapeHtml(shortModel)}</span>
+      </span>
+      <span class="tree-row-time num">${escapeHtml(s.relativeTime || '')}</span>
+    `;
+    row.appendChild(sub);
+
+    row.addEventListener('click', () => {
+      if (state.confirmDeleteId && state.confirmDeleteId !== s.id) {
+        state.confirmDeleteId = null;
+      }
+      loadSession(s.id);
+    });
+    row.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      state.confirmDeleteId = null;
+      state.editingRowId = s.id;
+      renderSidebar();
+    });
+
+    return row;
   }
 
   function renderStats() {
@@ -816,8 +1106,10 @@
   function renderTranscript() {
     const activeMeta = state.sessions.find((s) => s.id === state.activeSessionId);
     const shortModel = (state.activeModel || '').split('/').pop() || '—';
-    $('crumbWorkspace').textContent = state.workspaceName;
-    $('crumbTitle').textContent = activeMeta?.title || 'New session';
+    $('crumbWorkspace').textContent = activeMeta?.workspace || state.workspaceName;
+    $('crumbTitle').textContent = activeMeta ? displaySessionTitle(activeMeta).text : 'New session';
+    $('crumbTitleBtn').disabled = !activeMeta;
+    $('crumbTitleBtn').title = activeMeta ? 'Click to rename chat (F2)' : 'Send a message to start a session';
     $('topModelText').textContent = `${shortModel} · ${state.activeEffort}`;
     $('pillModel').textContent = state.activeModel || 'no model';
     $('pillEffort').textContent = `effort: ${state.activeEffort}`;
@@ -1144,9 +1436,163 @@
     renderStats();
   }
 
+  /* ─── Sidebar View Menu, Resize, Breadcrumb Rename ──────────────────── */
+  function applyDensityClass() {
+    document.body.classList.toggle('density-compact', state.density === 'compact');
+    document.body.classList.toggle('density-detailed', state.density === 'detailed');
+    $('viewMenu').querySelectorAll('[data-group]').forEach((b) => {
+      const sel = b.dataset.group === state.groupBy;
+      b.classList.toggle('selected', sel);
+      b.setAttribute('aria-checked', String(sel));
+    });
+    $('viewMenu').querySelectorAll('[data-density]').forEach((b) => {
+      const sel = b.dataset.density === state.density;
+      b.classList.toggle('selected', sel);
+      b.setAttribute('aria-checked', String(sel));
+    });
+  }
+
+  function setSidebarWidth(px, persist = true) {
+    const clamped = Math.max(200, Math.min(480, Math.round(px)));
+    document.documentElement.style.setProperty('--sidebar-w', `${clamped}px`);
+    $('widthBadge').textContent = `${clamped}px`;
+    if (persist) savePref(PREF_WIDTH, clamped);
+  }
+
+  function positionViewMenuFallback(anchor) {
+    if (CSS.supports && CSS.supports('position-area: block-end')) return;
+    const rect = anchor.getBoundingClientRect();
+    const menu = $('viewMenu');
+    const menuW = 204;
+    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.right - menuW));
+    const top = Math.min(window.innerHeight - 210, rect.bottom + 5);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }
+
+  function toggleViewMenu(anchor) {
+    const menu = $('viewMenu');
+    const trigger = anchor || $('viewMenuBtn');
+    const isOpen = menu.matches(':popover-open');
+    if (isOpen) {
+      menu.hidePopover();
+    } else {
+      positionViewMenuFallback(trigger);
+      try {
+        menu.showPopover({ source: trigger });
+      } catch (_) {
+        menu.showPopover();
+      }
+    }
+  }
+
+  function startBreadcrumbRename() {
+    const active = state.sessions.find((s) => s.id === state.activeSessionId);
+    if (!active) return;
+    const btn = $('crumbTitleBtn');
+    const inp = $('crumbTitleInput');
+    btn.classList.add('hidden');
+    inp.classList.remove('hidden');
+    inp.value = (active.title && active.title.trim()) || (active.preview && active.preview.trim()) || '';
+    inp.placeholder = 'Chat title…';
+    inp.focus();
+    inp.select();
+  }
+
+  let breadcrumbRenameSettling = false;
+  function finishBreadcrumbRename(save) {
+    if (breadcrumbRenameSettling) return;
+    const btn = $('crumbTitleBtn');
+    const inp = $('crumbTitleInput');
+    if (inp.classList.contains('hidden')) return;
+    breadcrumbRenameSettling = true;
+    const active = state.sessions.find((s) => s.id === state.activeSessionId);
+    const next = inp.value.trim();
+    inp.classList.add('hidden');
+    btn.classList.remove('hidden');
+    breadcrumbRenameSettling = false;
+    if (save && active && next && next !== (active.title || '').trim()) {
+      renameSession(active.id, next);
+    }
+  }
+
   /* ─── Event Wiring ──────────────────────────────────────────────────── */
   $('toggleSidebar').addEventListener('click', toggleSidebar);
   $('crumbWorkspace').addEventListener('click', toggleSidebar);
+  $('crumbTitleBtn').addEventListener('click', startBreadcrumbRename);
+  $('crumbTitleInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finishBreadcrumbRename(true); }
+    if (e.key === 'Escape') { e.preventDefault(); finishBreadcrumbRename(false); }
+  });
+  $('crumbTitleInput').addEventListener('blur', () => finishBreadcrumbRename(true));
+
+  $('viewMenuBtn').addEventListener('click', () => toggleViewMenu($('viewMenuBtn')));
+  $('subbarViewTrigger').addEventListener('click', () => toggleViewMenu($('subbarViewTrigger')));
+  $('viewMenu').addEventListener('toggle', (e) => {
+    const open = e.newState === 'open';
+    $('viewMenuBtn').setAttribute('aria-expanded', String(open));
+    $('viewMenuBtn').classList.toggle('open', open);
+  });
+  $('viewMenu').addEventListener('click', (e) => {
+    const item = e.target.closest('.view-menu-item');
+    if (!item) return;
+    if (item.dataset.group) {
+      state.groupBy = item.dataset.group;
+      savePref(PREF_GROUP, state.groupBy);
+      applyDensityClass();
+      renderSidebar();
+    } else if (item.dataset.density) {
+      state.density = item.dataset.density;
+      savePref(PREF_DENSITY, state.density);
+      applyDensityClass();
+      renderSidebar();
+    }
+  });
+
+  // Fallback arrow-key navigation inside the view menu when native focusgroup is unavailable
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    const menuInner = $('viewMenu').querySelector('[focusgroup~="menu"]');
+    if (menuInner) {
+      menuInner.setAttribute('role', 'menu');
+      menuInner.addEventListener('keydown', (e) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+        const items = [...menuInner.querySelectorAll('button')];
+        const cur = items.indexOf(document.activeElement);
+        if (cur < 0) return;
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+          : (cur + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+        e.preventDefault();
+        items[next].focus({ preventScroll: true });
+      });
+    }
+  }
+
+  $('collapseAllBtn').addEventListener('click', () => {
+    const expandedSet = state.expandedByMode[state.groupBy];
+    if (expandedSet.size > 0) {
+      expandedSet.clear();
+    } else {
+      expandedSet.add(state.groupBy === 'workspace' ? state.workspaceName : 'Today');
+    }
+    renderSidebar();
+  });
+
+  const resizeHandle = $('resizeHandle');
+  resizeHandle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    $('shell').classList.add('resizing');
+    const onMove = (ev) => setSidebarWidth(ev.clientX, false);
+    const onUp = (ev) => {
+      $('shell').classList.remove('resizing');
+      setSidebarWidth(ev.clientX, true);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  resizeHandle.addEventListener('dblclick', () => setSidebarWidth(272, true));
+
   $('toggleStats').addEventListener('click', toggleStats);
   $('collapseStatsBtn').addEventListener('click', toggleStats);
   $('statsPill').addEventListener('click', toggleStats);
@@ -1205,6 +1651,9 @@
     if (e.key === 'Escape' && state.busy) {
       e.preventDefault();
       cancelTurn();
+    } else if (e.key === 'F2' && state.activeSessionId) {
+      e.preventDefault();
+      startBreadcrumbRename();
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
       e.preventDefault();
       toggleSidebar();
@@ -1217,5 +1666,10 @@
     }
   });
 
+  const savedWidth = Number(loadPref(PREF_WIDTH, '272'));
+  if (Number.isFinite(savedWidth) && savedWidth >= 200) {
+    setSidebarWidth(savedWidth, false);
+  }
+  applyDensityClass();
   connect();
 })();

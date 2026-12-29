@@ -57,13 +57,41 @@ class WebSlashCommandHandler {
         return _runCompact(args);
       case 'provider':
         return _runProvider(args);
+      case 'rename':
+        return _runRename(args);
       default:
         return {
           'ok': false,
           'message':
-              'Unknown command "/$cmd". Try /model, /reasoning, /compact, or /provider.',
+              'Unknown command "/$cmd". Try /model, /reasoning, /compact, /rename, or /provider.',
         };
     }
+  }
+
+  Future<Map<String, Object?>> _runRename(List<String> args) async {
+    final title = args.join(' ').trim();
+    if (title.isEmpty) {
+      return {'ok': false, 'message': 'Usage: /rename <new title>'};
+    }
+    final sessionManager = sessionManagerGetter();
+    if (sessionManager.currentStore == null) {
+      return {
+        'ok': false,
+        'message': 'Start a conversation before renaming the session.',
+      };
+    }
+    sessionManager.markManuallyRenamed();
+    await sessionManager.renameTitle(title);
+    final sessions = serializeSessionList(
+      sessionManager.listSessions(),
+      sessionsDir: services.environment.sessionsDir,
+    );
+    broadcast(WebNotification.sessionUpdated, {'sessions': sessions});
+    return {
+      'ok': true,
+      'message': 'Renamed session to "$title".',
+      'sessions': sessions,
+    };
   }
 
   Map<String, Object?> _runModel(List<String> args) {
@@ -268,7 +296,10 @@ class WebSlashCommandHandler {
         generate: generator.generate,
       );
       broadcast(WebNotification.sessionUpdated, {
-        'sessions': serializeSessionList(sessionManager.listSessions()),
+        'sessions': serializeSessionList(
+          sessionManager.listSessions(),
+          sessionsDir: services.environment.sessionsDir,
+        ),
       });
     } on Object {
       // Title generation is best-effort and must never disturb the active turn.
@@ -309,7 +340,10 @@ class WebSlashCommandHandler {
         generate: generator.generateFromContext,
       );
       broadcast(WebNotification.sessionUpdated, {
-        'sessions': serializeSessionList(sessionManager.listSessions()),
+        'sessions': serializeSessionList(
+          sessionManager.listSessions(),
+          sessionsDir: services.environment.sessionsDir,
+        ),
       });
     } on Object {
       // Best-effort background title refinement.

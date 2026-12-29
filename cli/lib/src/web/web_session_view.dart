@@ -3,6 +3,7 @@
 /// workspace file search results into JSON payloads consumed by `app.js`.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:glue/src/extensions/time_ago.dart';
@@ -27,15 +28,26 @@ const Set<String> _ignoredFileSearchDirs = {
 };
 
 /// Serializes persisted sessions for the left sidebar.
+///
+/// When [sessionsDir] is provided, untitled sessions include a bounded
+/// `preview` snippet extracted from the first `user_message` in
+/// `conversation.jsonl` so the sidebar can show a readable fallback instead of
+/// a raw session id.
 List<Map<String, Object?>> serializeSessionList(
   List<SessionMeta> sessions, {
-  int limit = 60,
+  String? sessionsDir,
+  int limit = 120,
 }) {
   return [
     for (final s in sessions.take(limit))
       {
         'id': s.id.value,
-        'title': s.title ?? s.id.value,
+        'title': s.title,
+        'preview': s.title == null && sessionsDir != null
+            ? _readFirstUserPreview(
+                p.join(sessionsDir, s.id.value, 'conversation.jsonl'),
+              )
+            : null,
         'workspace': s.cwd.isEmpty ? 'workspace' : p.basename(s.cwd),
         'cwd': s.cwd,
         'modelRef': s.modelRef,
@@ -43,6 +55,41 @@ List<Map<String, Object?>> serializeSessionList(
         'startTime': s.startTime.toUtc().toIso8601String(),
       },
   ];
+}
+
+/// Reads at most the first 16 KiB of a session transcript to extract a single
+/// line snippet from the first non-empty `user_message`.
+String? _readFirstUserPreview(String conversationPath) {
+  final file = File(conversationPath);
+  if (!file.existsSync()) return null;
+  RandomAccessFile? raf;
+  try {
+    raf = file.openSync();
+    final bytes = raf.readSync(16 * 1024);
+    if (bytes.isEmpty) return null;
+    final chunk = utf8.decode(bytes, allowMalformed: true);
+    for (final line in chunk.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || !trimmed.startsWith('{')) continue;
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map && decoded['type'] == 'user_message') {
+          final text = (decoded['text'] as String? ?? '')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+          if (text.isEmpty) continue;
+          return text.length <= 80 ? text : '${text.substring(0, 79)}…';
+        }
+      } on FormatException {
+        // Ignore truncated trailing line inside the 16 KiB window.
+      }
+    }
+  } on FileSystemException {
+    return null;
+  } finally {
+    raf?.closeSync();
+  }
+  return null;
 }
 
 /// Serializes catalog models for `/model` autocomplete.

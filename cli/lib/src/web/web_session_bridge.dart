@@ -242,7 +242,7 @@ class WebSessionBridge implements WebServerDelegate {
       'approvalMode': _approvalMode == ApprovalMode.auto ? 'auto' : 'confirm',
       'models': serializeCatalogModels(_config.catalogData),
       'providers': _providerAuth.buildProviderList(),
-      'sessions': serializeSessionList(_sessionManager.listSessions()),
+      'sessions': _serializedSessions(),
       'usage': _usagePayload(),
       'activeSessionId': _sessionManager.currentSessionId?.value,
       'messages': List<Map<String, Object?>>.from(_liveMessages),
@@ -251,7 +251,7 @@ class WebSessionBridge implements WebServerDelegate {
   }
 
   Map<String, Object?> _handleSessionList() => {
-    'sessions': serializeSessionList(_sessionManager.listSessions()),
+    'sessions': _serializedSessions(),
   };
 
   Future<Map<String, Object?>> _handleSessionCreate() async {
@@ -268,7 +268,7 @@ class WebSessionBridge implements WebServerDelegate {
     _turnRunner.resetTransientState();
     _sessionUsage = UsageStats();
 
-    final sessions = serializeSessionList(_sessionManager.listSessions());
+    final sessions = _serializedSessions();
     final usage = _usagePayload();
     _broadcast(WebNotification.sessionUpdated, {
       'sessionId': null,
@@ -389,7 +389,7 @@ class WebSessionBridge implements WebServerDelegate {
     if (dir.existsSync()) {
       dir.deleteSync(recursive: true);
     }
-    final sessions = serializeSessionList(_sessionManager.listSessions());
+    final sessions = _serializedSessions();
     _broadcast(WebNotification.sessionUpdated, {'sessions': sessions});
     return {'deleted': true, 'sessions': sessions};
   }
@@ -404,22 +404,51 @@ class WebSessionBridge implements WebServerDelegate {
         'title cannot be empty',
       );
     }
-    if (_sessionManager.currentStore == null) {
+    final requestedId = (params['sessionId'] as String? ?? '').trim();
+    final activeId = _sessionManager.currentSessionId?.value;
+    final targetId = requestedId.isNotEmpty ? requestedId : activeId;
+    if (targetId == null || targetId.isEmpty) {
       throw const WebRpcException(
         JsonRpcErrorCode.invalidRequest,
         'No active session to rename yet.',
       );
     }
-    _sessionManager.markManuallyRenamed();
-    await _sessionManager.renameTitle(title);
-    final sessions = serializeSessionList(_sessionManager.listSessions());
+
+    if (targetId == activeId && _sessionManager.currentStore != null) {
+      _sessionManager.markManuallyRenamed();
+      await _sessionManager.renameTitle(title);
+    } else {
+      final meta = SessionStore.findSession(
+        services.environment.sessionsDir,
+        targetId,
+      );
+      if (meta == null) {
+        throw WebRpcException(
+          JsonRpcErrorCode.invalidParams,
+          'Session "$targetId" not found.',
+        );
+      }
+      final store = SessionStore(
+        sessionDir: services.environment.sessionDir(meta.id),
+        meta: meta,
+      );
+      store.setTitle(
+        title,
+        source: SessionTitleSource.user,
+        state: SessionTitleState.stable,
+        renamedAt: DateTime.now().toUtc(),
+      );
+    }
+
+    final sessions = _serializedSessions();
     _broadcast(WebNotification.sessionUpdated, {'sessions': sessions});
-    return {
-      'sessionId': _sessionManager.currentSessionId?.value,
-      'title': title,
-      'sessions': sessions,
-    };
+    return {'sessionId': targetId, 'title': title, 'sessions': sessions};
   }
+
+  List<Map<String, Object?>> _serializedSessions() => serializeSessionList(
+    _sessionManager.listSessions(),
+    sessionsDir: services.environment.sessionsDir,
+  );
 
   Future<Map<String, Object?>> _handleFilesSearch(
     Map<String, Object?> params,
