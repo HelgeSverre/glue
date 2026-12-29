@@ -1,7 +1,7 @@
 ---
 pageClass: page-marketing
 title: Brand
-description: Glue marks, color, typography, and usage notes.
+description: Glue marks, lockups, color, typography, and usage notes.
 sidebar: false
 aside: false
 outline: false
@@ -33,10 +33,32 @@ async function copyHex(hex) {
 
 # Brand
 
-Glue's visual identity stays out of the product's way. Written **Glue** (never
-all-caps); the CLI binary is `glue`.
+Glue's visual identity stays out of the product's way. In prose, write **Glue**
+(never all-caps). The CLI binary, wordmark, and logo lockup always render
+lowercase **`glue`** in **JetBrains Mono** paired with the yellow drop mark.
 
-## Marks & wordmarks
+## Logo lockups
+
+Use the combined yellow drop mark + lowercase `glue` wordmark (`JetBrains Mono`,
+semibold `600` in UI headers, bold `700` in display SVGs, `-0.01em` tracking)
+consistently across marketing pages, docs, and apps.
+
+<div class="b-grid">
+  <figure class="b-tile b-dark">
+    <img src="/brand/logo-dark-bg.svg" alt="Glue logo lockup for dark backgrounds" width="168" height="38" />
+    <figcaption><a href="/brand/logo-dark-bg.svg">logo-dark-bg.svg</a></figcaption>
+  </figure>
+  <figure class="b-tile b-light">
+    <img src="/brand/logo-light-bg.svg" alt="Glue logo lockup for light backgrounds" width="168" height="38" />
+    <figcaption><a href="/brand/logo-light-bg.svg">logo-light-bg.svg</a></figcaption>
+  </figure>
+  <figure class="b-tile b-dark">
+    <img src="/brand/logo-yellow.svg" alt="Glue logo lockup yellow" width="168" height="38" />
+    <figcaption><a href="/brand/logo-yellow.svg">logo-yellow.svg</a></figcaption>
+  </figure>
+</div>
+
+## Symbols & wordmarks
 
 <div class="b-grid">
   <figure class="b-tile b-dark">
@@ -88,8 +110,8 @@ primary actions. Click any swatch to copy its hex value.
 
 ## Typography & voice
 
-- **JetBrains Mono** — display headlines, code, terminal blocks, monospace labels.
-- **Inter** — readable prose and descriptions.
+- **JetBrains Mono** — logo wordmark (`glue`), display headlines, slash navigation, code, and terminal blocks.
+- **Inter** — readable body copy and prose documentation.
 - Say what Glue does; prefer commands and examples over hype. Avoid decorative left accent stripes.
 
 <!--@include: ./generated/brand-tokens.md-->

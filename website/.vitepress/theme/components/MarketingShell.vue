@@ -1,44 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useData, useRoute } from "vitepress";
+import SlashRailNav from "./SlashRailNav.vue";
+import SlashRailFoot from "./SlashRailFoot.vue";
+import { isNavActive, metaNav } from "../nav";
 
 const { frontmatter } = useData();
 const route = useRoute();
 const menuOpen = ref(false);
-const glueVersion = __GLUE_VERSION__;
 
 const isCustomPage = computed(
   () =>
     frontmatter.value.pageClass === "page-home" ||
     frontmatter.value.layout === "page",
 );
-
-const primaryNav = [
-  { slug: "docs", label: "Docs", href: "/docs/getting-started/installation" },
-  { slug: "features", label: "Features", href: "/features" },
-  { slug: "models", label: "Models", href: "/models" },
-  { slug: "runtimes", label: "Runtimes", href: "/runtimes" },
-  { slug: "web", label: "Web Tools", href: "/web" },
-  { slug: "sessions", label: "Sessions", href: "/sessions" },
-  { slug: "why", label: "Why", href: "/why" },
-];
-
-const metaNav = [
-  { label: "web-ui", href: "/docs/using-glue/web-ui" },
-  { label: "changelog", href: "/changelog" },
-  { label: "api", href: "/api/" },
-  { label: "brand", href: "/brand" },
-  { label: "badges", href: "/badges" },
-];
-
-function isActive(href: string): boolean {
-  const path = route.path.replace(/\.html$/, "").replace(/\/$/, "") || "/";
-  const target = href.replace(/\/$/, "") || "/";
-  if (target === "/docs/getting-started/installation") {
-    return path.startsWith("/docs");
-  }
-  return path === target;
-}
 
 watch(
   () => route.path,
@@ -86,24 +61,13 @@ watch(
       class="ms-mobile-drawer"
       aria-label="Site navigation"
     >
-      <ul class="ms-nav-list">
-        <li v-for="item in primaryNav" :key="item.href">
-          <a
-            :href="item.href"
-            class="ms-cmd-link"
-            :class="{ active: isActive(item.href) }"
-          >
-            <span class="ms-arrow" aria-hidden="true">▸</span>
-            <span><span class="ms-slash">/</span>{{ item.slug }}</span>
-          </a>
-        </li>
-      </ul>
-      <ul class="ms-meta-list">
+      <SlashRailNav />
+      <ul class="ms-mobile-meta">
         <li v-for="item in metaNav" :key="item.href">
           <a
             :href="item.href"
-            class="ms-meta-link"
-            :class="{ active: isActive(item.href) }"
+            class="ms-mobile-meta-link"
+            :class="{ active: isNavActive(route.path, item.href) }"
           >
             {{ item.label }}
           </a>
@@ -114,42 +78,19 @@ watch(
     <!-- Desktop fixed slash-command rail (>= 960px) -->
     <aside class="ms-rail" aria-label="Site navigation">
       <div class="ms-rail-top">
-        <a href="/" class="ms-brand" aria-label="Glue home">
-          <img src="/brand/symbol-yellow.svg" alt="" width="18" height="18" />
-          <span>glue</span>
-        </a>
+        <div class="ms-brand-row">
+          <a href="/" class="ms-brand" aria-label="Glue home">
+            <img src="/brand/symbol-yellow.svg" alt="" width="18" height="18" />
+            <span>glue</span>
+          </a>
+        </div>
 
         <nav class="ms-rail-nav" aria-label="Primary">
-          <ul class="ms-nav-list">
-            <li v-for="item in primaryNav" :key="item.href">
-              <a
-                :href="item.href"
-                class="ms-cmd-link"
-                :class="{ active: isActive(item.href) }"
-              >
-                <span class="ms-arrow" aria-hidden="true">▸</span>
-                <span><span class="ms-slash">/</span>{{ item.slug }}</span>
-              </a>
-            </li>
-          </ul>
+          <SlashRailNav />
         </nav>
       </div>
 
-      <div class="ms-rail-foot">
-        <ul class="ms-meta-list">
-          <li v-for="item in metaNav" :key="item.href">
-            <a
-              :href="item.href"
-              class="ms-meta-link"
-              :class="{ active: isActive(item.href) }"
-            >
-              {{ item.label }}
-            </a>
-          </li>
-        </ul>
-
-        <a href="/changelog" class="ms-version">{{ glueVersion }}</a>
-      </div>
+      <SlashRailFoot />
     </aside>
 
     <!-- Desktop top-right GitHub anchor -->
@@ -190,8 +131,8 @@ watch(
   position: fixed;
   inset-block: var(--vp-layout-top-height, 3rem) 0;
   inset-inline-start: 0;
-  inline-size: 216px;
-  padding: 1.75rem 0.9rem 1.35rem 1.15rem;
+  inline-size: var(--glue-rail-width, 240px);
+  padding: 0 0.9rem 1.35rem 1.15rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -205,7 +146,13 @@ watch(
 .ms-rail-top {
   display: flex;
   flex-direction: column;
-  gap: 1.85rem;
+  gap: 0.75rem;
+}
+
+.ms-brand-row {
+  block-size: var(--vp-nav-height, 56px);
+  display: flex;
+  align-items: center;
 }
 
 .ms-brand {
@@ -225,114 +172,9 @@ watch(
   display: block;
 }
 
-.ms-nav-list,
-.ms-meta-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.ms-nav-list {
-  gap: 2px;
-}
-
-.ms-cmd-link {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.55rem;
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.8rem;
-  line-height: 1.45;
-  color: var(--vp-c-text-3);
-  text-decoration: none;
-  transition:
-    color 110ms ease,
-    background-color 110ms ease;
-}
-
-.ms-cmd-link:hover {
-  color: var(--vp-c-text-2);
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.ms-cmd-link.active {
-  color: var(--vp-c-text-1);
-  background: #14141a;
-}
-
-.ms-arrow {
-  inline-size: 0.65rem;
-  font-size: 0.72rem;
-  color: transparent;
-  flex-shrink: 0;
-}
-
-.ms-cmd-link.active .ms-arrow {
-  color: var(--glue-accent);
-}
-
-.ms-slash {
-  color: var(--vp-c-text-3);
-}
-
-.ms-cmd-link.active .ms-slash {
-  color: var(--vp-c-text-2);
-}
-
-.ms-rail-foot {
-  border-block-start: 1px solid var(--vp-c-divider);
-  padding-block-start: 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-
-.ms-meta-list {
-  gap: 0.2rem;
-}
-
-.ms-meta-link {
-  display: block;
-  padding: 0.16rem 0.55rem;
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
-  color: var(--vp-c-text-3);
-  text-decoration: none;
-  transition: color 110ms ease;
-}
-
-.ms-meta-link:hover {
-  color: var(--vp-c-text-2);
-}
-
-.ms-meta-link.active {
-  color: var(--vp-c-text-1);
-}
-
-.ms-version {
-  display: inline-block;
-  padding-inline: 0.55rem;
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.68rem;
-  color: var(--vp-c-text-3);
-  opacity: 0.75;
-  text-decoration: none;
-  transition:
-    color 110ms ease,
-    opacity 110ms ease;
-}
-
-.ms-version:hover {
-  color: var(--vp-c-text-1);
-  opacity: 1;
-}
-
 .ms-corner-gh {
   position: fixed;
-  inset-block-start: calc(var(--vp-layout-top-height, 3rem) + 1.75rem);
+  inset-block-start: calc(var(--vp-layout-top-height, 3rem) + 1rem);
   inset-inline-end: 2rem;
   color: var(--vp-c-text-2);
   display: inline-flex;
@@ -347,7 +189,7 @@ watch(
 
 /* ── Main column ──────────────────────────────────────────────────────── */
 .ms-main {
-  margin-inline-start: 216px;
+  margin-inline-start: var(--glue-rail-width, 240px);
   padding-inline: clamp(1.5rem, 4vw, 3.5rem);
   padding-block: 1.75rem 5rem;
 }
@@ -400,7 +242,7 @@ watch(
   display: none;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 959px) {
   .ms-rail,
   .ms-corner-gh {
     display: none;
@@ -413,7 +255,8 @@ watch(
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.8rem 1.25rem;
+    block-size: var(--vp-nav-height, 56px);
+    padding-inline: 1.25rem;
     background: color-mix(in srgb, var(--glue-canvas) 94%, transparent);
     backdrop-filter: blur(8px);
     border-block-end: 1px solid var(--vp-c-divider);
@@ -451,6 +294,29 @@ watch(
     padding: 1rem 1.25rem;
     background: #0a0a0d;
     border-block-end: 1px solid var(--vp-c-divider);
+  }
+
+  .ms-mobile-meta {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .ms-mobile-meta-link {
+    display: block;
+    padding: 0.2rem 0.55rem;
+    font-family: var(--vp-font-family-mono);
+    font-size: 0.74rem;
+    color: var(--vp-c-text-3);
+    text-decoration: none;
+  }
+
+  .ms-mobile-meta-link.active,
+  .ms-mobile-meta-link:hover {
+    color: var(--vp-c-text-1);
   }
 
   .ms-main {

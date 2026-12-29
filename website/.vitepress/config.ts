@@ -202,37 +202,11 @@ export default defineConfig({
   },
 
   themeConfig: {
-    siteTitle: "Glue",
+    siteTitle: "glue",
     logo: { src: "/brand/symbol-yellow.svg", alt: "Glue" },
+    sidebarMenuLabel: "/menu",
 
-    nav: [
-      {
-        text: "Docs",
-        link: "/docs/getting-started/installation",
-        activeMatch: "^/docs/",
-      },
-      { text: "Features", link: "/features" },
-      { text: "Why", link: "/why" },
-      {
-        text: "Concepts",
-        items: [
-          { text: "Web UI", link: "/docs/using-glue/web-ui" },
-          { text: "Runtimes", link: "/runtimes" },
-          { text: "Models", link: "/models" },
-          { text: "Web Tools", link: "/web" },
-          { text: "Sessions", link: "/sessions" },
-        ],
-      },
-      {
-        text: "Meta",
-        items: [
-          { text: "API Reference", link: "/api/", activeMatch: "^/api/" },
-          { text: "Brand", link: "/brand" },
-          { text: "Badges", link: "/badges" },
-        ],
-      },
-      { text: "Changelog", link: "/changelog", activeMatch: "^/changelog" },
-    ],
+    nav: [],
 
     sidebar: {
       "/docs/": [
@@ -291,7 +265,7 @@ export default defineConfig({
             },
             { text: "Web Tools", link: "/docs/advanced/web-tools" },
             {
-              text: "Editor Integration (ACP)",
+              text: "ACP Integration",
               link: "/docs/advanced/acp-server",
             },
             { text: "MCP Servers", link: "/docs/advanced/mcp" },

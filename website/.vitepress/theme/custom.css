@@ -3,6 +3,10 @@
 :root {
   color-scheme: dark;
   --vp-layout-top-height: 3rem;
+  --glue-rail-width: 240px;
+  --vp-sidebar-width: var(--glue-rail-width);
+  --vp-nav-height: 56px;
+  --vp-nav-logo-height: 18px;
 
   /* Accent (used sparingly — focus states, brand marks, primary action). */
   --glue-accent: #facc15;
@@ -16,6 +20,7 @@
 
   /* Obsidian surfaces & hairline borders. */
   --glue-canvas: #09090b;
+  --glue-rail-bg: #0a0a0d;
   --glue-surface: #0f0f13;
   --glue-surface-elevated: #14141a;
   --glue-border: #1d1d24;
@@ -53,34 +58,282 @@
   --vp-c-text-3: #6c6c7a;
   --vp-c-divider: var(--glue-border);
   --vp-c-gutter: var(--glue-border);
-  --vp-sidebar-bg-color: var(--glue-canvas);
+  --vp-sidebar-bg-color: var(--glue-rail-bg);
+  --vp-nav-bg-color: rgba(9, 9, 11, 0.94);
+  --vp-local-nav-bg-color: rgba(9, 9, 11, 0.94);
   --vp-code-color: #d8d8e2;
   --vp-code-bg: #15151c;
   --vp-code-link-color: var(--glue-accent);
   --vp-code-link-hover-color: #fde047;
 }
 
-/* Typography — no uppercase theatrics on titles. */
-.VPNavBarTitle .title,
+/* ─── Unified logo lockup (matches homepage drop + lowercase mono `glue`) ─ */
+.VPNavBarTitle .title {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--vp-c-text-1);
+}
+
+.VPNavBarTitle .logo {
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 0.55rem;
+}
+
 .VPHero .name,
-.VPHero .text,
-.VPSidebarItem.level-0 > .item > .text {
-  font-family: var(--vp-font-family-base);
+.VPHero .text {
+  font-family: var(--vp-font-family-mono);
   font-weight: 600;
   text-transform: none;
-  letter-spacing: normal;
+}
+
+/* ─── Unified Slash Command sidebar & navbar on docs / API / changelog ──── */
+.VPNav {
+  border-bottom: none;
+}
+
+/* No redundant hamburger since all navigation lives inside the unified rail. */
+.VPNavBarHamburger {
+  display: none !important;
+}
+
+.VPNavBarSocialLinks {
+  display: flex !important;
+  align-items: center;
+}
+
+.VPNavBar .content-body > .social-links::before {
+  display: none !important;
+}
+
+@media (max-width: 47.99rem) {
+  .VPNavBar .wrapper {
+    padding-inline: 1.25rem;
+  }
+}
+
+/* Sharp technical search button matching Obsidian surfaces. */
+@media (min-width: 48rem) {
+  .VPNavBarSearchButton {
+    border: 1px solid var(--vp-c-divider) !important;
+    background-color: var(--glue-surface) !important;
+    border-radius: 2px !important;
+    padding: 0.36rem 0.65rem !important;
+    font-family: var(--vp-font-family-mono);
+  }
+
+  .VPNavBarSearchButton:hover {
+    border-color: var(--glue-border-strong) !important;
+  }
+
+  .VPNavBarSearchButton .text {
+    font-size: 0.74rem !important;
+    color: var(--vp-c-text-3);
+  }
+
+  .VPNavBarSearchButton .keys {
+    border-radius: 2px !important;
+    font-size: 0.68rem !important;
+    padding: 0.16rem 0.32rem !important;
+    color: var(--vp-c-text-3);
+  }
+}
+
+/* Mobile local bar: monospace /menu + On this page. */
+.VPLocalNav .menu,
+.VPLocalNavOutlineDropdown > button {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.74rem !important;
+}
+
+/* Pin desktop docs sidebar cleanly at left: 0 with exact same 240px width
+   and #0a0a0d surface as MarketingShell — zero jump across all routes. */
+@media (min-width: 60rem) {
+  .VPSidebar {
+    padding: var(--vp-nav-height) 0.9rem 1.35rem 1.15rem !important;
+    width: var(--glue-rail-width) !important;
+    max-width: var(--glue-rail-width) !important;
+    background-color: var(--glue-rail-bg) !important;
+    border-inline-end: 1px solid var(--vp-c-divider);
+  }
+
+  .VPSidebar .curtain {
+    margin-inline: -1.15rem -0.9rem !important;
+    background-color: var(--glue-rail-bg) !important;
+  }
+
+  .VPSidebar .nav {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    padding-top: 0.75rem;
+  }
+
+  .VPSidebar .group {
+    width: 100% !important;
+  }
+
+  .VPNavBar.has-sidebar {
+    --vp-nav-col-offset: var(--glue-rail-width) !important;
+  }
+
+  .VPNavBar.has-sidebar .wrapper {
+    padding-inline: 0 2rem !important;
+  }
+
+  .VPNavBar.has-sidebar .container {
+    max-width: none !important;
+    margin: 0 !important;
+  }
+
+  .VPNavBar.has-sidebar .container > .title {
+    width: var(--glue-rail-width) !important;
+    min-width: var(--glue-rail-width) !important;
+    max-width: var(--glue-rail-width) !important;
+    padding-inline: 1.6rem 0.9rem !important;
+    background-color: var(--glue-rail-bg);
+    border-inline-end: 1px solid var(--vp-c-divider);
+  }
+
+  .VPNavBarTitle.has-sidebar {
+    max-width: none !important;
+  }
+
+  .VPNavBar.has-sidebar .divider::before {
+    display: none !important;
+  }
+
+  .VPNavBar.has-sidebar .content {
+    padding-inline-start: 1.75rem;
+  }
+
+  .VPContent.has-sidebar {
+    padding-inline-start: var(--glue-rail-width) !important;
+    padding-inline-end: 0 !important;
+  }
+}
+
+/* Mobile slide-out drawer matches obsidian rail spacing. */
+@media (max-width: 59.99rem) {
+  .VPSidebar {
+    padding: 1.25rem 0.9rem 2rem 1.15rem !important;
+    background-color: var(--glue-rail-bg) !important;
+    border-inline-end: 1px solid var(--vp-c-divider);
+  }
+
+  .VPSidebar .nav {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+}
+
+/* Slash nav header + footer mounted inside VPSidebar. */
+.glue-doc-slash-head {
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.glue-doc-slash-foot {
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+/* Obsidian monospace docs tree styling (no left accent stripe). */
+.VPSidebar .group + .group {
+  border-top: 1px solid var(--vp-c-divider);
+  padding-top: 0.55rem;
+}
+
+.VPSidebarItem.level-0 {
+  padding-bottom: 0.85rem !important;
+}
+
+.VPSidebarItem.level-0.collapsed {
+  padding-bottom: 0.45rem !important;
+}
+
+.VPSidebarItem .indicator {
+  display: none !important;
+}
+
+.VPSidebarItem.level-0 > .item > .text,
+.VPSidebarItem.level-0 > .item > .link > .text {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.67rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-3);
+  padding: 0.25rem 0.55rem;
+  line-height: 1.4;
+}
+
+.VPSidebarItem.level-0.is-link > .item > .link > .text {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.76rem;
+  color: var(--vp-c-text-2);
+}
+
+.VPSidebarItem.level-1 > .item > .link,
+.VPSidebarItem.level-2 > .item > .link,
+.VPSidebarItem.level-3 > .item > .link,
+.VPSidebarItem.level-0.is-link > .item > .link {
+  padding: 0.24rem 0.55rem;
+  transition:
+    color 110ms ease,
+    background-color 110ms ease;
+}
+
+.VPSidebarItem.level-1 > .item > .link:hover,
+.VPSidebarItem.level-2 > .item > .link:hover,
+.VPSidebarItem.level-3 > .item > .link:hover,
+.VPSidebarItem.level-0.is-link > .item > .link:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.VPSidebarItem.level-1 > .item > .link > .text,
+.VPSidebarItem.level-2 > .item > .link > .text,
+.VPSidebarItem.level-3 > .item > .link > .text {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  padding: 0;
+  color: var(--vp-c-text-2);
+}
+
+.VPSidebarItem.is-active > .item > .link {
+  background: var(--glue-surface-elevated);
+}
+
+.VPSidebarItem.is-active > .item > .link > .text {
+  color: var(--glue-accent) !important;
+  font-weight: 500;
+}
+
+.VPSidebarItem.level-1 > .items,
+.VPSidebarItem.level-2 > .items,
+.VPSidebarItem.level-3 > .items {
+  padding-inline-start: 0.75rem;
+  margin-inline-start: 0.55rem;
 }
 
 /* Code blocks & inline images inside docs: quiet 1px obsidian border. */
 .vp-doc div[class*="language-"] {
   border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
+  border-radius: 2px;
 }
 
 .vp-doc p > img {
   display: block;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
+  border-radius: 2px;
   background: var(--glue-surface);
 }
 
@@ -90,7 +343,7 @@
   color: #09090b;
   border-color: var(--glue-accent);
   font-weight: 600;
-  border-radius: 5px;
+  border-radius: 2px;
 }
 
 .VPButton.brand:hover {
@@ -101,12 +354,7 @@
 
 .VPButton.alt {
   font-weight: 600;
-  border-radius: 5px;
-}
-
-/* Quiet navbar hairline. */
-.VPNav {
-  border-bottom: 1px solid var(--vp-c-divider);
+  border-radius: 2px;
 }
 
 /* Focus rings — visible, accent-colored. */
@@ -115,7 +363,7 @@ button:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--glue-accent);
   outline-offset: 2px;
-  border-radius: 3px;
+  border-radius: 2px;
 }
 
 /* Selection. */
