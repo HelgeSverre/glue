@@ -9,6 +9,7 @@ void main() {
         configPath: '/home/test/.glue/config.yaml',
       );
       expect(result, contains('No MCP servers configured'));
+      expect(result, contains('glue mcp add'));
       expect(result, contains('/home/test/.glue/config.yaml'));
       expect(result, contains('mcp.servers'));
     });
@@ -24,8 +25,11 @@ void main() {
       expect(result, contains('http+sse'));
       // Ordering matters — `fs` before `parked`.
       expect(result.indexOf('fs'), lessThan(result.indexOf('parked')));
-      // Default off (no TTY in dart test) → no ANSI.
+      // Default off (no TTY in dart test) → no ANSI, but plain glyphs stay.
       expect(result, isNot(contains('\x1b[')));
+      expect(result, contains('● MCP servers'));
+      expect(result, contains('✓ enabled'));
+      expect(result, contains('· disabled'));
     });
 
     test('hint to use `/mcp` shows up at the end', () {
@@ -57,10 +61,14 @@ void main() {
         );
         final onLine = result
             .split('\n')
-            .firstWhere((line) => line.contains('on '));
+            .firstWhere(
+              (line) => line.contains('stdio') && line.contains('on'),
+            );
         final offLine = result
             .split('\n')
-            .firstWhere((line) => line.contains('off'));
+            .firstWhere(
+              (line) => line.contains('stdio') && line.contains('off'),
+            );
         expect(onLine, contains('✓'));
         expect(offLine, contains('·'));
       });

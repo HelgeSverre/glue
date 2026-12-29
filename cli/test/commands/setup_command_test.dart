@@ -14,10 +14,18 @@ void main() {
       );
 
       expect(result.exitCode, 0);
-      expect(result.stdout, contains('Glue setup'));
-      expect(result.stdout, contains('glue config init'));
-      expect(result.stdout, contains('glue doctor'));
+      expect(result.stdout, contains('● Glue setup'));
+      expect(result.stdout, contains('✓ Run glue config init'));
+      expect(result.stdout, contains('✓ Run glue doctor'));
+      expect(result.stdout, isNot(contains('\x1b[')));
       expect(File('${tmp.path}/config.yaml').existsSync(), isFalse);
+
+      final colored = await runGlueSetupCheckForTest(
+        environment: {'GLUE_HOME': tmp.path},
+        ansiEnabled: true,
+      );
+      expect(colored.stdout, contains('\x1b['));
+      expect(colored.stdout, contains('●'));
     });
   });
 }

@@ -1,7 +1,7 @@
 /// Installation and configuration health checks for `glue doctor`.
 ///
 /// `runDoctor` is the orchestrator; the check families live in sibling files
-/// so a new check has an obvious home and the entry point stays readable.
+/// and rendering lives in `doctor_format.dart` so each unit stays concise.
 library;
 
 import 'dart:convert';
@@ -10,12 +10,12 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:glue_harness/glue_harness.dart';
-import 'package:glue/src/terminal/brand.dart';
-import 'package:glue/src/terminal/tty_style.dart';
 
 import 'package:glue/src/doctor/doctor_config_checks.dart';
 import 'package:glue/src/doctor/doctor_runtime_checks.dart';
 import 'package:glue/src/doctor/doctor_session_checks.dart';
+
+export 'package:glue/src/doctor/doctor_format.dart';
 
 enum DoctorSeverity { ok, info, warning, error }
 
@@ -31,12 +31,20 @@ class DoctorFinding {
   final String section;
   final String message;
   final String? path;
+
+  Map<String, Object?> toJson() => {
+    'section': section,
+    'severity': severity.name,
+    'message': message,
+    'path': ?path,
+  };
 }
 
 class DoctorReport {
-  const DoctorReport(this.findings);
+  const DoctorReport(this.findings, {this.glueHome});
 
   final List<DoctorFinding> findings;
+  final String? glueHome;
 
   int get okCount =>
       findings.where((f) => f.severity == DoctorSeverity.ok).length;
@@ -51,16 +59,21 @@ class DoctorReport {
       findings.where((f) => f.severity == DoctorSeverity.error).length;
 
   bool get hasErrors => errorCount > 0;
+
+  Map<String, Object?> toJson() => {
+    'glue_home': ?glueHome,
+    'ok': !hasErrors,
+    'summary': {
+      'ok': okCount,
+      'info': infoCount,
+      'warning': warningCount,
+      'error': errorCount,
+    },
+    'findings': [for (final f in findings) f.toJson()],
+  };
 }
 
 /// Reads [path], decodes it as JSON, and asserts the root is an object.
-///
-/// Returns the decoded [Map] on success. On a parse error or a
-/// non-object root it adds the appropriate `error` finding under
-/// [section] (using `<basename> root must be an object` /
-/// `<basename> parse failed: …`) and returns `null`. Callers that have
-/// already established the file exists pass it straight through; the
-/// shared messages keep the three JSON-object validators in lockstep.
 Map<dynamic, dynamic>? parseJsonObject(
   List<DoctorFinding> findings,
   String section,
@@ -128,10 +141,8 @@ String? latestLogFile(String dir, String prefix, String suffix) {
   return newest?.path;
 }
 
-/// Single finding-sink: every section routes its findings through this
-/// so the `DoctorFinding(...)` constructor isn't hand-rolled at ~50 call
-/// sites. Keeps the (section, severity, message, path) tuple shape — the
-/// thing tests assert on — in one place.
+/// Single finding-sink keeping the `(section, severity, message, path)` tuple
+/// consistent across all check families.
 void addFinding(
   List<DoctorFinding> findings,
   String section,
@@ -159,8 +170,8 @@ DoctorReport runDoctor(Environment environment) {
     String? path,
   }) => addFinding(findings, section, severity, message, path: path);
 
-  add('Environment', DoctorSeverity.ok, 'GLUE_HOME: ${environment.glueDir}');
-  add('Environment', DoctorSeverity.ok, 'cwd: ${environment.cwd}');
+  add('Environment', DoctorSeverity.ok, 'GLUE_HOME', path: environment.glueDir);
+  add('Environment', DoctorSeverity.ok, 'cwd', path: environment.cwd);
 
   checkPath(findings, 'Core files', 'config.yaml', environment.configYamlPath);
   checkPath(findings, 'Core files', 'preferences.json', environment.configPath);
@@ -186,9 +197,16 @@ DoctorReport runDoctor(Environment environment) {
     environment.cacheDir,
     isDir: true,
   );
+  checkPath(
+    findings,
+    'Core files',
+    'skills/',
+    environment.skillsDir,
+    isDir: true,
+  );
 
   checkConfigYaml(findings, environment.configYamlPath);
-  checkJsonObject(findings, 'Preferences', environment.configPath);
+  checkJsonObject(findings, 'Configuration', environment.configPath);
   checkCredentialsJson(findings, environment.credentialsPath);
   checkCatalogFiles(findings, environment);
   checkConfigValidation(findings, environment);
@@ -198,62 +216,5 @@ DoctorReport runDoctor(Environment environment) {
   checkSessions(findings, environment.sessionsDir);
   checkTmpFiles(findings, environment.glueDir);
 
-  return DoctorReport(findings);
-}
-
-String marker(DoctorSeverity severity) {
-  return switch (severity) {
-    DoctorSeverity.ok => markerOk,
-    DoctorSeverity.info => markerInfo,
-    DoctorSeverity.warning => markerWarn,
-    DoctorSeverity.error => markerError,
-  };
-}
-
-String renderDoctorReport(DoctorReport report, {bool verbose = false}) {
-  final buf = StringBuffer();
-  buf.writeln('$brandDot ${styledOrPlain('Glue Doctor', (s) => s.bold)}');
-  buf.writeln();
-
-  final visible = verbose
-      ? report.findings
-      : report.findings
-            .where((f) => f.severity != DoctorSeverity.info)
-            .toList();
-
-  String? currentSection;
-  for (final finding in visible) {
-    if (finding.section != currentSection) {
-      if (currentSection != null) buf.writeln();
-      currentSection = finding.section;
-      buf.writeln(styledOrPlain(finding.section, (s) => s.bold));
-    }
-    final suffix = finding.path == null
-        ? ''
-        : '  ${styledOrPlain(finding.path!, (s) => s.gray)}';
-    buf.writeln('  ${marker(finding.severity)} ${finding.message}$suffix');
-  }
-
-  final hiddenInfo = report.infoCount - (verbose ? report.infoCount : 0);
-
-  buf.writeln();
-  buf.writeln(styledOrPlain('Summary', (s) => s.bold));
-  if (report.hasErrors || report.warningCount > 0) {
-    buf.writeln(
-      '  ${styledOrPlain('${report.okCount} ok', (s) => s.green)}  '
-      '${styledOrPlain('${report.warningCount} warn', (s) => s.yellow)}  '
-      '${styledOrPlain('${report.errorCount} error', (s) => s.red)}',
-    );
-  } else {
-    buf.writeln(
-      '  ${styledOrPlain('✓ All checks passed', (s) => s.green)}  '
-      '${styledOrPlain('(${report.okCount} ok)', (s) => s.gray)}',
-    );
-  }
-  if (hiddenInfo > 0) {
-    buf.writeln(
-      '  ${styledOrPlain('$hiddenInfo info hidden — rerun with --verbose to show', (s) => s.gray)}',
-    );
-  }
-  return buf.toString();
+  return DoctorReport(findings, glueHome: environment.glueDir);
 }

@@ -20,8 +20,33 @@ void main() {
       final rendered = renderDoctorReport(report);
 
       expect(report.hasErrors, isFalse);
-      expect(rendered, contains('Glue Doctor'));
+      expect(rendered, contains('Glue doctor'));
       expect(rendered, contains('config.yaml parsed'));
+      expect(rendered, contains('skills/'));
+      // Verify Config valid & Log directory never print their path twice.
+      final verboseRendered = renderDoctorReport(
+        report,
+        verbose: true,
+        ansiEnabled: false,
+      );
+      final configLine = verboseRendered
+          .split('\n')
+          .firstWhere((l) => l.contains('Config valid'));
+      expect(
+        RegExp(RegExp.escape(env.configYamlPath)).allMatches(configLine),
+        hasLength(1),
+      );
+      final logDirLine = verboseRendered
+          .split('\n')
+          .firstWhere((l) => l.contains('Log directory'));
+      expect(
+        RegExp(RegExp.escape(env.logsDir)).allMatches(logDirLine),
+        hasLength(1),
+      );
+
+      final json = report.toJson();
+      expect(json['ok'], isTrue);
+      expect(json['findings'], isA<List<Object?>>());
     });
 
     test('reports invalid config.yaml', () {
@@ -58,7 +83,7 @@ void main() {
       expect(
         report.findings.any(
           (finding) =>
-              finding.section == 'Config validation' &&
+              finding.section == 'Configuration' &&
               finding.message.contains('Not connected to "anthropic"'),
         ),
         isTrue,
@@ -232,7 +257,10 @@ providers:
       expect(report.hasErrors, isFalse);
       expect(
         report.findings.any(
-          (f) => f.section == 'Catalog' && f.severity == DoctorSeverity.ok,
+          (f) =>
+              f.section == 'Configuration' &&
+              f.severity == DoctorSeverity.ok &&
+              f.message.contains('models.yaml parsed'),
         ),
         isTrue,
       );

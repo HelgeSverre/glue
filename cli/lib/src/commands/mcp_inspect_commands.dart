@@ -1,10 +1,8 @@
 /// `glue mcp list|tools` — read-only views of the configured servers.
-///
-/// Everything printed here comes from `config.yaml`; live pool state is only
-/// available inside a session (`/mcp …`).
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
@@ -13,10 +11,23 @@ import 'package:glue_strategies/glue_strategies.dart';
 
 import 'package:glue/src/commands/command_helpers.dart';
 import 'package:glue/src/commands/config_command.dart' show userConfigPath;
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue/src/commands/mcp_list_format.dart';
 import 'package:glue/src/commands/mcp_tools_format.dart';
+import 'package:glue/src/terminal/brand.dart';
+import 'package:glue/src/terminal/tty_style.dart';
+
+const _jsonEncoder = JsonEncoder.withIndent('  ');
 
 class McpToolsCommand extends Command<int> {
+  McpToolsCommand() {
+    argParser.addFlag(
+      'json',
+      negatable: false,
+      help: 'Emit discovered MCP tools as JSON instead of styled text.',
+    );
+  }
+
   @override
   String get name => 'tools';
 
@@ -25,17 +36,28 @@ class McpToolsCommand extends Command<int> {
       'List tools advertised by configured MCP servers (one-shot).';
 
   @override
-  String get invocation => 'glue mcp tools [<server>]';
+  String get invocation => 'glue mcp tools [<server>] [--json]';
 
   @override
   Future<int> run() async {
     final argResults = this.argResults!;
+    final asJson = argResults.flag('json');
+    final errAnsi = stderrSupportsAnsi();
     if (argResults.rest.length > 1) {
-      stderr.writeln('Usage: glue mcp tools [<server>]');
-      return 1;
+      if (asJson) {
+        writeJsonError(
+          'Usage: glue mcp tools [<server>]',
+          exitCode: ExitCodes.usage,
+        );
+      } else {
+        stderr.writeln(
+          cliError('Usage: glue mcp tools [<server>]', ansiEnabled: errAnsi),
+        );
+      }
+      return ExitCodes.usage;
     }
 
-    final config = safeLoadConfig();
+    final config = safeLoadConfig(asJson: asJson);
     if (config == null) return 1;
 
     final selected = argResults.rest.isEmpty
@@ -46,32 +68,39 @@ class McpToolsCommand extends Command<int> {
 
     if (argResults.rest.isNotEmpty && selected.isEmpty) {
       final serverId = argResults.rest.single;
-      stderr.writeln(
-        'Server "$serverId" is not in your config. Known: '
-        '${config.mcp.servers.map((s) => s.id).join(", ")}.',
-      );
+      final msg =
+          'Server "$serverId" is not in your config. Known: '
+          '${config.mcp.servers.map((s) => s.id).join(", ")}.';
+      if (asJson) {
+        writeJsonError(msg);
+      } else {
+        stderr.writeln(cliError(msg, ansiEnabled: errAnsi));
+      }
       return 1;
     }
 
-    // Single-server form preserves the legacy "disabled → error" UX so
-    // scripts can still treat it as a hard failure.
     if (argResults.rest.isNotEmpty && !selected.single.enabled) {
       final serverId = selected.single.id;
-      stderr.writeln(
-        'Server "$serverId" is disabled — enable it with '
-        '"glue mcp enable $serverId" before listing its tools.',
-      );
+      final msg =
+          'Server "$serverId" is disabled — enable it with '
+          '"glue mcp enable $serverId" before listing its tools.';
+      if (asJson) {
+        writeJsonError(msg);
+      } else {
+        stderr.writeln(cliError(msg, ansiEnabled: errAnsi));
+      }
       return 1;
     }
 
     if (selected.isEmpty) {
-      stdout.writeln(formatMcpToolsByServer(const []));
+      if (asJson) {
+        stdout.writeln(_jsonEncoder.convert({'servers': const <Object>[]}));
+      } else {
+        stdout.writeln(formatMcpToolsByServer(const []));
+      }
       return 0;
     }
 
-    // Pool is built from `selected` (not just enabled) so the snapshots
-    // we read back cover every server we plan to print — disabled ones
-    // included. `connectAll()` skips disabled specs internally.
     final pool = McpClientPool(
       config: McpConfig(servers: selected),
       credentials: config.credentials,
@@ -90,8 +119,7 @@ class McpToolsCommand extends Command<int> {
             .first
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
-        // Print whatever we got; servers still pending will show as
-        // connecting/dead per their last snapshot.
+        // Print whatever snapshots are available after the timeout.
       }
     }
 
@@ -100,13 +128,29 @@ class McpToolsCommand extends Command<int> {
         .whereType<McpServerSnapshot>()
         .map(listingFromSnapshot)
         .toList();
-    stdout.writeln(formatMcpToolsByServer(listings));
+    if (asJson) {
+      stdout.writeln(
+        _jsonEncoder.convert({
+          'servers': [for (final l in listings) l.toJson()],
+        }),
+      );
+    } else {
+      stdout.writeln(formatMcpToolsByServer(listings));
+    }
     await pool.close();
     return 0;
   }
 }
 
 class McpListCommand extends Command<int> {
+  McpListCommand() {
+    argParser.addFlag(
+      'json',
+      negatable: false,
+      help: 'Emit configured MCP servers as JSON instead of styled text.',
+    );
+  }
+
   @override
   String get name => 'list';
 
@@ -115,7 +159,8 @@ class McpListCommand extends Command<int> {
 
   @override
   Future<int> run() async {
-    final config = safeLoadConfig();
+    final asJson = argResults!.flag('json');
+    final config = safeLoadConfig(asJson: asJson);
     if (config == null) return 1;
 
     final rows = config.mcp.servers
@@ -125,12 +170,20 @@ class McpListCommand extends Command<int> {
             kind: switch (spec) {
               McpStdioServerSpec() => 'stdio',
               McpUrlServerSpec(:final isWebSocket) =>
-                isWebSocket ? 'websocket' : 'http+sse',
+                isWebSocket ? 'websocket' : 'http',
             },
             enabled: spec.enabled,
           ),
         )
         .toList();
+    if (asJson) {
+      stdout.writeln(
+        _jsonEncoder.convert({
+          'servers': [for (final r in rows) r.toJson()],
+        }),
+      );
+      return 0;
+    }
     stdout.writeln(
       formatMcpServerList(
         rows,
@@ -140,5 +193,3 @@ class McpListCommand extends Command<int> {
     return 0;
   }
 }
-
-// ─── auth subcommands ──────────────────────────────────────────────────────

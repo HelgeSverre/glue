@@ -1,4 +1,7 @@
 import 'package:glue/src/generated/build_info_generated.dart';
+import 'package:glue/src/rendering/columns.dart';
+import 'package:glue/src/terminal/brand.dart';
+import 'package:glue/src/terminal/tty_style.dart';
 
 /// Build metadata for `glue --version` and the debug banner.
 ///
@@ -38,26 +41,40 @@ class BuildInfo {
     return parts.join(', ');
   }
 
-  /// Multi-line detailed report for `--version` / debug banners.
-  static String details({String? appVersion}) {
-    final buffer = StringBuffer();
-    if (appVersion != null) {
-      buffer.writeln('glue v$appVersion');
-    }
+  /// Machine-readable version payload for `glue --version --json`.
+  static Map<String, Object?> toJson({required String appVersion}) => {
+    'version': appVersion,
+    'commit': gitSha.isEmpty ? null : '$gitSha$gitDirty',
+    'dirty': gitDirty.isNotEmpty,
+    'built_at': buildTime.isEmpty ? null : buildTime,
+    'built_by': builtBy.isEmpty ? null : builtBy,
+  };
+
+  /// Multi-line detailed report for `glue --version --debug`.
+  static String details({String? appVersion, bool? ansiEnabled}) {
+    final ansi = ansiEnabled ?? stdoutSupportsAnsi();
+    final rows = <List<String>>[];
     if (!isReleaseBuild) {
-      buffer.writeln('build: dev (no metadata injected)');
-      return buffer.toString().trimRight();
+      rows.add(['build', 'dev (no metadata injected)']);
+    } else {
+      if (gitSha.isNotEmpty) rows.add(['commit', '$gitSha$gitDirty']);
+      if (buildTime.isNotEmpty) rows.add(['built', buildTime]);
+      if (builtBy.isNotEmpty) rows.add(['by', builtBy]);
     }
-    if (gitSha.isNotEmpty) {
-      buffer.writeln('commit: $gitSha$gitDirty');
-    }
-    if (buildTime.isNotEmpty) {
-      buffer.writeln('built:  $buildTime');
-    }
-    if (builtBy.isNotEmpty) {
-      buffer.writeln('by:     $builtBy');
-    }
-    return buffer.toString().trimRight();
+
+    final table = formatColumns(
+      rows,
+      styles: [
+        (s) => styledOrPlain(s, (st) => st.bold, ansiEnabled: ansi),
+        (s) => styledOrPlain(s, (st) => st.gray, ansiEnabled: ansi),
+      ],
+    );
+    if (appVersion == null) return table;
+    return [
+      cliHeader('glue', meta: 'v$appVersion', ansiEnabled: ansi),
+      '',
+      table,
+    ].join('\n');
   }
 
   BuildInfo._();

@@ -1,6 +1,5 @@
-/// Formatter for `glue mcp list` — shape mirrors `mcp_tools_format.dart`.
-/// Takes a list of simple value rows so the command stays thin and the
-/// output is unit-testable without a real config.
+/// Formatter for `glue mcp list` — thin-rule headered table matching
+/// `glue catalog show` and `glue session list`.
 library;
 
 import 'package:glue/src/rendering/columns.dart';
@@ -16,6 +15,12 @@ class McpServerListRow {
   final String id;
   final String kind;
   final bool enabled;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'transport': kind,
+    'enabled': enabled,
+  };
 }
 
 String formatMcpServerList(
@@ -28,42 +33,45 @@ String formatMcpServerList(
   if (rows.isEmpty) {
     return [
       'No MCP servers configured.',
-      'Add a server under `mcp.servers:` in $configPath.',
+      cliHint(
+        'Run glue mcp add <id> --transport stdio|http ... (or edit mcp.servers in $configPath).',
+        ansiEnabled: ansi,
+      ),
     ].join('\n');
   }
 
-  final dot = ansi ? '$brandDot ' : '';
-  final header =
-      '$dot${styledOrPlain('MCP servers', (s) => s.bold, ansiEnabled: ansi)}';
-
-  final table = formatColumns(
-    [
+  final table = formatHeaderedTable(
+    headers: const ['SERVER', 'TRANSPORT', 'STATUS'],
+    rows: [
       for (final r in rows) [r.id, r.kind, _stateCell(r, ansi: ansi)],
     ],
     styles: [
       (value) => styledOrPlain(value, (s) => s.bold, ansiEnabled: ansi),
       (value) => styledOrPlain(value, (s) => s.gray, ansiEnabled: ansi),
     ],
+    ansiEnabled: ansi,
   );
 
   return [
-    header,
+    cliHeader('MCP servers', ansiEnabled: ansi),
+    '',
     table,
     '',
-    styledOrPlain(
-      'Use `/mcp` inside a Glue session for live connection state.',
-      (s) => s.gray,
+    cliHint(
+      'Use /mcp inside a Glue session for live connection state.',
       ansiEnabled: ansi,
     ),
   ].join('\n');
 }
 
 String _stateCell(McpServerListRow row, {required bool ansi}) {
-  final marker = ansi ? '${row.enabled ? markerOk : markerInfo} ' : '';
+  final marker = row.enabled
+      ? markerOkFor(ansiEnabled: ansi)
+      : markerInfoFor(ansiEnabled: ansi);
   final label = styledOrPlain(
     row.enabled ? 'enabled' : 'disabled',
     row.enabled ? (s) => s.green : (s) => s.gray,
     ansiEnabled: ansi,
   );
-  return '$marker$label';
+  return '$marker $label';
 }

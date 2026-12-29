@@ -5,19 +5,21 @@ import 'package:glue/src/terminal/tty_style.dart';
 
 String formatSetupCheck({required String home, bool? ansiEnabled}) {
   final ansi = ansiEnabled ?? stdoutSupportsAnsi();
-  final dot = ansi ? '$brandDot ' : '';
-  final ok = ansi ? '$markerOk ' : '';
-  final info = ansi ? '$markerInfo ' : '';
+  final ok = markerOkFor(ansiEnabled: ansi);
+  final info = markerInfoFor(ansiEnabled: ansi);
+  final acpNote =
+      '  $info ${styledOrPlain('Set one provider credential before using', (s) => s.gray, ansiEnabled: ansi)} '
+      '${styledOrPlain('glue acp', (s) => s.bold, ansiEnabled: ansi)}'
+      '${styledOrPlain(':', (s) => s.gray, ansiEnabled: ansi)}';
   return [
-    '$dot${styledOrPlain('Glue setup', (s) => s.bold, ansiEnabled: ansi)}',
-    '  ${styledOrPlain('Configuration home:', (s) => s.gray, ansiEnabled: ansi)} $home',
+    cliHeader('Glue setup', meta: home, ansiEnabled: ansi),
     '',
-    '  ${ok}Run ${styledOrPlain('glue config init', (s) => s.bold, ansiEnabled: ansi)}',
-    '  ${ok}Run ${styledOrPlain('glue doctor', (s) => s.bold, ansiEnabled: ansi)}',
+    '  $ok Run ${styledOrPlain('glue config init', (s) => s.bold, ansiEnabled: ansi)}',
+    '  $ok Run ${styledOrPlain('glue doctor', (s) => s.bold, ansiEnabled: ansi)}',
     '',
-    '  $info${styledOrPlain('Set one model provider credential before using `glue acp`.', (s) => s.gray, ansiEnabled: ansi)}',
+    acpNote,
     '    export ANTHROPIC_API_KEY=...',
     '    export OPENAI_API_KEY=...',
-    '    or choose GitHub Copilot in the interactive UI.',
+    '    ${styledOrPlain('or run /provider add in the TUI or Web UI.', (s) => s.gray, ansiEnabled: ansi)}',
   ].join('\n');
 }

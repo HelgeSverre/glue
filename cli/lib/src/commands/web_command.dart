@@ -128,10 +128,7 @@ class WebCommand extends Command<int> {
         : address.host;
     final url = 'http://$displayHost:$boundPort/?token=${webHost.sessionToken}';
 
-    stdout.writeln(
-      '$brandDot ${styledOrPlain('glue web', (s) => s.bold)}  '
-      '${styledOrPlain('local web workspace', (s) => s.gray)}',
-    );
+    stdout.writeln(cliHeader('glue web', meta: 'local web workspace'));
     stdout.writeln();
     stdout.writeln(
       '  $markerOk ${styledOrPlain('url  ', (s) => s.gray)}  $url',

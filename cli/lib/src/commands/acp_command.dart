@@ -194,25 +194,32 @@ class AcpCommand extends Command<int> {
         'ws://${address.host}:$boundPort'
         '${wsPath == '*' ? '' : wsPath}';
     // stderr is the human banner channel here because stdout is reserved
-    // for the ACP/JSON-RPC stream. styledOrPlain still suppresses ANSI when
-    // stderr is captured (no TTY) or NO_COLOR is set.
+    // for the ACP/JSON-RPC stream. Check stderr's TTY status directly so
+    // piped stdout doesn't drop stderr styling and `2>err.log` stays clean.
+    final errAnsi = stderrSupportsAnsi();
     stderr.writeln(
-      '$brandDot ${styledOrPlain('glue acp', (s) => s.bold)} '
-      '${styledOrPlain('ACP over WebSocket', (s) => s.gray)}',
+      cliHeader('glue acp', meta: 'ACP over WebSocket', ansiEnabled: errAnsi),
     );
-    stderr.writeln('  $markerOk ${styledOrPlain('url ', (s) => s.gray)} $url');
+    stderr.writeln();
+    stderr.writeln(
+      '  ${markerOkFor(ansiEnabled: errAnsi)} '
+      '${styledOrPlain('url ', (s) => s.gray, ansiEnabled: errAnsi)}  $url',
+    );
     if (httpHost.bearerToken != null) {
       stderr.writeln(
-        '  $markerWarn ${styledOrPlain('auth', (s) => s.gray)} '
-        '${styledOrPlain('bearer token required', (s) => s.yellow)}',
+        '  ${markerWarnFor(ansiEnabled: errAnsi)} '
+        '${styledOrPlain('auth', (s) => s.gray, ansiEnabled: errAnsi)}  '
+        '${styledOrPlain('bearer token required', (s) => s.yellow, ansiEnabled: errAnsi)}',
       );
     }
     stderr.writeln(
-      '  $markerInfo ${styledOrPlain('docs', (s) => s.gray)} '
+      '  ${markerInfoFor(ansiEnabled: errAnsi)} '
+      '${styledOrPlain('docs', (s) => s.gray, ansiEnabled: errAnsi)}  '
       'https://getglue.dev/docs/advanced/acp-server',
     );
     stderr.writeln(
-      '  $markerInfo ${styledOrPlain('stop', (s) => s.gray)} Ctrl+C',
+      '  ${markerInfoFor(ansiEnabled: errAnsi)} '
+      '${styledOrPlain('stop', (s) => s.gray, ansiEnabled: errAnsi)}  Ctrl+C',
     );
 
     // Run until SIGINT.

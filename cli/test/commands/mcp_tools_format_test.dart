@@ -21,10 +21,10 @@ void main() {
         ),
       ]);
       final lines = result.split('\n');
-      expect(lines.first, contains('fs'));
-      expect(result, contains('  read — Read a file'));
+      expect(lines.first, '● MCP tools');
+      expect(result, contains('fs  2 tools'));
+      expect(result, contains('  read   Read a file'));
       expect(result, contains('  write'));
-      // The bare 'write' line shouldn't have an em-dash since no description.
       expect(result, isNot(contains('write —')));
     });
 
@@ -136,9 +136,7 @@ void main() {
       });
     });
 
-    test('default (ansiEnabled omitted, no TTY in dart test) stays plain', () {
-      // Sanity: in the dart-test runner there is no TTY, so by default the
-      // formatter must not emit ANSI sequences.
+    test('default (ansiEnabled omitted, no TTY in dart test) stays plain with glyphs', () {
       final result = formatMcpToolsByServer(const [
         McpServerToolListing(
           id: 'fs',
@@ -147,9 +145,24 @@ void main() {
         ),
       ]);
       expect(result, isNot(contains('\x1b[')));
-      // brandDot itself is plain '●' when ANSI is off; we don't *forbid* it
-      // appearing, but the previous default output didn't include it.
-      expect(result, isNot(startsWith(brandDot)));
+      expect(result, startsWith('$brandDot MCP tools'));
+    });
+
+    test('needsAuth hints CLI command on CLI and slash command in TUI', () {
+      const listings = [
+        McpServerToolListing(
+          id: 'linear',
+          status: McpServerListingStatus.needsAuth,
+        ),
+      ];
+      expect(
+        formatMcpToolsByServer(listings, ansiEnabled: false, isCli: true),
+        contains('glue mcp auth login linear'),
+      );
+      expect(
+        formatMcpToolsByServer(listings, ansiEnabled: false, isCli: false),
+        contains('/mcp auth login linear'),
+      );
     });
 
     test('two connected servers → two grouped blocks in input order', () {

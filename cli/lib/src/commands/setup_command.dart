@@ -14,11 +14,12 @@ class SetupCheckResult {
 
 Future<SetupCheckResult> runGlueSetupCheckForTest({
   Map<String, String>? environment,
+  bool ansiEnabled = false,
 }) async {
   final home = resolveGlueDir(vars: environment ?? Environment.detect().vars);
   return SetupCheckResult(
     exitCode: 0,
-    stdout: formatSetupCheck(home: home, ansiEnabled: false),
+    stdout: formatSetupCheck(home: home, ansiEnabled: ansiEnabled),
   );
 }
 
@@ -40,8 +41,8 @@ class SetupCommand extends Command<int> {
 
   @override
   Future<int> run() async {
-    final result = await runGlueSetupCheckForTest();
-    stdout.writeln(result.stdout);
-    return result.exitCode;
+    final home = resolveGlueDir(vars: Environment.detect().vars);
+    stdout.writeln(formatSetupCheck(home: home));
+    return 0;
   }
 }

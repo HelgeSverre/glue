@@ -37,5 +37,24 @@ void main() {
         expect(markerInfo, equals('·'));
       },
     );
+
+    test('parameterized helpers honor explicit ansiEnabled overrides', () {
+      expect(brandDotFor(ansiEnabled: false), equals('●'));
+      expect(brandDotFor(ansiEnabled: true), contains('\x1b['));
+      expect(markerOkFor(ansiEnabled: false), equals('✓'));
+      expect(markerOkFor(ansiEnabled: true), contains('\x1b['));
+      expect(
+        cliHeader('Glue catalog', meta: 'v1', ansiEnabled: false),
+        equals('● Glue catalog  v1'),
+      );
+      expect(
+        cliHeader('Glue catalog', meta: 'v1', ansiEnabled: true),
+        contains('\x1b['),
+      );
+      expect(
+        cliOk('Saved', detail: '/tmp/x', ansiEnabled: false),
+        equals('✓ Saved  /tmp/x'),
+      );
+    });
   });
 }

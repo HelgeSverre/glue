@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:glue/src/terminal/brand.dart';
+import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue_harness/glue_harness.dart';
 
 enum ConfigInitStatus { created, overwritten, exists }
@@ -30,8 +33,6 @@ ConfigInitResult initUserConfig(Environment environment, {bool force = false}) {
   if (existed && !force) {
     return ConfigInitResult(status: ConfigInitStatus.exists, path: path);
   }
-  // Atomic write so a kill mid-write can't leave a truncated config.yaml —
-  // matters most for `--force`, which overwrites a working file (L8).
   atomicWrite(file, buildConfigTemplate());
   return ConfigInitResult(
     status: existed ? ConfigInitStatus.overwritten : ConfigInitStatus.created,
@@ -98,6 +99,7 @@ class ConfigInitCommand extends Command<int> {
 
   @override
   Future<int> run() async {
+    final errAnsi = stderrSupportsAnsi();
     final ConfigInitResult result;
     try {
       result = initUserConfig(
@@ -105,17 +107,32 @@ class ConfigInitCommand extends Command<int> {
         force: argResults!.flag('force'),
       );
     } on FileSystemException catch (e) {
-      stderr.writeln('Failed to write config: ${e.message}');
-      if (e.path != null) {
-        stderr.writeln(e.path);
-      }
+      stderr.writeln(
+        cliError(
+          'Failed to write config: ${e.message}',
+          detail: e.path,
+          ansiEnabled: errAnsi,
+        ),
+      );
       return 1;
     }
     if (result.status == ConfigInitStatus.exists) {
-      stderr.writeln(result.message);
+      stderr.writeln(
+        cliWarn(
+          'Config already exists',
+          detail: result.path,
+          ansiEnabled: errAnsi,
+        ),
+      );
+      stderr.writeln(
+        cliHint('Pass --force to overwrite it.', ansiEnabled: errAnsi),
+      );
       return 1;
     }
-    stdout.writeln(result.message);
+    final label = result.status == ConfigInitStatus.overwritten
+        ? 'Overwrote config template'
+        : 'Created config template';
+    stdout.writeln(cliOk(label, detail: result.path));
     return 0;
   }
 }
@@ -135,6 +152,14 @@ class ConfigPathCommand extends Command<int> {
 }
 
 class ConfigValidateCommand extends Command<int> {
+  ConfigValidateCommand() {
+    argParser.addFlag(
+      'json',
+      negatable: false,
+      help: 'Emit validation status as JSON instead of styled text.',
+    );
+  }
+
   @override
   String get name => 'validate';
 
@@ -143,12 +168,24 @@ class ConfigValidateCommand extends Command<int> {
 
   @override
   Future<int> run() async {
-    final result = validateUserConfig(Environment.detect());
+    final asJson = argResults!.flag('json');
+    final env = Environment.detect();
+    final result = validateUserConfig(env);
+    if (asJson) {
+      stdout.writeln(
+        const JsonEncoder.withIndent('  ').convert({
+          'ok': result.ok,
+          'path': env.configYamlPath,
+          if (!result.ok) 'error': result.message,
+        }),
+      );
+      return result.ok ? 0 : 1;
+    }
     if (result.ok) {
-      stdout.writeln(result.message);
+      stdout.writeln(cliOk('Config valid', detail: env.configYamlPath));
       return 0;
     }
-    stderr.writeln(result.message);
+    stderr.writeln(cliError(result.message, ansiEnabled: stderrSupportsAnsi()));
     return 1;
   }
 }

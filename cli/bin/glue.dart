@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
@@ -16,6 +17,8 @@ import 'package:glue/src/commands/session_command.dart';
 import 'package:glue/src/commands/setup_command.dart';
 import 'package:glue/src/commands/trace_command.dart';
 import 'package:glue/src/commands/web_command.dart';
+import 'package:glue/src/terminal/brand.dart';
+import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue/src/terminal/where_report.dart';
 import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue_runtimes/daytona.dart';
@@ -81,8 +84,8 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
   GlueCommandRunner()
     : super(
         'glue',
-        '\x1b[38;2;250;204;21m●\x1b[0m \x1b[1mglue\x1b[0m'
-            ' v${AppConstants.version} — $appDescription',
+        '$brandDot ${styledOrPlain('glue', (s) => s.bold)} '
+            '${styledOrPlain('v${AppConstants.version} — $appDescription', (s) => s.gray)}',
       ) {
     argParser
       ..addFlag('version', abbr: 'v', negatable: false, help: 'Print version.')
@@ -146,6 +149,12 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
   String get invocation => '$executableName [options] [prompt]';
 
   @override
+  String get usage => super.usage.replaceAll(
+    RegExp(r'^  completion-script\b.*\n', multiLine: true),
+    '',
+  );
+
+  @override
   bool get enableAutoInstall => false;
 
   @override
@@ -172,7 +181,12 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
   @override
   Future<int?> runCommand(ArgResults topLevelResults) async {
     if (topLevelResults.flag('version')) {
-      if (topLevelResults.flag('debug')) {
+      if (topLevelResults.flag('json')) {
+        stdout.writeln(
+          const JsonEncoder.withIndent('  ')
+              .convert(BuildInfo.toJson(appVersion: AppConstants.version)),
+        );
+      } else if (topLevelResults.flag('debug')) {
         stdout.writeln(BuildInfo.details(appVersion: AppConstants.version));
       } else {
         stdout.writeln('glue v${AppConstants.version} (${BuildInfo.summary})');
@@ -181,7 +195,7 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
     }
 
     if (topLevelResults.flag('where')) {
-      _printWhere();
+      _printWhere(asJson: topLevelResults.flag('json'));
       return 0;
     }
 
@@ -197,8 +211,15 @@ class GlueCommandRunner extends CompletionCommandRunner<int> {
     return super.runCommand(topLevelResults);
   }
 
-  void _printWhere() {
-    stdout.write(buildWhereReport(Environment.detect()));
+  void _printWhere({bool asJson = false}) {
+    final env = Environment.detect();
+    if (asJson) {
+      stdout.writeln(
+        const JsonEncoder.withIndent('  ').convert(buildWhereReportJson(env)),
+      );
+      return;
+    }
+    stdout.write(buildWhereReport(env));
   }
 
   /// Runs one invocation and returns its process exit code.

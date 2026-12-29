@@ -36,17 +36,21 @@ void main() {
         ],
       );
 
-      final output = formatUsageReport(report);
-      expect(output, contains('Token usage'));
-      expect(output, contains('Model:        anthropic/claude-sonnet-4.6'));
-      expect(output, contains('Session:      sess-abc'));
-      expect(output, contains('LLM calls:    7'));
-      expect(output, contains('Total tokens: 22,900'));
+      final output = formatUsageReport(report, ansiEnabled: false);
+      expect(output, contains('● Token usage  anthropic/claude-sonnet-4.6'));
+      expect(output, contains('session'));
+      expect(output, contains('sess-abc'));
+      expect(output, contains('calls'));
+      expect(output, contains('7'));
+      expect(output, contains('22,900'));
       // 18000 / (1300 + 18000) = ~93.3%
-      expect(output, contains('Cache hit:    93.3%'));
+      expect(output, contains('93.3%'));
+      expect(output, contains('ROLE'));
       expect(output, contains('main'));
       expect(output, contains('subagent'));
+      expect(output, contains('total'));
       expect(output, contains('18,000'));
+      expect(output, isNot(contains('┌')));
     });
 
     test('skips the cache hit line when no cache activity occurred', () {
@@ -61,7 +65,7 @@ void main() {
           },
         ],
       );
-      expect(formatUsageReport(report), isNot(contains('Cache hit:')));
+      expect(formatUsageReport(report), isNot(contains('cache hit')));
     });
   });
 }

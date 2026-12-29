@@ -1,4 +1,4 @@
-/// Formatter for `glue trace export` — one-line success plus a hint.
+/// Formatter for `glue trace export` — one-line success plus hints.
 library;
 
 import 'package:glue/src/commands/trace_command.dart';
@@ -8,17 +8,15 @@ import 'package:glue/src/terminal/tty_style.dart';
 String formatTraceExportResult(TraceExportResult result, {bool? ansiEnabled}) {
   final ansi = ansiEnabled ?? stdoutSupportsAnsi();
   final lines = <String>[
-    '$markerOk Wrote trace: ${styledOrPlain(result.outputPath, (s) => s.bold, ansiEnabled: ansi)}',
-    styledOrPlain(
-      '  ${result.spanCount} span${result.spanCount == 1 ? '' : 's'}'
+    cliOk('Wrote trace', detail: result.outputPath, ansiEnabled: ansi),
+    cliHint(
+      '${result.spanCount} span${result.spanCount == 1 ? '' : 's'}'
       '${result.droppedInFlight > 0 ? ', ${result.droppedInFlight} dropped (in-flight)' : ''}'
-      ', ${result.scannedLogFiles.length} log file${result.scannedLogFiles.length == 1 ? '' : 's'} scanned',
-      (s) => s.gray,
+      ' · ${result.scannedLogFiles.length} log file${result.scannedLogFiles.length == 1 ? '' : 's'} scanned',
       ansiEnabled: ansi,
     ),
-    styledOrPlain(
-      '  Open https://profiler.firefox.com and drop the file in.',
-      (s) => s.gray,
+    cliHint(
+      'Open https://profiler.firefox.com and drop the file in.',
       ansiEnabled: ansi,
     ),
   ];

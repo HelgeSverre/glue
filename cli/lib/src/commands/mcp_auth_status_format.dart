@@ -11,13 +11,6 @@ import 'package:glue/src/terminal/tty_style.dart';
 
 enum McpAuthState { stored, missing, notLoggedIn, none }
 
-/// Classifies a server's stored credentials into a `(kind, state)` pair.
-///
-/// The auth kind is read from [spec] (stdio servers are always `none`).
-/// [hasBearer]/[hasOAuth] report whether the corresponding credential is
-/// present in the store. Shared by `glue mcp auth status` and the `/mcp auth
-/// status` slash command so the bearer/oauth → stored/missing mapping lives
-/// in one place.
 (String kind, McpAuthState state) classifyMcpCredential({
   required McpServerSpec spec,
   required bool hasBearer,
@@ -44,45 +37,56 @@ class McpAuthStatusRow {
     required this.state,
   });
   final String id;
-
-  /// Free-form auth kind label: 'bearer' | 'oauth' | 'none'.
   final String kind;
   final McpAuthState state;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'auth_kind': kind,
+    'state': switch (state) {
+      McpAuthState.stored => 'stored',
+      McpAuthState.missing => 'missing',
+      McpAuthState.notLoggedIn => 'not_logged_in',
+      McpAuthState.none => 'none',
+    },
+  };
 }
 
 String formatMcpAuthStatus(List<McpAuthStatusRow> rows, {bool? ansiEnabled}) {
   if (rows.isEmpty) return 'No MCP servers configured.';
   final ansi = ansiEnabled ?? stdoutSupportsAnsi();
-  final dot = ansi ? '$brandDot ' : '';
   return [
-    '$dot${styledOrPlain('MCP credentials', (s) => s.bold, ansiEnabled: ansi)}',
-    formatColumns(
-      [
+    cliHeader('MCP credentials', ansiEnabled: ansi),
+    '',
+    formatHeaderedTable(
+      headers: const ['SERVER', 'AUTH'],
+      rows: [
         for (final r in rows) [r.id, _statusCell(r, ansi: ansi)],
       ],
       styles: [
         (value) => styledOrPlain(value, (s) => s.bold, ansiEnabled: ansi),
       ],
+      ansiEnabled: ansi,
     ),
   ].join('\n');
 }
 
 String _statusCell(McpAuthStatusRow row, {required bool ansi}) {
-  final marker = ansi ? '${_markerFor(row.state)} ' : '';
+  final marker = _markerFor(row.state, ansi: ansi);
   final tag = styledOrPlain(
     _tagFor(row),
     _tagStyleFor(row.state),
     ansiEnabled: ansi,
   );
-  return '$marker$tag';
+  return '$marker $tag';
 }
 
-String _markerFor(McpAuthState s) {
+String _markerFor(McpAuthState s, {required bool ansi}) {
   return switch (s) {
-    McpAuthState.stored => markerOk,
-    McpAuthState.missing => markerWarn,
-    McpAuthState.notLoggedIn => markerWarn,
-    McpAuthState.none => markerInfo,
+    McpAuthState.stored => markerOkFor(ansiEnabled: ansi),
+    McpAuthState.missing => markerWarnFor(ansiEnabled: ansi),
+    McpAuthState.notLoggedIn => markerWarnFor(ansiEnabled: ansi),
+    McpAuthState.none => markerInfoFor(ansiEnabled: ansi),
   };
 }
 

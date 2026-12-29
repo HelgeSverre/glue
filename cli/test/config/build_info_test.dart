@@ -18,15 +18,22 @@ void main() {
     });
 
     test('details contains the build line regardless of metadata', () {
-      final out = BuildInfo.details(appVersion: '9.9.9');
-      expect(out, contains('glue v9.9.9'));
+      final out = BuildInfo.details(appVersion: '9.9.9', ansiEnabled: false);
+      expect(out, contains('● glue  v9.9.9'));
       expect(out, isNotEmpty);
     });
 
     test('details omits version header when null', () {
-      final out = BuildInfo.details();
-      expect(out, isNot(contains('glue v')));
+      final out = BuildInfo.details(ansiEnabled: false);
+      expect(out, isNot(contains('● glue')));
       expect(out, isNotEmpty);
+    });
+
+    test('toJson emits snake_case build metadata', () {
+      final json = BuildInfo.toJson(appVersion: '9.9.9');
+      expect(json['version'], '9.9.9');
+      expect(json.containsKey('built_at'), isTrue);
+      expect(json.containsKey('built_by'), isTrue);
     });
   });
 }

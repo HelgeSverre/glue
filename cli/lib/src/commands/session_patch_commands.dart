@@ -176,8 +176,11 @@ class SessionApplyCommand extends Command<int> {
     final args = argResults!.rest;
     if (args.isEmpty) {
       stderr.writeln(
-        'Usage: glue session apply <id> [--target <dir>] '
-        '[--branch <name>] [--in-place]',
+        cliError(
+          'Usage: glue session apply <id> [--target <dir>] '
+          '[--branch <name>] [--in-place]',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
       );
       return ExitCodes.usage;
     }
@@ -192,17 +195,19 @@ class SessionApplyCommand extends Command<int> {
       inPlace: argResults!.flag('in-place'),
     );
     if (result.ok) {
-      stdout.writeln('$markerOk ${result.message}');
+      final msg = result.message.isEmpty
+          ? 'Applied patch'
+          : '${result.message[0].toUpperCase()}${result.message.substring(1)}';
+      stdout.writeln(cliOk(msg));
       if (result.branch != null) {
-        stdout.writeln(
-          '  ${styledOrPlain('on branch:', (x) => x.gray)} ${result.branch}',
-        );
+        stdout.writeln(cliHint('on branch ${result.branch}'));
       }
       return 0;
     }
-    stderr.writeln(result.message);
+    final errAnsi = stderrSupportsAnsi();
+    stderr.writeln(cliError(result.message, ansiEnabled: errAnsi));
     for (final rej in result.rejectedFiles) {
-      stderr.writeln('  rejection: $rej');
+      stderr.writeln(cliHint('rejection: $rej', ansiEnabled: errAnsi));
     }
     return 1;
   }
@@ -227,7 +232,12 @@ class SessionExportCommand extends Command<int> {
   Future<int> run() async {
     final args = argResults!.rest;
     if (args.isEmpty) {
-      stderr.writeln('Usage: glue session export <id> --to <path>');
+      stderr.writeln(
+        cliError(
+          'Usage: glue session export <id> --to <path>',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
+      );
       return ExitCodes.usage;
     }
     final env = Environment.detect();
@@ -235,15 +245,16 @@ class SessionExportCommand extends Command<int> {
     if (session == null) return 1;
     final patch = session.patchPath;
     if (patch == null) {
-      stderr.writeln('No patch found for session ${args.first}');
+      stderr.writeln(
+        cliError(
+          'No patch found for session "${args.first}".',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
+      );
       return 1;
     }
     final to = argResults!.option('to')!;
     File(patch).copySync(to);
-    // Copy the .meta.json sidecar alongside. The sidecar is always written
-    // as `runtime.<ext>.meta.json`, but a truncated patch is recorded as
-    // `runtime.<ext>.truncated` — strip that suffix or the lookup can
-    // never hit.
     final metaSrc = File(
       '${patch.endsWith('.truncated') ? patch.substring(0, patch.length - '.truncated'.length) : patch}'
       '.meta.json',
@@ -251,7 +262,9 @@ class SessionExportCommand extends Command<int> {
     if (metaSrc.existsSync()) {
       metaSrc.copySync('$to.meta.json');
     }
-    stdout.writeln('$markerOk Copied to ${styledOrPlain(to, (x) => x.bold)}');
+    stdout.writeln(
+      cliOk('Copied patch to ${styledOrPlain(to, (x) => x.bold)}'),
+    );
     return 0;
   }
 }

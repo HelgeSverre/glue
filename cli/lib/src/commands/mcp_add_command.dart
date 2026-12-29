@@ -9,6 +9,7 @@ import 'package:args/command_runner.dart';
 import 'package:glue_harness/glue_harness.dart';
 
 import 'package:glue/src/commands/config_command.dart' show userConfigPath;
+import 'package:glue/src/commands/exit_codes.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 
@@ -97,36 +98,47 @@ class McpAddCommand extends Command<int> {
   @override
   Future<int> run() async {
     final results = argResults!;
+    final errAnsi = stderrSupportsAnsi();
     if (results.rest.isEmpty) {
-      stderr.writeln('Usage: $invocation');
-      return 1;
+      stderr.writeln(cliError('Usage: $invocation', ansiEnabled: errAnsi));
+      return ExitCodes.usage;
     }
     final id = results.rest.first;
     final commandRest = results.rest.skip(1).toList();
 
     if (!_serverIdPattern.hasMatch(id)) {
       stderr.writeln(
-        'Invalid id "$id". Use lowercase letters, digits, "_" and "-" '
-        '(must start with a letter or digit).',
+        cliError(
+          'Invalid id "$id". Use lowercase letters, digits, "_" and "-" '
+          '(must start with a letter or digit).',
+          ansiEnabled: errAnsi,
+        ),
       );
-      return 1;
+      return ExitCodes.usage;
     }
 
     final transport = results.option('transport');
     if (transport == null) {
-      stderr.writeln('--transport is required (stdio | http | ws).');
-      return 1;
+      stderr.writeln(
+        cliError(
+          '--transport is required (stdio | http | ws).',
+          ansiEnabled: errAnsi,
+        ),
+      );
+      return ExitCodes.usage;
     }
 
     final env = Environment.detect();
     final spec = _buildSpec(id, transport, commandRest, results);
-    if (spec == null) return 1; // _buildSpec already printed the reason
+    if (spec == null) {
+      return ExitCodes.usage; // _buildSpec already printed reason
+    }
 
     final writer = McpConfigWriter(userConfigPath(env));
     try {
       writer.addServer(spec, overwrite: results.flag('force'));
     } on ConfigWriteError catch (e) {
-      stderr.writeln(e.message);
+      stderr.writeln(cliError(e.message, ansiEnabled: errAnsi));
       return 1;
     }
 
@@ -135,30 +147,22 @@ class McpAddCommand extends Command<int> {
       McpUrlServerSpec(:final isWebSocket) =>
         isWebSocket ? 'websocket' : 'http',
     };
-    final ansi = stdoutSupportsAnsi();
-    final boldId = styledOrPlain('"$id"', (s) => s.bold, ansiEnabled: ansi);
-    final prefix = ansi ? '$markerOk ' : '';
-    stdout.writeln('${prefix}Added $shape server $boldId.');
+    final boldId = styledOrPlain('"$id"', (s) => s.bold);
+    stdout.writeln(cliOk('Added $shape server $boldId.'));
     final hint = !spec.enabled
-        ? '(disabled — enable with "glue mcp enable $id")'
-        : 'Run "glue" to load it.';
-    stdout.writeln(styledOrPlain(hint, (s) => s.gray, ansiEnabled: ansi));
+        ? 'Disabled — enable with glue mcp enable $id.'
+        : 'Run glue to load it.';
+    stdout.writeln(cliHint(hint));
     if (spec is McpUrlServerSpec && spec.auth is McpBearerAuth) {
       stdout.writeln(
-        styledOrPlain(
-          'Auth set to bearer. Store the token with '
-          '"glue mcp auth set $id --bearer".',
-          (s) => s.gray,
-          ansiEnabled: ansi,
+        cliHint(
+          'Auth set to bearer — store the token with '
+          'glue mcp auth set $id --bearer.',
         ),
       );
     } else if (spec is McpUrlServerSpec && spec.auth is McpOAuthAuth) {
       stdout.writeln(
-        styledOrPlain(
-          'Auth set to OAuth. Sign in with "glue mcp auth login $id".',
-          (s) => s.gray,
-          ansiEnabled: ansi,
-        ),
+        cliHint('Auth set to OAuth — sign in with glue mcp auth login $id.'),
       );
     }
     return 0;

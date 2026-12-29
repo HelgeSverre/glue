@@ -157,7 +157,18 @@ class PrintRunner {
     try {
       final refusal = await request.prepare();
       if (refusal != null) {
-        stderr.writeln(refusal.message);
+        if (request.jsonMode) {
+          stdout.writeln(
+            PrintEnvelope(
+              sessionId: request.session.currentSessionId?.value,
+              model: request.modelId,
+              conversation: const [],
+              error: refusal.message,
+            ).encode(),
+          );
+        } else {
+          stderr.writeln(refusal.message);
+        }
         return refusal.exitCode;
       }
 
@@ -178,7 +189,19 @@ class PrintRunner {
 
       final prompt = request.prompt;
       if ((prompt == null || prompt.isEmpty) && stdinContent == null) {
-        stderr.writeln('Error: --print requires a prompt.');
+        const msg = 'Error: --print requires a prompt.';
+        if (request.jsonMode) {
+          stdout.writeln(
+            PrintEnvelope(
+              sessionId: request.session.currentSessionId?.value,
+              model: request.modelId,
+              conversation: const [],
+              error: msg,
+            ).encode(),
+          );
+        } else {
+          stderr.writeln(msg);
+        }
         return ExitCodes.usage;
       }
 

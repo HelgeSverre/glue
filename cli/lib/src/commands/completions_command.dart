@@ -7,6 +7,8 @@ import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:path/path.dart' as p;
 import 'package:glue/src/commands/exit_codes.dart';
+import 'package:glue/src/terminal/brand.dart';
+import 'package:glue/src/terminal/tty_style.dart';
 
 class CompletionsCommand extends Command<int> {
   CompletionsCommand() {
@@ -70,8 +72,11 @@ class CompletionsInstallCommand extends _CompletionsLeafCommand {
     final shell = resolveShell();
     if (shell == CompletionShell.sh) {
       stderr.writeln(
-        'The "sh" shell has no standard programmable completion system. '
-        'Use --shell bash, zsh, fish, or powershell.',
+        cliError(
+          'The "sh" shell has no standard programmable completion system. '
+          'Use --shell bash, zsh, fish, or powershell.',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
       );
       return ExitCodes.usage;
     }
@@ -79,10 +84,15 @@ class CompletionsInstallCommand extends _CompletionsLeafCommand {
       _installCompletions(glueRunner, shell);
       return 0;
     } on CompletionInstallationException catch (e) {
-      stderr.writeln(e);
+      stderr.writeln(cliError('$e', ansiEnabled: stderrSupportsAnsi()));
       return 1;
     } on Exception catch (e) {
-      stderr.writeln('Failed to install completions: $e');
+      stderr.writeln(
+        cliError(
+          'Failed to install completions: $e',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
+      );
       return 1;
     }
   }
@@ -100,7 +110,10 @@ class CompletionsUninstallCommand extends _CompletionsLeafCommand {
     final shell = resolveShell();
     if (shell == CompletionShell.sh) {
       stderr.writeln(
-        'The "sh" shell has no standard programmable completion system.',
+        cliError(
+          'The "sh" shell has no standard programmable completion system.',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
       );
       return ExitCodes.usage;
     }
@@ -108,10 +121,15 @@ class CompletionsUninstallCommand extends _CompletionsLeafCommand {
       _uninstallCompletions(glueRunner, shell);
       return 0;
     } on CompletionUninstallationException catch (e) {
-      stderr.writeln(e);
+      stderr.writeln(cliError('$e', ansiEnabled: stderrSupportsAnsi()));
       return 1;
     } on Exception catch (e) {
-      stderr.writeln('Failed to uninstall completions: $e');
+      stderr.writeln(
+        cliError(
+          'Failed to uninstall completions: $e',
+          ansiEnabled: stderrSupportsAnsi(),
+        ),
+      );
       return 1;
     }
   }
@@ -259,10 +277,10 @@ void _installZshCompletion(CompletionCommandRunner<int> runner) {
   scriptFile.writeAsStringSync(zshCompletionScript(executableName));
   _removeLegacyZshCompletion(runner);
 
-  stdout.writeln('Installed zsh completion: ${scriptFile.path}');
+  stdout.writeln(cliOk('Installed zsh completion', detail: scriptFile.path));
   if (needsFpathHint) {
-    stdout.writeln('Add to ~/.zshrc, before compinit runs:');
-    stdout.writeln('  fpath=(${dir.path} \$fpath)');
+    stdout.writeln(cliHint('Add to ~/.zshrc, before compinit runs:'));
+    stdout.writeln(cliHint('  fpath=(${dir.path} \$fpath)'));
   }
 }
 
@@ -277,7 +295,7 @@ void _uninstallZshCompletion(CompletionCommandRunner<int> runner) {
     scriptFile.deleteSync();
   }
   _removeLegacyZshCompletion(runner);
-  stdout.writeln('Uninstalled zsh completion: ${scriptFile.path}');
+  stdout.writeln(cliOk('Uninstalled zsh completion', detail: scriptFile.path));
 }
 
 /// Clears a completion installed the old way (a `cli_completion` script sourced
@@ -319,7 +337,7 @@ void _installFishCompletion(String executableName) {
   completionsDir.createSync(recursive: true);
   final scriptFile = File(p.join(completionsDir.path, '$executableName.fish'));
   scriptFile.writeAsStringSync(_fishCompletionScript(executableName));
-  stdout.writeln('Installed fish completion: ${scriptFile.path}');
+  stdout.writeln(cliOk('Installed fish completion', detail: scriptFile.path));
 }
 
 void _uninstallFishCompletion(String executableName) {
@@ -330,7 +348,7 @@ void _uninstallFishCompletion(String executableName) {
   if (scriptFile.existsSync()) {
     scriptFile.deleteSync();
   }
-  stdout.writeln('Uninstalled fish completion: ${scriptFile.path}');
+  stdout.writeln(cliOk('Uninstalled fish completion', detail: scriptFile.path));
 }
 
 void _installPowerShellCompletion(String executableName) {
@@ -354,8 +372,10 @@ void _installPowerShellCompletion(String executableName) {
       'if (Test-Path ${_psSingleQuoted(scriptFile.path)}) { . ${_psSingleQuoted(scriptFile.path)} }';
   _upsertManagedBlock(profileFile, startMarker, endMarker, sourceLine);
 
-  stdout.writeln('Installed PowerShell completion: ${scriptFile.path}');
-  stdout.writeln('Updated PowerShell profile: ${profileFile.path}');
+  stdout.writeln(
+    cliOk('Installed PowerShell completion', detail: scriptFile.path),
+  );
+  stdout.writeln(cliHint('Updated PowerShell profile: ${profileFile.path}'));
 }
 
 void _uninstallPowerShellCompletion(String executableName) {
@@ -377,7 +397,9 @@ void _uninstallPowerShellCompletion(String executableName) {
     _removeManagedBlock(profileFile, startMarker, endMarker);
   }
 
-  stdout.writeln('Uninstalled PowerShell completion: ${scriptFile.path}');
+  stdout.writeln(
+    cliOk('Uninstalled PowerShell completion', detail: scriptFile.path),
+  );
 }
 
 String _homeDirectory() {

@@ -108,11 +108,12 @@ class McpSlashCommand extends SlashCommand {
     if (args.isEmpty) {
       return formatMcpToolsByServer(
         ctx.mcpPool.servers.map(listingFromSnapshot),
+        isCli: false,
       );
     }
     final s = ctx.mcpPool.server(args.single);
     if (s == null) return 'Server "${args.single}" is not in your config.';
-    return formatMcpToolsByServer([listingFromSnapshot(s)]);
+    return formatMcpToolsByServer([listingFromSnapshot(s)], isCli: false);
   }
 
   String _reconnect(List<String> args) {

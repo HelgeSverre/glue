@@ -12,6 +12,8 @@ import 'package:glue/src/commands/config_command.dart';
 
 import 'package:glue/src/doctor/doctor.dart';
 
+const _configSection = 'Configuration';
+
 void checkConfigYaml(List<DoctorFinding> findings, String path) {
   final file = File(path);
   if (!file.existsSync()) return;
@@ -20,7 +22,7 @@ void checkConfigYaml(List<DoctorFinding> findings, String path) {
     if (yaml != null && yaml is! YamlMap) {
       addFinding(
         findings,
-        'Config file',
+        _configSection,
         DoctorSeverity.error,
         'config.yaml root must be a mapping',
         path: path,
@@ -29,7 +31,7 @@ void checkConfigYaml(List<DoctorFinding> findings, String path) {
     }
     addFinding(
       findings,
-      'Config file',
+      _configSection,
       DoctorSeverity.ok,
       'config.yaml parsed',
       path: path,
@@ -37,7 +39,7 @@ void checkConfigYaml(List<DoctorFinding> findings, String path) {
   } on Object catch (e) {
     addFinding(
       findings,
-      'Config file',
+      _configSection,
       DoctorSeverity.error,
       'config.yaml parse failed: $e',
       path: path,
@@ -47,13 +49,13 @@ void checkConfigYaml(List<DoctorFinding> findings, String path) {
 
 void checkCredentialsJson(List<DoctorFinding> findings, String path) {
   if (!File(path).existsSync()) return;
-  final decoded = parseJsonObject(findings, 'Credentials', path);
+  final decoded = parseJsonObject(findings, _configSection, path);
   if (decoded == null) return;
   final providers = decoded['providers'];
   if (providers != null && providers is! Map) {
     addFinding(
       findings,
-      'Credentials',
+      _configSection,
       DoctorSeverity.error,
       'credentials.json providers must be an object',
       path: path,
@@ -62,7 +64,7 @@ void checkCredentialsJson(List<DoctorFinding> findings, String path) {
   }
   addFinding(
     findings,
-    'Credentials',
+    _configSection,
     DoctorSeverity.ok,
     'credentials.json parsed',
     path: path,
@@ -72,11 +74,11 @@ void checkCredentialsJson(List<DoctorFinding> findings, String path) {
 void checkCatalogFiles(List<DoctorFinding> findings, Environment environment) {
   checkCatalog(
     findings,
-    'Catalog',
+    _configSection,
     environment.modelsYamlPath,
     allowPartial: true,
   );
-  checkCatalog(findings, 'Catalog cache', environment.catalogCachePath);
+  checkCatalog(findings, _configSection, environment.catalogCachePath);
 }
 
 void checkCatalog(
@@ -122,23 +124,16 @@ void checkConfigValidation(
   final result = validateUserConfig(environment);
   addFinding(
     findings,
-    'Config validation',
+    _configSection,
     result.ok ? DoctorSeverity.ok : DoctorSeverity.error,
-    result.message,
+    result.ok ? 'Config valid' : result.message,
     path: environment.configYamlPath,
   );
 }
 
 /// Catalog-only check: does the active model declare the `tools`
 /// capability? When it doesn't, the agent loop will start in chat-only
-/// mode (soft fallback in `ServiceLocator`). Surface as an info finding
-/// — not an error — so `glue doctor` exits 0 and the user is just told
-/// what to expect.
-///
-/// Uncatalogued tags fall through to the runtime catch in
-/// `AgentCore` (`ToolsNotSupportedException` → same end state); doctor
-/// stays silent for them since the catalog is the only source of truth
-/// at diagnostic time.
+/// mode (soft fallback in `ServiceLocator`).
 void checkAgentModelTools(
   List<DoctorFinding> findings,
   Environment environment,
@@ -147,8 +142,7 @@ void checkAgentModelTools(
   try {
     config = GlueConfig.load(environment: environment);
   } on Object {
-    // Config-load failures already surface in the Config validation
-    // section above; don't double-report.
+    // Config-load failures already surface in the Configuration section above.
     return;
   }
   final ref = config.activeModel;
@@ -166,9 +160,6 @@ void checkAgentModelTools(
 }
 
 void checkObservability(List<DoctorFinding> findings, Environment environment) {
-  // Pull effective observability settings from the loaded config when possible.
-  // If the config cannot be loaded (e.g. legacy-shape YAML), fall back to the
-  // default observability settings so the section still renders useful paths.
   ObservabilityConfig observability;
   try {
     final config = GlueConfig.load(environment: environment);
@@ -183,7 +174,7 @@ void checkObservability(List<DoctorFinding> findings, Environment environment) {
       addFinding(findings, section, severity, message, path: path);
 
   add(DoctorSeverity.info, 'debug: ${observability.debug ? 'on' : 'off'}');
-  add(DoctorSeverity.info, 'Log directory: $logsDir', path: logsDir);
+  add(DoctorSeverity.info, 'Log directory', path: logsDir);
 
   final otel = observability.otel;
   add(
@@ -213,7 +204,7 @@ void checkObservability(List<DoctorFinding> findings, Environment environment) {
     add(
       DoctorSeverity.info,
       'Export a session as a Firefox Profiler trace: '
-      '`glue trace export <sessionId>` (or `--latest`).',
+      'glue trace export <sessionId> (or --latest).',
     );
   }
 
@@ -250,7 +241,7 @@ void checkPath(
     findings,
     section,
     exists ? DoctorSeverity.ok : DoctorSeverity.warning,
-    exists ? '$label exists' : '$label missing',
+    exists ? label : '$label missing',
     path: path,
   );
 }

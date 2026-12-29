@@ -98,7 +98,7 @@ void main() {
         // 5. remove
         r = await _runGlue(['mcp', 'remove', 'demo'], glueHome: dir.path);
         expect(r.exitCode, 0);
-        expect(r.stdout.toString(), contains("Removed server 'demo'"));
+        expect(r.stdout.toString(), contains('Removed server "demo"'));
         final after = File('${dir.path}/config.yaml').readAsStringSync();
         expect(after, isNot(contains('demo:')));
       },
@@ -118,7 +118,7 @@ void main() {
         '--',
         'echo',
       ], glueHome: dir.path);
-      expect(r.exitCode, 1);
+      expect(r.exitCode, 64);
       expect(r.stderr.toString(), contains('Invalid id'));
     });
 
@@ -133,7 +133,7 @@ void main() {
         '--',
         'echo',
       ], glueHome: dir.path);
-      expect(r.exitCode, 1);
+      expect(r.exitCode, 64);
       expect(r.stderr.toString(), contains('--transport is required'));
     });
 
@@ -148,7 +148,7 @@ void main() {
         '--transport',
         'stdio',
       ], glueHome: dir.path);
-      expect(r.exitCode, 1);
+      expect(r.exitCode, 64);
       expect(r.stderr.toString(), contains('stdio transport needs a command'));
     });
 
@@ -164,7 +164,7 @@ void main() {
         '--transport',
         'http',
       ], glueHome: dir.path);
-      expect(r.exitCode, 1);
+      expect(r.exitCode, 64);
       expect(r.stderr.toString(), contains('--url is required'));
 
       // --env with http
@@ -179,7 +179,7 @@ void main() {
         '-e',
         'KEY=val',
       ], glueHome: dir.path);
-      expect(r.exitCode, 1);
+      expect(r.exitCode, 64);
       expect(
         r.stderr.toString(),
         contains('--env and --cwd are only valid for --transport stdio'),

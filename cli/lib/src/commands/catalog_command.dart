@@ -5,9 +5,6 @@
 /// `show` prints the active merged catalog. `path` reports where each layer
 /// is resolved from. `open` opens the canonical URL in a browser. `edit`
 /// opens the cached `models.yaml` in `$EDITOR`.
-///
-/// The `/model` slash command remains the interactive surface inside a
-/// running session; this CLI surface is for scripted setup and diagnostics.
 library;
 
 import 'dart:async';
@@ -16,6 +13,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:glue/src/commands/command_helpers.dart';
+import 'package:glue/src/rendering/columns.dart';
 import 'package:glue/src/terminal/brand.dart';
 import 'package:glue/src/terminal/tty_style.dart';
 import 'package:glue_core/glue_core.dart';
@@ -23,20 +21,13 @@ import 'package:glue_harness/glue_harness.dart';
 
 const _jsonEncoder = JsonEncoder.withIndent('  ');
 
-/// Returns [map]'s values sorted by their id, ascending. Both `show` and
-/// `--json` render providers and their models in this stable order.
 List<T> _sortedById<T>(Map<String, T> map, String Function(T) id) =>
     map.values.toList()..sort((a, b) => id(a).compareTo(id(b)));
 
-/// Default sources tried by `glue catalog refresh` when the user has not set
-/// `catalog.remote_url`. Points at the canonical copy in the GitHub repo;
-/// the marketing site does not publish a `models.yaml` artifact.
 const defaultCatalogUrls = <String>[
   'https://raw.githubusercontent.com/helgesverre/glue/main/docs/reference/models.yaml',
 ];
 
-/// Outcome of [refreshCatalog]. Exposed so the CLI surface and tests can
-/// inspect what happened without scraping stdout.
 sealed class RefreshOutcome {
   const RefreshOutcome();
 }
@@ -54,16 +45,9 @@ class RefreshNotModified extends RefreshOutcome {
 
 class RefreshAllFailed extends RefreshOutcome {
   const RefreshAllFailed({required this.failures});
-
-  /// Pairs of (uri, reason) in the order they were attempted.
   final List<({Uri uri, String reason})> failures;
 }
 
-/// Tries [candidates] in order. Stops on the first [FetchUpdated] or
-/// [FetchNotModified]; collects [FetchFailed] reasons otherwise. The
-/// optional [onAttempt] callback fires with each URL before the fetch, so
-/// the CLI surface can render progress without `refreshCatalog` taking on
-/// presentation concerns.
 Future<RefreshOutcome> refreshCatalog({
   required List<Uri> candidates,
   required String cachePath,
@@ -76,10 +60,6 @@ Future<RefreshOutcome> refreshCatalog({
     final result = await fetcher.fetch(uri);
     switch (result) {
       case FetchUpdated(:final yaml):
-        // Validate BEFORE committing the cache file (H5). A corrupt body
-        // must never overwrite a good `~/.glue/cache/models.yaml` and brick
-        // every subsequent `glue` run. `parseCatalogYaml` throws on both
-        // malformed YAML and an invalid catalog shape.
         String? invalid;
         try {
           parseCatalogYaml(yaml);
@@ -150,11 +130,11 @@ class CatalogRefreshCommand extends Command<int> {
 
   @override
   Future<int> run() async {
+    final asJson = argResults!.flag('json');
     final env = Environment.detect();
-    final config = safeLoadConfig();
+    final config = safeLoadConfig(asJson: asJson);
     if (config == null) return 1;
 
-    final asJson = argResults!.flag('json');
     final flagUrl = argResults!.option('url');
     final candidates = <Uri>[
       if (flagUrl != null) Uri.parse(flagUrl),
@@ -165,9 +145,8 @@ class CatalogRefreshCommand extends Command<int> {
     final cachePath = env.catalogCachePath;
 
     if (!asJson) {
-      stdout.writeln(
-        '$brandDot ${styledOrPlain('Refreshing catalog', (s) => s.bold)}',
-      );
+      stdout.writeln(cliHeader('Catalog refresh'));
+      stdout.writeln();
     }
 
     final outcome = await refreshCatalog(
@@ -189,26 +168,28 @@ class CatalogRefreshCommand extends Command<int> {
     switch (outcome) {
       case RefreshWrote(:final bytes):
         stdout.writeln(
-          '  $markerOk ${styledOrPlain('wrote', (s) => s.green)} $cachePath  '
+          '  $markerOk ${styledOrPlain('Wrote', (s) => s.green)} $cachePath  '
           '${styledOrPlain('($bytes bytes)', (s) => s.gray)}',
         );
         return 0;
       case RefreshNotModified():
         stdout.writeln(
-          '  $markerOk ${styledOrPlain('up to date', (s) => s.green)} '
+          '  $markerOk ${styledOrPlain('Up to date', (s) => s.green)}  '
           '${styledOrPlain('(304 Not Modified)', (s) => s.gray)}',
         );
         return 0;
       case RefreshAllFailed(:final failures):
+        final errAnsi = stderrSupportsAnsi();
         for (final f in failures) {
           stderr.writeln(
-            '  $markerError ${styledOrPlain(f.uri.host, (s) => s.red)}  '
-            '${styledOrPlain(f.reason, (s) => s.gray)}',
+            '  ${markerErrorFor(ansiEnabled: errAnsi)} '
+            '${styledOrPlain(f.uri.host, (s) => s.red, ansiEnabled: errAnsi)}  '
+            '${styledOrPlain(f.reason, (s) => s.gray, ansiEnabled: errAnsi)}',
           );
         }
         stderr.writeln();
         stderr.writeln(
-          '  ${styledOrPlain('Failed to refresh catalog.', (s) => s.red)}',
+          '  ${styledOrPlain('Failed to refresh catalog.', (s) => s.red, ansiEnabled: errAnsi)}',
         );
         return 1;
     }
@@ -220,17 +201,18 @@ Map<String, dynamic> _refreshJson(RefreshOutcome outcome, String cachePath) {
     RefreshWrote(:final uri, :final bytes) => {
       'outcome': 'wrote',
       'url': uri.toString(),
-      'cachePath': cachePath,
+      'cache_path': cachePath,
       'bytes': bytes,
     },
     RefreshNotModified(:final uri) => {
-      'outcome': 'notModified',
+      'outcome': 'not_modified',
       'url': uri.toString(),
-      'cachePath': cachePath,
+      'cache_path': cachePath,
     },
     RefreshAllFailed(:final failures) => {
       'outcome': 'failed',
-      'cachePath': cachePath,
+      'cache_path': cachePath,
+      'error': 'Failed to refresh catalog.',
       'attempts': failures
           .map((f) => {'url': f.uri.toString(), 'reason': f.reason})
           .toList(),
@@ -238,8 +220,6 @@ Map<String, dynamic> _refreshJson(RefreshOutcome outcome, String cachePath) {
   };
 }
 
-/// Ordered reasoning scale used to collapse contiguous effort ranges into
-/// compact `low..max` notation for `glue catalog show`.
 const _reasoningOrder = <ReasoningEffort>[
   ReasoningEffort.off,
   ReasoningEffort.minimal,
@@ -255,11 +235,8 @@ String _shortEffort(ReasoningEffort effort) => switch (effort) {
   _ => effort.name,
 };
 
-/// Formats a model's context window as a compact human label (`1M`, `1.05M`,
-/// `256K`, `64K`, or `—` when unknown).
 String formatContextWindow(int? tokens) {
   if (tokens == null || tokens <= 0) return '—';
-  // Common binary sizes (1,048,576 = 1M; 131,072 = 128K; 65,536 = 64K; …).
   if (tokens == 1048576) return '1M';
   if (tokens >= 1000000) {
     final millions = tokens / 1000000;
@@ -267,20 +244,12 @@ String formatContextWindow(int? tokens) {
     final rounded = millions.toStringAsFixed(2);
     return '${rounded.replaceFirst(RegExp(r'\.?0+$'), '')}M';
   }
-  if (tokens >= 1000 && tokens % 1000 == 0) {
-    return '${tokens ~/ 1000}K';
-  }
-  if (tokens >= 1024 && tokens % 1024 == 0) {
-    return '${tokens ~/ 1024}K';
-  }
-  if (tokens >= 1000) {
-    return '${(tokens / 1000).round()}K';
-  }
+  if (tokens >= 1000 && tokens % 1000 == 0) return '${tokens ~/ 1000}K';
+  if (tokens >= 1024 && tokens % 1024 == 0) return '${tokens ~/ 1024}K';
+  if (tokens >= 1000) return '${(tokens / 1000).round()}K';
   return '$tokens';
 }
 
-/// Formats a model's reasoning efforts concisely (`low..max`, `min..xhigh`,
-/// `low/high/max`, `off/auto`, or `—` when non-reasoning).
 String formatReasoningEfforts(ModelReasoningDef? reasoning) {
   if (reasoning == null) return '—';
   final explicit = [
@@ -293,9 +262,6 @@ String formatReasoningEfforts(ModelReasoningDef? reasoning) {
         ? 'off/auto'
         : _shortEffort(explicit.first);
   }
-  // Most providers skip `minimal` between `off` and `low`; treat a scale
-  // without `minimal` as contiguous so `off, low, medium, high, xhigh, max`
-  // compacts cleanly to `off..max`.
   final scale = explicit.contains(ReasoningEffort.minimal)
       ? _reasoningOrder
       : _reasoningOrder
@@ -310,7 +276,6 @@ String formatReasoningEfforts(ModelReasoningDef? reasoning) {
   return explicit.map(_shortEffort).join('/');
 }
 
-/// Live connection state shown in the `AUTH` column of `glue catalog show`.
 enum CatalogAuthState {
   ready('ready'),
   local('local'),
@@ -338,14 +303,12 @@ CatalogAuthState _providerAuthState(ProviderDef provider, GlueConfig config) {
 
 /// Renders the flat, globally aligned, copy-pasteable catalog table for
 /// `glue catalog show`.
-///
-/// Every row begins with `<provider>/<model>` so entries can be copied
-/// directly into `glue -m <ref>` or piped through `grep`. Column widths are
-/// measured globally across every provider so columns never zig-zag.
 String formatCatalogTable(
   ModelCatalog catalog, {
   Map<String, CatalogAuthState> authStates = const {},
+  bool? ansiEnabled,
 }) {
+  final ansi = ansiEnabled ?? stdoutSupportsAnsi();
   final defaults = catalog.defaults;
   final providers = _sortedById(catalog.providers, (p) => p.id);
 
@@ -400,31 +363,31 @@ String formatCatalogTable(
       if (model.isDefault || ref == defaults.model) {
         roles.add((
           text: 'default',
-          style: (s) => styledOrPlain(s, (st) => st.green),
+          style: (s) => styledOrPlain(s, (st) => st.green, ansiEnabled: ansi),
         ));
       }
       if (ref == defaults.smallModel) {
         roles.add((
           text: 'small',
-          style: (s) => styledOrPlain(s, (st) => st.gray),
+          style: (s) => styledOrPlain(s, (st) => st.gray, ansiEnabled: ansi),
         ));
       }
       if (ref == defaults.localModel && !model.isDefault) {
         roles.add((
           text: 'local',
-          style: (s) => styledOrPlain(s, (st) => st.green),
+          style: (s) => styledOrPlain(s, (st) => st.green, ansiEnabled: ansi),
         ));
       }
       if (model.recommended) {
         roles.add((
           text: 'recommended',
-          style: (s) => styledOrPlain(s, (st) => st.gray),
+          style: (s) => styledOrPlain(s, (st) => st.gray, ansiEnabled: ansi),
         ));
       }
       if (!model.enabled) {
         roles.add((
           text: 'disabled',
-          style: (s) => styledOrPlain(s, (st) => st.yellow),
+          style: (s) => styledOrPlain(s, (st) => st.gray, ansiEnabled: ansi),
         ));
       }
 
@@ -463,26 +426,32 @@ String formatCatalogTable(
     'v${catalog.version}',
     if (catalog.updatedAt.isNotEmpty) catalog.updatedAt,
   ].join(' · ');
-  out.writeln(
-    '$brandDot ${styledOrPlain('Glue Catalog', (s) => s.bold)}  '
-    '${styledOrPlain(meta, (s) => s.gray)}',
-  );
+  out.writeln(cliHeader('Glue catalog', meta: meta, ansiEnabled: ansi));
   out.writeln();
 
   final header =
       '  ${'MODEL'.padRight(modelW)}  ${'CTX'.padLeft(ctxW)}  '
       '${'REASONING'.padRight(reasoningW)}  ${'AUTH'.padRight(authW)}  ROLE';
-  out.writeln(styledOrPlain(header, (s) => s.dim));
+  out.writeln(styledOrPlain(header, (s) => s.gray, ansiEnabled: ansi));
 
   final ruleWidth = modelW + ctxW + reasoningW + authW + roleW + 8;
-  out.writeln('  ${styledOrPlain('─' * ruleWidth, (s) => s.dim)}');
+  out.writeln(
+    '  ${styledOrPlain('─' * ruleWidth, (s) => s.dim, ansiEnabled: ansi)}',
+  );
 
-  String styleAuth(CatalogAuthState state, String padded) => switch (state) {
-    CatalogAuthState.ready ||
-    CatalogAuthState.local => styledOrPlain(padded, (s) => s.green),
-    CatalogAuthState.disabled => styledOrPlain(padded, (s) => s.dim.red),
+  String styleAuth(CatalogAuthState state, String text) => switch (state) {
+    CatalogAuthState.ready || CatalogAuthState.local => styledOrPlain(
+      text,
+      (s) => s.green,
+      ansiEnabled: ansi,
+    ),
+    CatalogAuthState.disabled ||
     CatalogAuthState.apiKey ||
-    CatalogAuthState.oauth => styledOrPlain(padded, (s) => s.dim),
+    CatalogAuthState.oauth => styledOrPlain(
+      text,
+      (s) => s.gray,
+      ansiEnabled: ansi,
+    ),
   };
 
   for (var i = 0; i < groups.length; i++) {
@@ -491,20 +460,20 @@ String formatCatalogTable(
       final refLen = row.providerId.length + 1 + row.modelId.length;
       final refPad = ' ' * (modelW - refLen);
       final refStyled =
-          '${styledOrPlain('${row.providerId}/', (s) => s.gray)}${row.modelId}$refPad';
+          '${styledOrPlain('${row.providerId}/', (s) => s.gray, ansiEnabled: ansi)}${row.modelId}$refPad';
       final ctxCell = row.ctx.padLeft(ctxW);
-      final reasoningCell = styledOrPlain(
-        row.reasoning.padRight(reasoningW),
-        (s) => s.dim,
-      );
-      final authCell = styleAuth(row.auth, row.auth.label.padRight(authW));
+      final reasoningPad = ' ' * (reasoningW - row.reasoning.length);
+      final reasoningCell =
+          '${styledOrPlain(row.reasoning, (s) => s.gray, ansiEnabled: ansi)}$reasoningPad';
+      final authPad = ' ' * (authW - row.auth.label.length);
+      final authStyled = styleAuth(row.auth, row.auth.label);
       final roleCell = row.roles
           .map((r) => r.style != null ? r.style!(r.text) : r.text)
-          .join(styledOrPlain(' · ', (s) => s.dim));
+          .join(styledOrPlain(' · ', (s) => s.gray, ansiEnabled: ansi));
 
       final line = roleCell.isEmpty
-          ? '  $refStyled  $ctxCell  $reasoningCell  $authCell'.trimRight()
-          : '  $refStyled  $ctxCell  $reasoningCell  $authCell  $roleCell';
+          ? '  $refStyled  $ctxCell  $reasoningCell  $authStyled'
+          : '  $refStyled  $ctxCell  $reasoningCell  $authStyled$authPad  $roleCell';
       out.writeln(line);
     }
   }
@@ -532,35 +501,41 @@ class CatalogShowCommand extends Command<int> {
 
   @override
   Future<int> run() async {
-    final config = safeLoadConfig();
+    final asJson = argResults!.flag('json');
+    final config = safeLoadConfig(asJson: asJson);
     if (config == null) return 1;
 
     final catalog = config.catalogData;
-
-    if (argResults!.flag('json')) {
-      stdout.writeln(_jsonEncoder.convert(_catalogJson(catalog)));
-      return 0;
-    }
-
     final authStates = <String, CatalogAuthState>{
       for (final provider in catalog.providers.values)
         provider.id: _providerAuthState(provider, config),
     };
+
+    if (asJson) {
+      stdout.writeln(
+        _jsonEncoder.convert(_catalogJson(catalog, authStates: authStates)),
+      );
+      return 0;
+    }
+
     stdout.writeln(formatCatalogTable(catalog, authStates: authStates));
     return 0;
   }
 }
 
-Map<String, dynamic> _catalogJson(ModelCatalog catalog) {
+Map<String, dynamic> _catalogJson(
+  ModelCatalog catalog, {
+  Map<String, CatalogAuthState> authStates = const {},
+}) {
   return {
     'version': catalog.version,
-    'updatedAt': catalog.updatedAt,
+    'updated_at': catalog.updatedAt,
     'defaults': {
       'model': catalog.defaults.model,
       if (catalog.defaults.smallModel != null)
-        'smallModel': catalog.defaults.smallModel,
+        'small_model': catalog.defaults.smallModel,
       if (catalog.defaults.localModel != null)
-        'localModel': catalog.defaults.localModel,
+        'local_model': catalog.defaults.localModel,
     },
     'providers': _sortedById(catalog.providers, (p) => p.id)
         .map(
@@ -568,11 +543,20 @@ Map<String, dynamic> _catalogJson(ModelCatalog catalog) {
             'id': p.id,
             'name': p.name,
             'enabled': p.enabled,
+            'auth_state': (authStates[p.id] ?? CatalogAuthState.apiKey).label,
             'models': _sortedById(p.models, (m) => m.id)
                 .map(
                   (m) => {
                     'id': m.id,
+                    'ref': '${p.id}/${m.id}',
                     'name': m.name,
+                    'context_window': m.contextWindow,
+                    'reasoning_efforts': m.reasoning == null
+                        ? const <String>[]
+                        : [
+                            for (final e in _reasoningOrder)
+                              if (m.reasoning!.efforts.contains(e)) e.name,
+                          ],
                     'default': m.isDefault,
                     'recommended': m.recommended,
                     'enabled': m.enabled,
@@ -613,9 +597,9 @@ class CatalogPathCommand extends Command<int> {
       stdout.writeln(
         _jsonEncoder.convert({
           'bundled': 'compiled into binary',
-          'cachedRemote': {'path': cachePath, 'present': cachePresent},
-          'localOverride': {'path': overridePath, 'present': overridePresent},
-          'mergeOrder': ['bundled', 'cachedRemote', 'localOverride'],
+          'cached_remote': {'path': cachePath, 'present': cachePresent},
+          'local_override': {'path': overridePath, 'present': overridePresent},
+          'merge_order': ['bundled', 'cached_remote', 'local_override'],
         }),
       );
       return 0;
@@ -625,25 +609,28 @@ class CatalogPathCommand extends Command<int> {
         ? '$markerOk ${styledOrPlain('present', (s) => s.green)}'
         : '$markerWarn ${styledOrPlain('missing', (s) => s.yellow)}';
 
+    stdout.writeln(cliHeader('Catalog paths'));
+    stdout.writeln();
     stdout.writeln(
-      '$brandDot ${styledOrPlain('Catalog paths', (s) => s.bold)}',
+      formatColumns(
+        [
+          [
+            'bundled',
+            'compiled into binary',
+            '$markerInfo ${styledOrPlain('built-in', (s) => s.gray)}',
+          ],
+          ['cached remote', cachePath, status(cachePresent)],
+          ['local override', overridePath, status(overridePresent)],
+        ],
+        styles: [
+          (s) => styledOrPlain(s, (st) => st.bold),
+          (s) => styledOrPlain(s, (st) => st.gray),
+        ],
+      ),
     );
     stdout.writeln();
     stdout.writeln(
-      '  ${styledOrPlain('bundled       ', (s) => s.bold)} '
-      '${styledOrPlain('compiled into binary', (s) => s.gray)}',
-    );
-    stdout.writeln(
-      '  ${styledOrPlain('cached remote ', (s) => s.bold)} '
-      '${styledOrPlain(cachePath, (s) => s.gray)}  ${status(cachePresent)}',
-    );
-    stdout.writeln(
-      '  ${styledOrPlain('local override', (s) => s.bold)} '
-      '${styledOrPlain(overridePath, (s) => s.gray)}  ${status(overridePresent)}',
-    );
-    stdout.writeln();
-    stdout.writeln(
-      '  ${styledOrPlain('merge order: bundled → cached remote → local override', (s) => s.dim)}',
+      cliHint('Merge order: bundled → cached remote → local override'),
     );
     return 0;
   }
@@ -684,18 +671,22 @@ class CatalogOpenCommand extends Command<int> {
       return 0;
     }
 
-    stdout.writeln(
-      '$brandDot ${styledOrPlain('Opening catalog', (s) => s.bold)}',
-    );
+    stdout.writeln(cliHeader('Catalog open'));
+    stdout.writeln();
     stdout.writeln('  $markerInfo ${styledOrPlain(url, (s) => s.gray)}');
 
     final launched = await openInBrowser(url);
     if (!launched) {
+      final errAnsi = stderrSupportsAnsi();
       stderr.writeln(
-        '  $markerWarn ${styledOrPlain('no browser launcher available on this platform', (s) => s.yellow)}',
+        '  ${markerWarnFor(ansiEnabled: errAnsi)} '
+        '${styledOrPlain('No browser launcher available on this platform', (s) => s.yellow, ansiEnabled: errAnsi)}',
       );
       stderr.writeln(
-        '  ${styledOrPlain('Copy the URL above to open it manually.', (s) => s.gray)}',
+        cliHint(
+          'Copy the URL above to open it manually.',
+          ansiEnabled: errAnsi,
+        ),
       );
       return 1;
     }
@@ -719,41 +710,44 @@ class CatalogEditCommand extends Command<int> {
     final cachePath = env.catalogCachePath;
 
     if (!File(cachePath).existsSync()) {
-      stderr.writeln(
-        '$brandDot ${styledOrPlain('Edit catalog', (s) => s.bold)}',
-      );
-      stderr.writeln(
-        '  $markerWarn ${styledOrPlain('no cached catalog at', (s) => s.yellow)} '
-        '${styledOrPlain(cachePath, (s) => s.gray)}',
-      );
+      final errAnsi = stderrSupportsAnsi();
+      stderr.writeln(cliHeader('Catalog edit', ansiEnabled: errAnsi));
       stderr.writeln();
       stderr.writeln(
-        '  ${styledOrPlain('Run', (s) => s.gray)} '
-        '${styledOrPlain('glue catalog refresh', (s) => s.bold)} '
-        '${styledOrPlain('to download the latest catalog.', (s) => s.gray)}',
+        '  ${markerWarnFor(ansiEnabled: errAnsi)} '
+        '${styledOrPlain('No cached catalog at', (s) => s.yellow, ansiEnabled: errAnsi)} '
+        '${styledOrPlain(cachePath, (s) => s.gray, ansiEnabled: errAnsi)}',
+      );
+      stderr.writeln(
+        '  ${styledOrPlain('Run', (s) => s.gray, ansiEnabled: errAnsi)} '
+        '${styledOrPlain('glue catalog refresh', (s) => s.bold, ansiEnabled: errAnsi)} '
+        '${styledOrPlain('to download the latest catalog.', (s) => s.gray, ansiEnabled: errAnsi)}',
       );
       return 1;
     }
 
     final editor = Environment.detect().vars['EDITOR']?.trim();
     if (editor == null || editor.isEmpty) {
+      final errAnsi = stderrSupportsAnsi();
+      stderr.writeln(cliHeader('Catalog edit', ansiEnabled: errAnsi));
+      stderr.writeln();
       stderr.writeln(
-        '$brandDot ${styledOrPlain('Edit catalog', (s) => s.bold)}',
+        '  ${markerErrorFor(ansiEnabled: errAnsi)} '
+        '${styledOrPlain(r'$EDITOR is not set', (s) => s.red, ansiEnabled: errAnsi)}',
       );
       stderr.writeln(
-        '  $markerError ${styledOrPlain(r'$EDITOR is not set', (s) => s.red)}',
-      );
-      stderr.writeln(
-        '  ${styledOrPlain(r'Set $EDITOR to your preferred editor (e.g. vim, nano, code).', (s) => s.gray)}',
+        cliHint(
+          r'Set $EDITOR to your preferred editor (e.g. vim, nano, code).',
+          ansiEnabled: errAnsi,
+        ),
       );
       return 1;
     }
 
+    stdout.writeln(cliHeader('Catalog edit'));
+    stdout.writeln();
     stdout.writeln(
-      '$brandDot ${styledOrPlain('Editing catalog', (s) => s.bold)}',
-    );
-    stdout.writeln(
-      '  $markerInfo ${styledOrPlain(editor, (s) => s.gray)} ${styledOrPlain(cachePath, (s) => s.gray)}',
+      '  $markerInfo ${styledOrPlain('$editor $cachePath', (s) => s.gray)}',
     );
 
     final result = await Process.start(
