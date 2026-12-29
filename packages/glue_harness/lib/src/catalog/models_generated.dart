@@ -36,14 +36,14 @@ const String _bundledCatalogJson = r'''
       "auth": {
         "kind": "api_key",
         "env_var": "ANTHROPIC_API_KEY",
-        "help_url": null
+        "help_url": "https://platform.claude.com/settings/keys"
       },
       "models": {
         "claude-fable-5-2": {
           "id": "claude-fable-5-2",
           "name": "Claude Fable 5.2",
           "api_id": "claude-fable-5-2",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -59,7 +59,7 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": 128000,
           "speed": "slower",
           "cost": "premium",
-          "notes": "Anthropic's flagship deep-reasoning model for long-horizon agentic work. Adaptive thinking is always on. $8/$40 per input/output MTok ($0.20 cache read); Covered Model (30-day retention).",
+          "notes": "Anthropic's frontier deep-reasoning model for long-horizon agentic work. Adaptive thinking is always on. $8/$40 per input/output MTok ($0.20 cache read); Covered Model (30-day retention).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -148,7 +148,7 @@ const String _bundledCatalogJson = r'''
           "id": "claude-haiku-5-5",
           "name": "Claude Haiku 5.5",
           "api_id": "claude-haiku-5-5",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -194,14 +194,14 @@ const String _bundledCatalogJson = r'''
       "auth": {
         "kind": "api_key",
         "env_var": "OPENAI_API_KEY",
-        "help_url": null
+        "help_url": "https://platform.openai.com/api-keys"
       },
       "models": {
         "gpt-6.3-astra": {
           "id": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra",
           "api_id": "gpt-6.3-astra",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -271,7 +271,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-6.1-terra",
           "name": "GPT-6.1 Terra",
           "api_id": "gpt-6.1-terra",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -353,14 +353,14 @@ const String _bundledCatalogJson = r'''
       "auth": {
         "kind": "api_key",
         "env_var": "GEMINI_API_KEY",
-        "help_url": null
+        "help_url": "https://aistudio.google.com/apikey"
       },
       "models": {
         "gemini-4-carbon": {
           "id": "gemini-4-carbon",
           "name": "Gemini 4 Carbon",
           "api_id": "gemini-4-carbon",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -465,7 +465,7 @@ const String _bundledCatalogJson = r'''
           "id": "gemini-3.5-flash-lite",
           "name": "Gemini 3.5 Flash-Lite",
           "api_id": "gemini-3.5-flash-lite",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -502,6 +502,148 @@ const String _bundledCatalogJson = r'''
       "docs_url": "https://aistudio.google.com/docs/models",
       "request_headers": {}
     },
+    "opencode-go": {
+      "id": "opencode-go",
+      "name": "OpenCode Go",
+      "adapter": "openai",
+      "auth": {
+        "kind": "api_key",
+        "env_var": "OPENCODE_API_KEY",
+        "help_url": "https://opencode.ai/console"
+      },
+      "models": {
+        "deepseek-v4.1-flash": {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash",
+          "api_id": "deepseek-v4.1-flash",
+          "recommended": true,
+          "default": true,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "subscription",
+          "notes": "Standout 1M-context multimodal agentic coder via OpenCode Go (1214 snapshot, ZDR, $0.15/$0.60 equivalent included in Go).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": null
+          }
+        },
+        "kimi-k3.2-flash": {
+          "id": "kimi-k3.2-flash",
+          "name": "Kimi K3.2 Flash",
+          "api_id": "kimi-k3.2-flash",
+          "recommended": false,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "subscription",
+          "notes": "Fast 1M-context multimodal coding model via OpenCode Go.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": null
+          }
+        },
+        "glm-5.3": {
+          "id": "glm-5.3",
+          "name": "GLM-5.3",
+          "api_id": "glm-5.3",
+          "recommended": false,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": 131072,
+          "speed": "standard",
+          "cost": "subscription",
+          "notes": "Flagship 1M-context GLM model for long-horizon coding via OpenCode Go (ZDR).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": null
+          }
+        },
+        "deepseek-v4-pro": {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek V4 Pro",
+          "api_id": "deepseek-v4-pro",
+          "recommended": false,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": 128000,
+          "speed": "slower",
+          "cost": "subscription",
+          "notes": "Deeper DeepSeek reasoning tier via OpenCode Go (ZDR).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": null
+          }
+        }
+      },
+      "compatibility": null,
+      "enabled": true,
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "docs_url": "https://opencode.ai/docs/console/go/",
+      "request_headers": {}
+    },
     "mistral": {
       "id": "mistral",
       "name": "Mistral AI",
@@ -509,7 +651,7 @@ const String _bundledCatalogJson = r'''
       "auth": {
         "kind": "api_key",
         "env_var": "MISTRAL_API_KEY",
-        "help_url": null
+        "help_url": "https://console.mistral.ai/api-keys"
       },
       "models": {
         "mistral-large-4": {
@@ -548,7 +690,7 @@ const String _bundledCatalogJson = r'''
           "id": "mistral-5-flash",
           "name": "Mistral 5 Flash",
           "api_id": "mistral-5-flash",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -580,7 +722,7 @@ const String _bundledCatalogJson = r'''
           "id": "mistral-5-nano",
           "name": "Mistral 5 Nano",
           "api_id": "mistral-5-nano",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -653,7 +795,7 @@ const String _bundledCatalogJson = r'''
       "auth": {
         "kind": "api_key",
         "env_var": "GROQ_API_KEY",
-        "help_url": null
+        "help_url": "https://console.groq.com/keys"
       },
       "models": {
         "gpt-oss-120b": {
@@ -691,7 +833,7 @@ const String _bundledCatalogJson = r'''
           "id": "qwen3.8-27b",
           "name": "Qwen3.8 27B",
           "api_id": "qwen/qwen3.8-27b",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -724,7 +866,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-oss-20b",
           "name": "GPT-OSS 20B",
           "api_id": "openai/gpt-oss-20b",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -840,7 +982,7 @@ const String _bundledCatalogJson = r'''
           "id": "gemma4:26b",
           "name": "Gemma 4 26B (MoE)",
           "api_id": "gemma4:26b",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -871,7 +1013,7 @@ const String _bundledCatalogJson = r'''
           "id": "devstral-small-2:24b",
           "name": "Devstral Small 2 24B",
           "api_id": "devstral-small-2:24b",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -893,7 +1035,7 @@ const String _bundledCatalogJson = r'''
           "id": "mistral-5-nano:95b-a7b",
           "name": "Mistral 5 Nano 95B-A7B (MoE)",
           "api_id": "mistral-5-nano:95b-a7b",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -925,7 +1067,7 @@ const String _bundledCatalogJson = r'''
           "id": "gemma4:e4b",
           "name": "Gemma 4 E4B",
           "api_id": "gemma4:e4b",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1007,7 +1149,7 @@ const String _bundledCatalogJson = r'''
           "id": "claude-opus-5.6",
           "name": "Claude Opus 5.6 (via Copilot)",
           "api_id": "claude-opus-5.6",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1042,7 +1184,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra (via Copilot)",
           "api_id": "gpt-6.3-astra",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1077,7 +1219,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-6.1-terra",
           "name": "GPT-6.1 Terra (via Copilot)",
           "api_id": "gpt-6.1-terra",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1113,7 +1255,7 @@ const String _bundledCatalogJson = r'''
           "id": "gemini-helium",
           "name": "Gemini Helium (via Copilot)",
           "api_id": "gemini-helium",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1136,7 +1278,7 @@ const String _bundledCatalogJson = r'''
           "id": "gemini-4-neon",
           "name": "Gemini 4 Neon (via Copilot)",
           "api_id": "gemini-4-neon",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1202,7 +1344,7 @@ const String _bundledCatalogJson = r'''
       "auth": {
         "kind": "api_key",
         "env_var": "OPENROUTER_API_KEY",
-        "help_url": null
+        "help_url": "https://openrouter.ai/keys"
       },
       "models": {
         "claude-sonnet-5.6": {
@@ -1244,7 +1386,7 @@ const String _bundledCatalogJson = r'''
           "id": "claude-opus-5.6",
           "name": "Claude Opus 5.6 via OpenRouter",
           "api_id": "anthropic/claude-opus-5.6",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1279,7 +1421,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra via OpenRouter",
           "api_id": "openai/gpt-6.3-astra",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1314,7 +1456,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-6.2-sol",
           "name": "GPT-6.2 Sol via OpenRouter",
           "api_id": "openai/gpt-6.2-sol",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1349,7 +1491,7 @@ const String _bundledCatalogJson = r'''
           "id": "gpt-6-luna",
           "name": "GPT-6 Luna via OpenRouter",
           "api_id": "openai/gpt-6-luna",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1385,7 +1527,7 @@ const String _bundledCatalogJson = r'''
           "id": "gemini-helium",
           "name": "Gemini Helium via OpenRouter",
           "api_id": "google/gemini-helium",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1421,7 +1563,7 @@ const String _bundledCatalogJson = r'''
           "id": "deepseek-v4.1-flash",
           "name": "DeepSeek V4.1 Flash via OpenRouter",
           "api_id": "deepseek/deepseek-v4.1-flash-1214",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [

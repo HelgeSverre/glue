@@ -12,10 +12,9 @@ import '../_helpers/test_config.dart';
 void main() {
   final ref = ModelRef.parse('anthropic/claude-haiku-5-5');
 
-  test('Haiku 5.5 is recommended with its native limits and reasoning', () {
+  test('Haiku 5.5 ships with its native limits and reasoning', () {
     final provider = bundledCatalog.providers['anthropic']!;
     final model = provider.models[ref.modelId]!;
-    expect(model.recommended, isTrue);
     expect(model.apiId, 'claude-haiku-5-5');
     expect(model.contextWindow, 1000000);
     expect(model.maxOutputTokens, 128000);

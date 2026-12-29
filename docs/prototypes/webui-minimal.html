@@ -1,0 +1,1913 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Glue — Minimal Web UI Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+
+      /* Layered obsidian blacks & dark grays — divide with surfaces and hairlines */
+      --bg-canvas: #09090b;
+      --bg-chrome: #0d0d10;
+      --bg-surface: #121216;
+      --bg-elevated: #17171c;
+      --bg-hover: #1d1d24;
+      --bg-active: #22222b;
+
+      --border-subtle: #1c1c23;
+      --border-default: #26262f;
+      --border-strong: #343440;
+
+      --text-primary: #ececf0;
+      --text-secondary: #9898a6;
+      --text-muted: #60606e;
+
+      /* Restrained Glue brand accent — dot, active mark, focused indicator only */
+      --accent: #facc15;
+      --accent-dim: rgba(250, 204, 21, 0.45);
+      --accent-tint: rgba(250, 204, 21, 0.08);
+
+      /* Quiet TUI semantic tones */
+      --ok: #4ade80;
+      --ok-tint: rgba(74, 222, 128, 0.09);
+      --danger: #f87171;
+      --danger-tint: rgba(248, 113, 113, 0.09);
+      --info: #67e8f9;
+
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --radius-sm: 5px;
+      --radius-md: 8px;
+      --radius-lg: 11px;
+      --sidebar-w: 240px;
+      --topbar-h: 42px;
+
+      --scrollbar-thumb: #2b2b34;
+      --scrollbar-track: transparent;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      accent-color: var(--accent);
+    }
+
+    @supports not (scrollbar-color: auto) {
+      *::-webkit-scrollbar { width: 6px; height: 6px; }
+      *::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
+      *::-webkit-scrollbar-track { background: transparent; }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      block-size: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font: 13.5px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      outline: none;
+    }
+
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 1px solid var(--accent-dim);
+      outline-offset: 1px;
+    }
+
+    code, pre, .mono { font-family: var(--mono); }
+    .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    /* ─── App Shell ──────────────────────────────────────────────────────── */
+    .shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+      grid-template-areas:
+        "topbar  topbar"
+        "sidebar main";
+      block-size: 100dvh;
+      inline-size: 100%;
+      background: var(--bg-canvas);
+      transition: grid-template-columns 180ms ease;
+    }
+
+    .shell.sidebar-collapsed {
+      grid-template-columns: 0px minmax(0, 1fr);
+    }
+
+    /* ─── Top Bar (single quiet row, 42px) ───────────────────────────────── */
+    .topbar {
+      grid-area: topbar;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-inline: 12px;
+      background: var(--bg-chrome);
+      border-bottom: 1px solid var(--border-subtle);
+      min-inline-size: 0;
+      z-index: 10;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      inline-size: 26px;
+      block-size: 26px;
+      border-radius: var(--radius-sm);
+      color: var(--text-secondary);
+      transition: background 120ms ease, color 120ms ease;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .icon-btn.active { background: var(--bg-elevated); color: var(--text-primary); }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+      padding-inline-end: 4px;
+      flex-shrink: 0;
+    }
+
+    .brand-dot {
+      inline-size: 7px;
+      block-size: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .sep-v {
+      inline-size: 1px;
+      block-size: 14px;
+      background: var(--border-default);
+      flex-shrink: 0;
+    }
+
+    /* Breadcrumbs — stay useful even when sidebar is collapsed */
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-inline-size: 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+      overflow: hidden;
+    }
+    .crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-inline-size: 0;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .crumb:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .crumb.current { color: var(--text-primary); font-weight: 500; }
+    .crumb-sep { color: var(--text-muted); font-size: 11px; flex-shrink: 0; user-select: none; }
+    .branch-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .topbar-right {
+      margin-inline-start: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      block-size: 25px;
+      padding-inline: 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+    }
+    .chip:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+      background: var(--bg-elevated);
+    }
+    .chip.active {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .dot-ok {
+      inline-size: 6px;
+      block-size: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+
+    .ctx-mini-bar {
+      inline-size: 26px;
+      block-size: 3px;
+      border-radius: 2px;
+      background: var(--border-default);
+      overflow: hidden;
+    }
+    .ctx-mini-fill {
+      block-size: 100%;
+      background: var(--text-secondary);
+      border-radius: 2px;
+      transition: width 220ms ease, background 220ms ease;
+    }
+    .ctx-mini-fill.warn { background: var(--accent); }
+
+    /* ─── Minimal Collapsible Sidebar ────────────────────────────────────── */
+    .sidebar {
+      grid-area: sidebar;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-chrome);
+      border-right: 1px solid var(--border-subtle);
+      overflow: hidden;
+      min-inline-size: 0;
+    }
+    .shell.sidebar-collapsed .sidebar { border-right-color: transparent; }
+
+    .sidebar-top {
+      padding: 10px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .new-session-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      inline-size: 100%;
+      padding: 6px 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      font-size: 12px;
+      color: var(--text-primary);
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .new-session-btn:hover { background: var(--bg-elevated); border-color: var(--border-default); }
+    .new-session-btn .kbd { margin-inline-start: auto; }
+
+    .sidebar-search {
+      inline-size: 100%;
+      padding: 5px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: var(--bg-canvas);
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .sidebar-search::placeholder { color: var(--text-muted); }
+    .sidebar-search:focus { border-color: var(--border-default); }
+
+    .sidebar-list {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 4px 8px 12px;
+      scrollbar-width: thin;
+    }
+
+    .ws-group { margin-block-end: 12px; }
+    .ws-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .session-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      inline-size: 100%;
+      text-align: start;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      border-left: 2px solid transparent;
+      color: var(--text-secondary);
+      transition: background 100ms ease, color 100ms ease;
+    }
+    .session-row:hover { background: var(--bg-surface); color: var(--text-primary); }
+    .session-row.active {
+      background: var(--bg-surface);
+      border-left-color: var(--accent);
+      color: var(--text-primary);
+    }
+    .session-row-title {
+      font-size: 12.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .session-row-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .sidebar-foot {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* ─── Main Stage + Floating Right Card ───────────────────────────────── */
+    .main-stage {
+      grid-area: main;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+    }
+
+    .transcript-scroll {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+      scrollbar-width: thin;
+      padding: 24px 24px 180px;
+    }
+
+    .transcript {
+      max-inline-size: 740px;
+      margin-inline: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Session header stamp inside transcript (quiet, Antigravity-style) */
+    .session-intro {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-block-end: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .session-intro strong { color: var(--text-secondary); font-weight: 500; }
+
+    /* User message — quiet dark-gray block */
+    .msg-user {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      color: var(--text-primary);
+      font-size: 13.5px;
+      line-height: 1.55;
+      align-self: stretch;
+    }
+    .msg-user-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-block-end: 4px;
+    }
+    .msg-user-label .prompt-glyph { color: var(--accent); }
+
+    /* Assistant turn */
+    .msg-assistant {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-inline: 2px;
+    }
+
+    .prose p { margin: 0 0 10px; color: var(--text-primary); }
+    .prose p:last-child { margin-block-end: 0; }
+    .prose code {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    /* Native <details> thinking & tool disclosures */
+    details.disclosure {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      background: var(--bg-chrome);
+      overflow: hidden;
+    }
+    details.disclosure[open] {
+      border-color: var(--border-default);
+    }
+
+    details.disclosure > summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+      transition: background 100ms ease, color 100ms ease;
+    }
+    details.disclosure > summary::-webkit-details-marker { display: none; }
+    details.disclosure > summary:hover { background: var(--bg-surface); color: var(--text-primary); }
+
+    .chev {
+      display: inline-block;
+      color: var(--text-muted);
+      font-size: 10px;
+      transition: transform 140ms ease;
+      flex-shrink: 0;
+    }
+    details.disclosure[open] > summary .chev { transform: rotate(90deg); }
+
+    .tool-name { color: var(--text-primary); font-weight: 500; }
+    .tool-arg {
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-inline-size: 0;
+    }
+    .tool-meta {
+      margin-inline-start: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .diff-add { color: var(--ok); }
+    .diff-del { color: var(--danger); }
+
+    .disclosure-body {
+      border-top: 1px solid var(--border-subtle);
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      background: var(--bg-canvas);
+      overflow-x: auto;
+    }
+
+    .thought-body {
+      font-family: var(--sans);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    .diff-line { display: block; white-space: pre; padding-inline: 6px; border-radius: 2px; }
+    .diff-line.add { background: var(--ok-tint); color: var(--ok); }
+    .diff-line.del { background: var(--danger-tint); color: var(--danger); }
+    .diff-line.hunk { color: var(--text-muted); }
+
+    /* Code block */
+    .code-block {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      background: var(--bg-chrome);
+      overflow: hidden;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .code-pre {
+      margin: 0;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-primary);
+      overflow-x: auto;
+    }
+
+    /* Inline quiet tool approval card */
+    .approval-card {
+      border: 1px solid var(--border-default);
+      border-left: 2px solid var(--accent);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .approval-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .approval-cmd {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-primary);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      overflow-x: auto;
+    }
+    .approval-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-default);
+      background: var(--bg-elevated);
+      font-size: 12px;
+      color: var(--text-primary);
+      transition: background 110ms ease, border-color 110ms ease;
+    }
+    .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+    .btn-primary {
+      border-color: var(--accent-dim);
+      background: var(--accent-tint);
+      color: var(--text-primary);
+    }
+    .btn-primary:hover { background: rgba(250, 204, 21, 0.14); border-color: var(--accent); }
+    .btn-quiet { background: transparent; border-color: transparent; color: var(--text-secondary); }
+    .btn-quiet:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+    /* System notice pill (e.g. compaction complete) */
+    .notice-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      padding-block: 4px;
+    }
+    .notice-row::before, .notice-row::after {
+      content: "";
+      flex: 1;
+      block-size: 1px;
+      background: var(--border-subtle);
+    }
+
+    /* ─── Floating Collapsible Context & Stats Card (Right) ──────────────── */
+    .stats-dock {
+      position: absolute;
+      inset-block-start: 14px;
+      inset-inline-end: 16px;
+      z-index: 8;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+
+    .stats-card {
+      pointer-events: auto;
+      inline-size: 248px;
+      background: rgba(16, 16, 20, 0.94);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+
+    .stats-card.hidden {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+      pointer-events: none;
+      visibility: hidden;
+    }
+
+    .stats-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px 8px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .stats-head-left { display: inline-flex; align-items: center; gap: 6px; }
+
+    .stats-section {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .stats-section:last-child { border-bottom: none; }
+
+    .stats-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+    .stats-key { color: var(--text-muted); }
+    .stats-val { color: var(--text-primary); font-family: var(--mono); font-size: 11.5px; }
+    .stats-val.dim { color: var(--text-secondary); }
+    .stats-val.ok { color: var(--ok); }
+
+    .ctx-bar-wrap {
+      position: relative;
+      inline-size: 100%;
+      block-size: 5px;
+      border-radius: 3px;
+      background: var(--bg-active);
+      overflow: hidden;
+      display: flex;
+    }
+    .ctx-seg-sys { background: #464655; }
+    .ctx-seg-hist { background: #7a7a8c; }
+    .ctx-seg-tool { background: #b4b4c4; }
+    .ctx-threshold {
+      position: absolute;
+      inset-inline-start: 85%;
+      inset-block: 0;
+      inline-size: 1px;
+      background: var(--accent-dim);
+    }
+
+    .ctx-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-inline-size: 0;
+    }
+
+    .stats-pill-collapsed {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(16, 16, 20, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-default);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+    .stats-pill-collapsed:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+    .stats-pill-collapsed.hidden { display: none; }
+
+    /* ─── Bottom Composer Dock + Slash Command Autocomplete ──────────────── */
+    .composer-dock {
+      position: absolute;
+      inset-inline: 0;
+      inset-block-end: 0;
+      padding: 12px 24px 16px;
+      background: linear-gradient(to top, var(--bg-canvas) 68%, rgba(9, 9, 11, 0));
+      pointer-events: none;
+    }
+
+    .composer-wrap {
+      position: relative;
+      max-inline-size: 740px;
+      margin-inline: auto;
+      pointer-events: auto;
+    }
+
+    /* Slash / @ autocomplete menu */
+    .ac-menu {
+      position: absolute;
+      inset-inline: 0;
+      inset-block-end: calc(100% + 6px);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      display: none;
+      flex-direction: column;
+      max-block-size: 270px;
+      z-index: 20;
+    }
+    .ac-menu.open { display: flex; }
+
+    .ac-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .ac-list {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 4px;
+      scrollbar-width: thin;
+    }
+
+    .ac-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      inline-size: 100%;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      border-left: 2px solid transparent;
+      text-align: start;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+    .ac-item:hover, .ac-item.selected {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+    .ac-item.selected {
+      border-left-color: var(--accent);
+    }
+    .ac-cmd {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .ac-item.selected .ac-cmd { color: var(--accent); }
+    .ac-desc {
+      color: var(--text-muted);
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-inline-size: 0;
+    }
+    .ac-tag {
+      margin-inline-start: auto;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .composer {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-lg);
+      padding: 10px 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      transition: border-color 140ms ease;
+    }
+    .composer:focus-within {
+      border-color: var(--border-strong);
+      box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.14), 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .composer-input-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .composer-prompt {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--accent);
+      padding-block-start: 2px;
+      user-select: none;
+      flex-shrink: 0;
+    }
+
+    .composer textarea {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      resize: none;
+      min-block-size: 24px;
+      max-block-size: 180px;
+      line-height: 1.5;
+      font-size: 13.5px;
+      color: var(--text-primary);
+      background: transparent;
+    }
+    .composer textarea::placeholder { color: var(--text-muted); }
+
+    .composer-foot {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-block-start: 4px;
+      border-top: 1px solid var(--border-subtle);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .composer-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      color: var(--text-secondary);
+      transition: background 110ms ease, color 110ms ease;
+    }
+    .composer-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+    .composer-right {
+      margin-inline-start: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .send-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      font-family: var(--mono);
+      font-size: 11px;
+      transition: border-color 110ms ease, background 110ms ease;
+    }
+    .send-btn:hover { border-color: var(--accent-dim); background: var(--bg-hover); }
+
+    .kbd {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      padding: 1px 4px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 3px;
+      background: var(--bg-canvas);
+    }
+
+    /* Responsive narrow viewport: sidebar overlays cleanly, card auto-collapses */
+    @media (max-width: 1180px) {
+      .stats-dock { inset-inline-end: 12px; }
+    }
+    @media (max-width: 820px) {
+      .shell { grid-template-columns: 0px minmax(0, 1fr); }
+      .shell:not(.sidebar-collapsed) .sidebar {
+        position: fixed;
+        inset-block: var(--topbar-h) 0;
+        inset-inline-start: 0;
+        inline-size: var(--sidebar-w);
+        z-index: 30;
+        box-shadow: 12px 0 36px rgba(0, 0, 0, 0.65);
+      }
+      .transcript-scroll { padding: 16px 14px 175px; }
+      .composer-dock { padding: 10px 14px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="shell" class="shell">
+    <!-- ─── Top Bar ─── -->
+    <header class="topbar">
+      <button id="toggleSidebar" class="icon-btn" type="button" title="Toggle sidebar (⌘B)" aria-label="Toggle sidebar">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+          <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+          <line x1="6" y1="2.5" x2="6" y2="13.5"/>
+        </svg>
+      </button>
+
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>glue</span>
+      </div>
+
+      <span class="sep-v" aria-hidden="true"></span>
+
+      <nav class="breadcrumbs" aria-label="Session path">
+        <button id="crumbWorkspace" class="crumb" type="button"></button>
+        <span class="crumb-sep">/</span>
+        <span id="crumbBranch" class="branch-tag"></span>
+        <span class="crumb-sep">›</span>
+        <span id="crumbTitle" class="crumb current"></span>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="topModelBtn" class="chip mono" type="button" title="Switch model (/model)">
+          <span class="dot-ok" aria-hidden="true"></span>
+          <span id="topModelText"></span>
+        </button>
+        <button id="toggleStats" class="chip mono active" type="button" title="Toggle context & stats card (⌘.)">
+          <span class="ctx-mini-bar" aria-hidden="true"><span id="topCtxFill" class="ctx-mini-fill"></span></span>
+          <span id="topCtxPct" class="num">28%</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ─── Collapsible Minimal Sidebar ─── -->
+    <aside class="sidebar" aria-label="Sessions">
+      <div class="sidebar-top">
+        <button id="newSessionBtn" class="new-session-btn" type="button">
+          <span class="mono" style="color:var(--accent)">+</span>
+          <span>New session</span>
+          <span class="kbd">⌘N</span>
+        </button>
+        <input id="sessionFilter" class="sidebar-search" type="search" placeholder="Filter sessions…" aria-label="Filter sessions" />
+      </div>
+
+      <div id="sessionList" class="sidebar-list"></div>
+
+      <div class="sidebar-foot">
+        <span>acp · localhost:3000</span>
+        <span style="color:var(--ok)">● live</span>
+      </div>
+    </aside>
+
+    <!-- ─── Main Conversation Canvas ─── -->
+    <main class="main-stage">
+      <!-- Floating Collapsible Context & Stats Card -->
+      <aside class="stats-dock" aria-label="Session context and telemetry">
+        <button id="statsPill" class="stats-pill-collapsed hidden" type="button" title="Expand context & stats">
+          <span class="brand-dot" style="inline-size:5px;block-size:5px"></span>
+          <span id="pillSummary" class="num">28% · 28.4k / 100k</span>
+        </button>
+
+        <section id="statsCard" class="stats-card">
+          <div class="stats-head">
+            <span class="stats-head-left">
+              <span class="brand-dot" style="inline-size:5px;block-size:5px"></span>
+              <span>Context &amp; Stats</span>
+            </span>
+            <button id="collapseStatsBtn" class="icon-btn" style="inline-size:20px;block-size:20px" type="button" title="Collapse card (⌘.)" aria-label="Collapse stats card">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                <line x1="3.5" y1="8" x2="12.5" y2="8"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row">
+              <span class="stats-key">Context window</span>
+              <span id="statCtxCount" class="stats-val num">28.4k / 1M</span>
+            </div>
+            <div class="ctx-bar-wrap" role="progressbar" aria-label="Context usage">
+              <span id="segSys" class="ctx-seg-sys" style="width:6%"></span>
+              <span id="segHist" class="ctx-seg-hist" style="width:14%"></span>
+              <span id="segTool" class="ctx-seg-tool" style="width:8%"></span>
+              <span class="ctx-threshold" title="Auto-compact threshold (85%)"></span>
+            </div>
+            <div class="ctx-legend">
+              <span id="statCompactHint">auto-compact @ 85%</span>
+              <button id="quickCompactBtn" class="mono" style="color:var(--text-secondary);font-size:10.5px;padding:0 2px" type="button">/compact</button>
+            </div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row"><span class="stats-key">Prompt / Out</span><span id="statTok" class="stats-val num">24.1k · 4.3k</span></div>
+            <div class="stats-row"><span class="stats-key">Cache hit</span><span id="statCache" class="stats-val ok num">91% · 21.9k</span></div>
+            <div class="stats-row"><span class="stats-key">Thinking</span><span id="statThink" class="stats-val dim num">1.8k tok</span></div>
+            <div class="stats-row"><span class="stats-key">Est. cost</span><span id="statCost" class="stats-val num">$0.008</span></div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row" style="margin-block-end:2px">
+              <span class="stats-key">Touched files</span>
+              <span id="statFileCount" class="stats-val dim num">3</span>
+            </div>
+            <div id="statFiles" class="file-list"></div>
+          </div>
+
+          <div class="stats-section">
+            <div class="stats-row"><span class="stats-key">Provider</span><span id="statProvider" class="stats-val dim">opencode-go</span></div>
+            <div class="stats-row"><span class="stats-key">Reasoning</span><span id="statReasoning" class="stats-val dim">high</span></div>
+            <div class="stats-row"><span class="stats-key">Runtime</span><span class="stats-val dim">host</span></div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Transcript -->
+      <div id="transcriptScroll" class="transcript-scroll">
+        <div id="transcript" class="transcript"></div>
+      </div>
+
+      <!-- Bottom Composer Dock with Slash Command Autocomplete -->
+      <div class="composer-dock">
+        <div class="composer-wrap">
+          <div id="acMenu" class="ac-menu" role="listbox" aria-label="Autocomplete suggestions">
+            <div class="ac-head">
+              <span id="acTitle">Commands</span>
+              <span>↑↓ navigate · Tab complete · Enter run · Esc dismiss</span>
+            </div>
+            <div id="acList" class="ac-list"></div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-input-row">
+              <span class="composer-prompt" aria-hidden="true">›</span>
+              <textarea id="composerInput" rows="1" placeholder="Ask Glue anything, / for commands, @ for files…"></textarea>
+            </div>
+            <div class="composer-foot">
+              <button id="pillModel" class="composer-pill" type="button" title="Insert /model"></button>
+              <button id="pillEffort" class="composer-pill" type="button" title="Insert /reasoning"></button>
+              <button id="pillApproval" class="composer-pill" type="button" title="Toggle approval mode">confirm</button>
+              <div class="composer-right">
+                <span style="color:var(--text-muted)">/ commands</span>
+                <button id="sendBtn" class="send-btn" type="button">Send <span class="kbd">↵</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const MODELS = [
+      { ref: 'opencode-go/deepseek-v4.1-flash', ctx: 1000000, effort: 'high', cost: 'sub', rec: true },
+      { ref: 'anthropic/claude-sonnet-5-6',     ctx: 1000000, effort: 'medium', cost: '$2/$10', rec: true },
+      { ref: 'anthropic/claude-opus-5-6',       ctx: 1000000, effort: 'medium', cost: '$4/$20', rec: true },
+      { ref: 'gemini/gemini-helium',            ctx: 1048576, effort: 'high', cost: '$1.50/$7.50', rec: true },
+      { ref: 'gemini/gemini-4-neon',            ctx: 1048576, effort: 'high', cost: '$3/$15', rec: true },
+      { ref: 'openai/gpt-6.2-sol',              ctx: 1050000, effort: 'medium', cost: '$2/$10', rec: true },
+      { ref: 'openai/gpt-6-luna',               ctx: 1050000, effort: 'medium', cost: '$0.10/$0.50', rec: true },
+      { ref: 'malm/qwen4-35b-a3b',              ctx: 65536,   effort: 'off',    cost: 'local', rec: true },
+      { ref: 'ollama/qwen3.8:27b',              ctx: 256000,  effort: 'auto',   cost: 'local', rec: true },
+    ];
+
+    const SLASH_COMMANDS = [
+      { cmd: '/model',     desc: 'Switch active model (supports autocomplete)', argHint: '<provider/model>' },
+      { cmd: '/reasoning', desc: 'Set reasoning effort (auto, off, low, medium, high, xhigh, max)', argHint: '<effort>' },
+      { cmd: '/compact',   desc: 'Summarize older turns to reclaim context window', argHint: '[focus]' },
+      { cmd: '/provider',  desc: 'List, connect, or test providers', argHint: 'list|add|test' },
+      { cmd: '/clear',     desc: 'Start a fresh transcript in this workspace', argHint: '' },
+      { cmd: '/sessions',  desc: 'Toggle the session sidebar', argHint: '' },
+      { cmd: '/stats',     desc: 'Toggle the floating context & stats card', argHint: '' },
+      { cmd: '/help',      desc: 'Show keyboard shortcuts and slash commands', argHint: '' },
+    ];
+
+    const EFFORTS = ['auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+    const FILES = [
+      'docs/reference/models.yaml',
+      'cli/lib/src/commands/catalog_command.dart',
+      'packages/glue_strategies/lib/src/llm/anthropic_client.dart',
+      'packages/glue_strategies/lib/src/llm/openai_responses_client.dart',
+      'docs/prototypes/webui-minimal.html',
+    ];
+
+    const state = {
+      activeSessionId: 's1',
+      sidebarCollapsed: false,
+      statsCollapsed: false,
+      approvalMode: 'confirm',
+      acOpen: false,
+      acItems: [],
+      acIndex: 0,
+      acMode: 'slash',
+      sessions: [
+        {
+          id: 's1',
+          workspace: 'glue',
+          branch: 'main',
+          title: 'Add OpenCode Go & tighten catalog',
+          updated: '2m ago',
+          model: 'opencode-go/deepseek-v4.1-flash',
+          effort: 'high',
+          ctxUsed: 28400,
+          ctxLimit: 1000000,
+          promptTok: 24100,
+          outTok: 4300,
+          cacheHitPct: 91,
+          cacheTok: 21900,
+          thinkTok: 1840,
+          costLabel: 'sub (Go)',
+          files: [
+            { path: 'docs/reference/models.yaml', add: 48, del: 12 },
+            { path: 'cli/lib/src/commands/catalog_command.dart', add: 34, del: 19 },
+            { path: 'cli/test/catalog/reference_catalog_test.dart', add: 27, del: 4 },
+          ],
+          approvalPending: {
+            tool: 'bash',
+            cmd: 'just gen && dart test test/catalog/reference_catalog_test.dart',
+            resolved: false,
+          },
+          messages: [
+            {
+              role: 'user',
+              text: 'Add OpenCode Go with deepseek-v4.1-flash marked recommended, and keep recommended sparse across the rest of the catalog.',
+            },
+            {
+              role: 'assistant',
+              thought: 'Checked live https://opencode.ai/inference/go/v1/models: canonical endpoint is https://opencode.ai/inference/go/openai/v1 with OPENCODE_API_KEY, and deepseek-v4.1-flash supports 1M context, vision, tools, and low/high/max effort.',
+              thoughtDuration: '1.9s',
+              tools: [
+                {
+                  name: 'read_file',
+                  arg: 'docs/reference/models.yaml',
+                  meta: '412 lines',
+                  body: 'version: 1\nupdated_at: 2026-12-29\ndefaults:\n  model: anthropic/claude-sonnet-5-6\n  small_model: openai/gpt-6-luna',
+                },
+                {
+                  name: 'edit_file',
+                  arg: 'docs/reference/models.yaml',
+                  add: 48,
+                  del: 12,
+                  diff: [
+                    { t: 'hunk', s: '@@ -158,4 +158,32 @@ providers:' },
+                    { t: 'add',  s: '+  opencode-go:' },
+                    { t: 'add',  s: '+    name: OpenCode Go' },
+                    { t: 'add',  s: '+    adapter: openai' },
+                    { t: 'add',  s: '+    base_url: https://opencode.ai/inference/go/openai/v1' },
+                    { t: 'add',  s: '+    models:' },
+                    { t: 'add',  s: '+      deepseek-v4.1-flash:' },
+                    { t: 'add',  s: '+        recommended: true' },
+                    { t: 'add',  s: '+        default: true' },
+                  ],
+                },
+              ],
+              text: 'Added `opencode-go` backed by `https://opencode.ai/inference/go/openai/v1` with `deepseek-v4.1-flash` set as the default recommended pick, and pruned `recommended: true` across the catalog down to 1–2 daily drivers per provider.\n\nReady to regenerate `models_generated.dart` and verify the catalog tests.',
+            },
+          ],
+        },
+        {
+          id: 's2',
+          workspace: 'malm',
+          branch: 'main',
+          title: 'Local Qwen4 64K compaction check',
+          updated: '18m ago',
+          model: 'malm/qwen4-35b-a3b',
+          effort: 'off',
+          ctxUsed: 41200,
+          ctxLimit: 65536,
+          promptTok: 37900,
+          outTok: 3300,
+          cacheHitPct: 86,
+          cacheTok: 32600,
+          thinkTok: 0,
+          costLabel: 'local',
+          files: [
+            { path: 'packages/glue_harness/lib/src/context/context_budget.dart', add: 18, del: 6 },
+          ],
+          approvalPending: null,
+          messages: [
+            { role: 'user', text: 'Verify auto-compaction reserves cleanly on Malm 64K context.' },
+            {
+              role: 'assistant',
+              thought: null,
+              tools: [
+                {
+                  name: 'bash',
+                  arg: 'glue -p "summarize budget" -m malm/qwen4-35b-a3b',
+                  meta: 'exit 0 · 1.4s',
+                  body: 'context_window: 65536\nreserve_tokens: 16000\nkeep_recent_tokens: 16000\nthreshold: 49536 (75.6%)',
+                },
+              ],
+              text: 'Verified against live Malm on `127.0.0.1:7420`: adaptive budget scales to `16K` reserve and `16K` kept tail, triggering cache-safe in-place compaction before KV overflow.',
+            },
+          ],
+        },
+        {
+          id: 's3',
+          workspace: 'glue',
+          branch: 'main',
+          title: 'Gemini Helium & Neon API smoke test',
+          updated: '1h ago',
+          model: 'gemini/gemini-helium',
+          effort: 'high',
+          ctxUsed: 12800,
+          ctxLimit: 1048576,
+          promptTok: 10200,
+          outTok: 2600,
+          cacheHitPct: 79,
+          cacheTok: 8050,
+          thinkTok: 1120,
+          costLabel: '$0.019',
+          files: [
+            { path: 'packages/glue_strategies/lib/src/llm/gemini_client.dart', add: 4, del: 1 },
+          ],
+          approvalPending: null,
+          messages: [
+            { role: 'user', text: 'Confirm gemini-helium thinkingLevel supports xhigh and /provider add shows the AI Studio key URL.' },
+            {
+              role: 'assistant',
+              thought: 'GeminiClient passes reasoning.effort.name directly to generationConfig.thinkingConfig.thinkingLevel, and ApiKeyPromptPanel renders auth.help_url as a clickable OSC-8 link.',
+              thoughtDuration: '0.8s',
+              tools: [],
+              text: 'Confirmed: `gemini-helium` and `gemini-4-neon` pass `thinkingLevel` cleanly including `xhigh`, and `/provider add gemini` now links straight to `https://aistudio.google.com/apikey`.',
+            },
+          ],
+        },
+      ],
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function activeSession() {
+      return state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0];
+    }
+
+    function fmtTok(n) {
+      if (n >= 1000000) return (n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 2) + 'M';
+      if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+      return String(n);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function renderProse(text) {
+      return text.split('\n\n').map((para) => {
+        const html = escapeHtml(para).replace(/`([^`]+)`/g, '<code>$1</code>');
+        return `<p>${html}</p>`;
+      }).join('');
+    }
+
+    function renderSidebar() {
+      const filter = $('sessionFilter').value.trim().toLowerCase();
+      const grouped = new Map();
+      for (const s of state.sessions) {
+        if (filter && !(s.title + ' ' + s.workspace + ' ' + s.model).toLowerCase().includes(filter)) continue;
+        if (!grouped.has(s.workspace)) grouped.set(s.workspace, []);
+        grouped.get(s.workspace).push(s);
+      }
+
+      const list = $('sessionList');
+      list.innerHTML = '';
+      for (const [ws, items] of grouped) {
+        const group = document.createElement('div');
+        group.className = 'ws-group';
+        group.innerHTML = `<div class="ws-label"><span>${escapeHtml(ws)}</span><span>${items.length}</span></div>`;
+        for (const s of items) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'session-row' + (s.id === state.activeSessionId ? ' active' : '');
+          btn.innerHTML = `
+            <span class="session-row-title">${escapeHtml(s.title)}</span>
+            <span class="session-row-meta">
+              <span>${escapeHtml(s.model.split('/').pop())}</span>
+              <span>·</span>
+              <span>${escapeHtml(s.updated)}</span>
+            </span>
+          `;
+          btn.addEventListener('click', () => {
+            state.activeSessionId = s.id;
+            renderAll();
+          });
+          group.appendChild(btn);
+        }
+        list.appendChild(group);
+      }
+    }
+
+    function renderStats() {
+      const s = activeSession();
+      const pct = Math.min(100, Math.round((s.ctxUsed / s.ctxLimit) * 100));
+      const pctDisplay = pct < 1 && s.ctxUsed > 0 ? '<1%' : pct + '%';
+
+      $('topCtxPct').textContent = pctDisplay;
+      const fill = $('topCtxFill');
+      fill.style.width = Math.max(3, pct) + '%';
+      fill.classList.toggle('warn', pct >= 70);
+
+      $('pillSummary').textContent = `${pctDisplay} · ${fmtTok(s.ctxUsed)} / ${fmtTok(s.ctxLimit)}`;
+      $('statCtxCount').textContent = `${fmtTok(s.ctxUsed)} / ${fmtTok(s.ctxLimit)}`;
+
+      const barPct = Math.max(6, pct);
+      $('segSys').style.width = Math.round(barPct * 0.22) + '%';
+      $('segHist').style.width = Math.round(barPct * 0.53) + '%';
+      $('segTool').style.width = Math.round(barPct * 0.25) + '%';
+
+      $('statTok').textContent = `${fmtTok(s.promptTok)} · ${fmtTok(s.outTok)}`;
+      $('statCache').textContent = `${s.cacheHitPct}% · ${fmtTok(s.cacheTok)}`;
+      $('statThink').textContent = s.thinkTok ? `${fmtTok(s.thinkTok)} tok` : 'off';
+      $('statCost').textContent = s.costLabel;
+      $('statProvider').textContent = s.model.split('/')[0];
+      $('statReasoning').textContent = s.effort;
+      $('statFileCount').textContent = String(s.files.length);
+
+      $('statFiles').innerHTML = s.files.map((f) => `
+        <div class="file-item">
+          <span class="file-name" title="${escapeHtml(f.path)}">${escapeHtml(f.path.split('/').pop())}</span>
+          <span class="num"><span class="diff-add">+${f.add}</span> <span class="diff-del">-${f.del}</span></span>
+        </div>
+      `).join('');
+
+      $('statsCard').classList.toggle('hidden', state.statsCollapsed);
+      $('statsPill').classList.toggle('hidden', !state.statsCollapsed);
+      $('toggleStats').classList.toggle('active', !state.statsCollapsed);
+    }
+
+    function renderTranscript() {
+      const s = activeSession();
+      const shortModel = s.model.split('/').pop();
+      $('crumbWorkspace').textContent = s.workspace;
+      $('crumbBranch').textContent = s.branch;
+      $('crumbTitle').textContent = s.title;
+      $('topModelText').textContent = `${shortModel} · ${s.effort}`;
+      $('pillModel').textContent = s.model;
+      $('pillEffort').textContent = `effort: ${s.effort}`;
+      $('pillApproval').textContent = state.approvalMode;
+
+      const root = $('transcript');
+      root.innerHTML = '';
+
+      const intro = document.createElement('div');
+      intro.className = 'session-intro';
+      intro.innerHTML = `<span class="brand-dot" style="inline-size:6px;block-size:6px"></span><strong>${escapeHtml(s.workspace)}</strong><span>·</span><span>${escapeHtml(s.model)}</span><span>·</span><span>${fmtTok(s.ctxLimit)} ctx</span>`;
+      root.appendChild(intro);
+
+      for (const m of s.messages) {
+        if (m.role === 'notice') {
+          const n = document.createElement('div');
+          n.className = 'notice-row';
+          n.textContent = m.text;
+          root.appendChild(n);
+          continue;
+        }
+
+        if (m.role === 'user') {
+          const el = document.createElement('div');
+          el.className = 'msg-user';
+          el.innerHTML = `<div class="msg-user-label"><span class="prompt-glyph">›</span><span>you</span></div><div>${escapeHtml(m.text)}</div>`;
+          root.appendChild(el);
+          continue;
+        }
+
+        const el = document.createElement('div');
+        el.className = 'msg-assistant';
+
+        if (m.thought) {
+          const d = document.createElement('details');
+          d.className = 'disclosure';
+          d.innerHTML = `
+            <summary>
+              <span class="chev">▸</span>
+              <span>Thought</span>
+              <span class="tool-meta">${escapeHtml(m.thoughtDuration || '')}</span>
+            </summary>
+            <div class="disclosure-body thought-body">${escapeHtml(m.thought)}</div>
+          `;
+          el.appendChild(d);
+        }
+
+        if (m.tools && m.tools.length) {
+          for (const t of m.tools) {
+            const d = document.createElement('details');
+            d.className = 'disclosure';
+            const metaHtml = t.diff
+              ? `<span class="diff-add">+${t.add}</span><span class="diff-del">-${t.del}</span>`
+              : escapeHtml(t.meta || 'ok');
+            const bodyHtml = t.diff
+              ? t.diff.map((l) => `<span class="diff-line ${l.t}">${escapeHtml(l.s)}</span>`).join('')
+              : `<pre style="margin:0">${escapeHtml(t.body || '')}</pre>`;
+            d.innerHTML = `
+              <summary>
+                <span class="chev">▸</span>
+                <span class="tool-name">${escapeHtml(t.name)}</span>
+                <span class="tool-arg">${escapeHtml(t.arg)}</span>
+                <span class="tool-meta">${metaHtml}</span>
+              </summary>
+              <div class="disclosure-body">${bodyHtml}</div>
+            `;
+            el.appendChild(d);
+          }
+        }
+
+        if (m.text) {
+          const prose = document.createElement('div');
+          prose.className = 'prose';
+          prose.innerHTML = renderProse(m.text);
+          el.appendChild(prose);
+        }
+
+        root.appendChild(el);
+      }
+
+      if (s.approvalPending && !s.approvalPending.resolved) {
+        const card = document.createElement('div');
+        card.className = 'approval-card';
+        card.innerHTML = `
+          <div class="approval-head">
+            <span class="brand-dot" style="inline-size:6px;block-size:6px"></span>
+            <span>Approval required · <strong style="color:var(--text-primary)">${escapeHtml(s.approvalPending.tool)}</strong></span>
+          </div>
+          <div class="approval-cmd">${escapeHtml(s.approvalPending.cmd)}</div>
+          <div class="approval-actions">
+            <button class="btn btn-primary" type="button" data-act="allow">Allow <span class="kbd">↵</span></button>
+            <button class="btn" type="button" data-act="always">Always for session</button>
+            <button class="btn btn-quiet" type="button" data-act="deny">Deny <span class="kbd">Esc</span></button>
+          </div>
+        `;
+        card.querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => resolveApproval(b.dataset.act));
+        });
+        root.appendChild(card);
+      }
+    }
+
+    function resolveApproval(action) {
+      const s = activeSession();
+      if (!s.approvalPending) return;
+      const cmd = s.approvalPending.cmd;
+      s.approvalPending.resolved = true;
+      if (action === 'always') state.approvalMode = 'auto';
+      if (action === 'deny') {
+        s.messages.push({ role: 'notice', text: `Denied bash: ${cmd}` });
+      } else {
+        s.messages.push({
+          role: 'assistant',
+          tools: [{
+            name: 'bash',
+            arg: cmd,
+            meta: 'exit 0 · 2.1s',
+            body: 'wrote packages/glue_harness/lib/src/catalog/models_generated.dart (10 providers)\n+15: All tests passed!',
+          }],
+          text: 'Regenerated the bundled catalog and verified all 15 reference catalog tests pass.',
+        });
+        s.ctxUsed += 2100;
+        s.promptTok += 1800;
+        s.outTok += 300;
+      }
+      renderAll();
+      scrollBottom();
+    }
+
+    function scrollBottom() {
+      const sc = $('transcriptScroll');
+      sc.scrollTop = sc.scrollHeight;
+    }
+
+    /* ─── Slash Command & @File Autocomplete ────────────────────────────── */
+    function updateAutocomplete() {
+      const val = $('composerInput').value;
+      const menu = $('acMenu');
+
+      // @file mention completion
+      const atMatch = val.match(/(?:^|\s)@([^\s]*)$/);
+      if (atMatch) {
+        const q = atMatch[1].toLowerCase();
+        const items = FILES
+          .filter((f) => f.toLowerCase().includes(q))
+          .map((f) => ({ label: '@' + f, insert: val.slice(0, val.length - atMatch[1].length) + f + ' ', desc: 'Attach file context', tag: 'file' }));
+        return showAc('Files', items, 'file');
+      }
+
+      if (!val.startsWith('/')) {
+        closeAc();
+        return;
+      }
+
+      const parts = val.slice(1).split(/\s+/);
+      const cmdName = parts[0].toLowerCase();
+
+      if (parts.length === 1) {
+        const items = SLASH_COMMANDS
+          .filter((c) => c.cmd.slice(1).startsWith(cmdName))
+          .map((c) => ({
+            label: c.cmd,
+            insert: c.argHint ? c.cmd + ' ' : c.cmd,
+            desc: c.desc,
+            tag: c.argHint,
+            runDirect: !c.argHint,
+          }));
+        return showAc('Slash commands', items, 'slash');
+      }
+
+      const argQuery = parts.slice(1).join(' ').toLowerCase();
+      if (cmdName === 'model') {
+        const items = MODELS
+          .filter((m) => m.ref.toLowerCase().includes(argQuery))
+          .map((m) => ({
+            label: m.ref,
+            insert: `/model ${m.ref}`,
+            desc: `${fmtTok(m.ctx)} ctx · default ${m.effort}`,
+            tag: m.rec ? `★ ${m.cost}` : m.cost,
+            runDirect: true,
+          }));
+        return showAc('Models (/model)', items, 'arg');
+      }
+
+      if (cmdName === 'reasoning') {
+        const items = EFFORTS
+          .filter((e) => e.startsWith(argQuery))
+          .map((e) => ({
+            label: e,
+            insert: `/reasoning ${e}`,
+            desc: `Set reasoning effort to ${e}`,
+            tag: activeSession().effort === e ? 'active' : '',
+            runDirect: true,
+          }));
+        return showAc('Reasoning effort (/reasoning)', items, 'arg');
+      }
+
+      if (cmdName === 'provider') {
+        const subs = [
+          { sub: 'list', desc: 'Show configured providers and auth health' },
+          { sub: 'add gemini', desc: 'Connect Google Gemini (https://aistudio.google.com/apikey)' },
+          { sub: 'add opencode-go', desc: 'Connect OpenCode Go (https://opencode.ai/console)' },
+          { sub: 'add anthropic', desc: 'Connect Anthropic (ANTHROPIC_API_KEY)' },
+          { sub: 'test', desc: 'Check credentials for active provider' },
+        ];
+        const items = subs
+          .filter((x) => x.sub.includes(argQuery))
+          .map((x) => ({ label: `/provider ${x.sub}`, insert: `/provider ${x.sub}`, desc: x.desc, tag: '', runDirect: true }));
+        return showAc('Provider (/provider)', items, 'arg');
+      }
+
+      closeAc();
+    }
+
+    function showAc(title, items, mode) {
+      if (!items.length) return closeAc();
+      state.acOpen = true;
+      state.acItems = items;
+      state.acMode = mode;
+      state.acIndex = Math.min(state.acIndex, items.length - 1);
+      $('acTitle').textContent = title;
+      const list = $('acList');
+      list.innerHTML = '';
+      items.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ac-item' + (idx === state.acIndex ? ' selected' : '');
+        btn.innerHTML = `
+          <span class="ac-cmd">${escapeHtml(item.label)}</span>
+          <span class="ac-desc">${escapeHtml(item.desc)}</span>
+          ${item.tag ? `<span class="ac-tag">${escapeHtml(item.tag)}</span>` : ''}
+        `;
+        btn.addEventListener('mouseenter', () => {
+          state.acIndex = idx;
+          highlightAc();
+        });
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          applyAcItem(item, true);
+        });
+        list.appendChild(btn);
+      });
+      $('acMenu').classList.add('open');
+    }
+
+    function highlightAc() {
+      const nodes = $('acList').querySelectorAll('.ac-item');
+      nodes.forEach((n, i) => n.classList.toggle('selected', i === state.acIndex));
+      nodes[state.acIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function closeAc() {
+      state.acOpen = false;
+      state.acItems = [];
+      state.acIndex = 0;
+      $('acMenu').classList.remove('open');
+    }
+
+    function applyAcItem(item, executeIfDirect) {
+      const input = $('composerInput');
+      input.value = item.insert;
+      autoResize(input);
+      if (executeIfDirect && item.runDirect) {
+        closeAc();
+        submitComposer();
+      } else {
+        input.focus();
+        updateAutocomplete();
+      }
+    }
+
+    function submitComposer() {
+      const input = $('composerInput');
+      const raw = input.value.trim();
+      if (!raw) return;
+      input.value = '';
+      autoResize(input);
+      closeAc();
+
+      const s = activeSession();
+
+      if (raw.startsWith('/')) {
+        const [cmd, ...rest] = raw.slice(1).split(/\s+/);
+        const arg = rest.join(' ');
+        switch (cmd.toLowerCase()) {
+          case 'model': {
+            const match = MODELS.find((m) => m.ref === arg) || MODELS.find((m) => m.ref.includes(arg));
+            if (match) {
+              s.model = match.ref;
+              s.ctxLimit = match.ctx;
+              s.effort = match.effort;
+              s.costLabel = match.cost;
+              s.messages.push({ role: 'notice', text: `Switched model → ${match.ref} (${fmtTok(match.ctx)} ctx)` });
+            } else {
+              s.messages.push({ role: 'notice', text: `Unknown model "${arg}". Type /model to pick from catalog.` });
+            }
+            break;
+          }
+          case 'reasoning': {
+            if (EFFORTS.includes(arg)) {
+              s.effort = arg;
+              s.messages.push({ role: 'notice', text: `Reasoning effort → ${arg}` });
+            } else {
+              s.messages.push({ role: 'notice', text: `Invalid effort "${arg}". Try: ${EFFORTS.join(', ')}` });
+            }
+            break;
+          }
+          case 'compact': {
+            const before = s.ctxUsed;
+            s.ctxUsed = Math.max(4200, Math.round(s.ctxUsed * 0.24));
+            s.messages.push({
+              role: 'notice',
+              text: `Compacted context ${fmtTok(before)} → ${fmtTok(s.ctxUsed)}${arg ? ` (focus: ${arg})` : ''}`,
+            });
+            break;
+          }
+          case 'clear':
+            s.messages = [];
+            s.ctxUsed = 2400;
+            s.approvalPending = null;
+            break;
+          case 'sessions':
+            toggleSidebar();
+            break;
+          case 'stats':
+            toggleStats();
+            break;
+          case 'provider':
+            s.messages.push({
+              role: 'notice',
+              text: arg.startsWith('add gemini')
+                ? 'Connect Google Gemini: paste API key from https://aistudio.google.com/apikey'
+                : arg.startsWith('add opencode-go')
+                ? 'Connect OpenCode Go: paste OPENCODE_API_KEY from https://opencode.ai/console'
+                : 'Connected: anthropic, ollama, malm · Available: openai, gemini, opencode-go, mistral, groq, copilot',
+            });
+            break;
+          case 'help':
+            s.messages.push({
+              role: 'notice',
+              text: 'Shortcuts: ⌘B sidebar · ⌘. context card · / slash commands · @ file mentions',
+            });
+            break;
+          default:
+            s.messages.push({ role: 'notice', text: `Unknown command /${cmd}` });
+        }
+        renderAll();
+        scrollBottom();
+        return;
+      }
+
+      s.messages.push({ role: 'user', text: raw });
+      s.ctxUsed += Math.max(800, raw.length * 14);
+      s.promptTok += Math.max(600, raw.length * 10);
+      s.outTok += 420;
+      s.messages.push({
+        role: 'assistant',
+        thought: `Previewing response in static prototype using ${s.model} (effort=${s.effort}). Over live ACP WebSocket this streams session/update chunks in real time.`,
+        thoughtDuration: '0.6s',
+        tools: [],
+        text: `Prototype echo on \`${s.model}\` (\`effort: ${s.effort}\`). Try typing \`/model \`, \`/reasoning \`, \`/compact\`, or \`@\` in the composer to test live autocompletion and context telemetry updates.`,
+      });
+      renderAll();
+      scrollBottom();
+    }
+
+    function autoResize(el) {
+      el.style.blockSize = 'auto';
+      el.style.blockSize = Math.min(180, el.scrollHeight) + 'px';
+    }
+
+    function toggleSidebar() {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      $('shell').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+      $('toggleSidebar').classList.toggle('active', !state.sidebarCollapsed);
+    }
+
+    function toggleStats() {
+      state.statsCollapsed = !state.statsCollapsed;
+      renderStats();
+    }
+
+    function renderAll() {
+      renderSidebar();
+      renderTranscript();
+      renderStats();
+    }
+
+    // Wire interactions
+    $('toggleSidebar').addEventListener('click', toggleSidebar);
+    $('crumbWorkspace').addEventListener('click', toggleSidebar);
+    $('toggleStats').addEventListener('click', toggleStats);
+    $('collapseStatsBtn').addEventListener('click', toggleStats);
+    $('statsPill').addEventListener('click', toggleStats);
+    $('sessionFilter').addEventListener('input', renderSidebar);
+
+    $('quickCompactBtn').addEventListener('click', () => {
+      $('composerInput').value = '/compact';
+      submitComposer();
+    });
+
+    $('topModelBtn').addEventListener('click', () => {
+      $('composerInput').value = '/model ';
+      $('composerInput').focus();
+      updateAutocomplete();
+    });
+
+    $('pillModel').addEventListener('click', () => {
+      $('composerInput').value = '/model ';
+      $('composerInput').focus();
+      updateAutocomplete();
+    });
+
+    $('pillEffort').addEventListener('click', () => {
+      $('composerInput').value = '/reasoning ';
+      $('composerInput').focus();
+      updateAutocomplete();
+    });
+
+    $('pillApproval').addEventListener('click', () => {
+      state.approvalMode = state.approvalMode === 'confirm' ? 'auto' : 'confirm';
+      $('pillApproval').textContent = state.approvalMode;
+    });
+
+    $('newSessionBtn').addEventListener('click', () => {
+      const id = 's' + (state.sessions.length + 1);
+      state.sessions.unshift({
+        id,
+        workspace: activeSession().workspace,
+        branch: 'main',
+        title: 'New session',
+        updated: 'now',
+        model: activeSession().model,
+        effort: activeSession().effort,
+        ctxUsed: 2400,
+        ctxLimit: activeSession().ctxLimit,
+        promptTok: 0,
+        outTok: 0,
+        cacheHitPct: 0,
+        cacheTok: 0,
+        thinkTok: 0,
+        costLabel: '$0.00',
+        files: [],
+        approvalPending: null,
+        messages: [],
+      });
+      state.activeSessionId = id;
+      renderAll();
+      $('composerInput').focus();
+    });
+
+    const input = $('composerInput');
+    input.addEventListener('input', () => {
+      autoResize(input);
+      updateAutocomplete();
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (state.acOpen) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          state.acIndex = (state.acIndex + 1) % state.acItems.length;
+          return highlightAc();
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          state.acIndex = (state.acIndex - 1 + state.acItems.length) % state.acItems.length;
+          return highlightAc();
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          return applyAcItem(state.acItems[state.acIndex], false);
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          return applyAcItem(state.acItems[state.acIndex], true);
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          return closeAc();
+        }
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        submitComposer();
+      }
+    });
+
+    $('sendBtn').addEventListener('click', submitComposer);
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === '.') {
+        e.preventDefault();
+        toggleStats();
+      }
+    });
+
+    // Initial render
+    $('toggleSidebar').classList.add('active');
+    renderAll();
+  </script>
+</body>
+</html>

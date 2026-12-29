@@ -1,21 +1,5 @@
 [
   {
-    "id": "claude-fable-5-2",
-    "provider": "anthropic",
-    "name": "Claude Fable 5.2",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Anthropic's flagship deep-reasoning model for long-horizon agentic work. Adaptive thinking is always on. $8/$40 per input/output MTok ($0.20 cache read); Covered Model (30-day retention)."
-  },
-  {
     "id": "claude-opus-5-6",
     "provider": "anthropic",
     "name": "Claude Opus 5.6",
@@ -48,38 +32,6 @@
     "notes": "Best everyday balance of speed, intelligence, and ZDR compatibility. Adaptive thinking is always on. $2/$10 per input/output MTok ($0.10 cache read)."
   },
   {
-    "id": "claude-haiku-5-5",
-    "provider": "anthropic",
-    "name": "Claude Haiku 5.5",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Fast small_model candidate for summaries and focused subagent work with optional adaptive thinking. $0.10/$0.50 per MTok up to 100K input tokens; $0.50/$2.50 above 100K."
-  },
-  {
-    "id": "gpt-6.3-astra",
-    "provider": "openai",
-    "name": "GPT-6.3 Astra",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "OpenAI's frontier multimodal and autonomous coding flagship via the Responses API. Reasoning is always on (low through max). $8/$40 per MTok up to 272K input ($16/$60 above 272K)."
-  },
-  {
     "id": "gpt-6.2-sol",
     "provider": "openai",
     "name": "GPT-6.2 Sol",
@@ -96,22 +48,6 @@
     "notes": "Default OpenAI flagship for everyday coding and reasoning via the Responses API. Reasoning is always on (low through max). $2/$10 per MTok up to 272K input ($4/$15 above 272K)."
   },
   {
-    "id": "gpt-6.1-terra",
-    "provider": "openai",
-    "name": "GPT-6.1 Terra",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Fast visual and computer-use workhorse via the Responses API, supporting reasoning effort off through max. $1/$5 per MTok up to 272K input ($2/$7.50 above 272K)."
-  },
-  {
     "id": "gpt-6-luna",
     "provider": "openai",
     "name": "GPT-6 Luna",
@@ -126,23 +62,6 @@
       "coding"
     ],
     "notes": "Default small_model for titles, summaries, and high-volume subagent tasks via the Responses API. $0.10/$0.50 per MTok up to 272K input ($0.20/$0.75 above 272K)."
-  },
-  {
-    "id": "gemini-4-carbon",
-    "provider": "gemini",
-    "name": "Gemini 4 Carbon",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding",
-      "browser"
-    ],
-    "notes": "Flagship deep-reasoning Gemini 4 model (Paid tier). Supports low through high thinking with 95% implicit cache discount. $4/$20 per input/output MTok."
   },
   {
     "id": "gemini-4-neon",
@@ -179,20 +98,19 @@
     "notes": "Default GA Gemini model for everyday coding and multistep tool use (Free and Paid tiers). Supports minimal through xhigh thinking. $1.50/$7.50 per input/output MTok."
   },
   {
-    "id": "gemini-3.5-flash-lite",
-    "provider": "gemini",
-    "name": "Gemini 3.5 Flash-Lite",
+    "id": "deepseek-v4.1-flash",
+    "provider": "opencode-go",
+    "name": "DeepSeek V4.1 Flash",
     "recommended": true,
     "capabilities": [
       "chat",
       "tools",
       "vision",
-      "files",
       "json",
       "reasoning",
       "coding"
     ],
-    "notes": "Fastest cost-efficient GA Gemini tier (Free and Paid tiers). $0.30/$2.50 per input/output MTok."
+    "notes": "Standout 1M-context multimodal agentic coder via OpenCode Go (1214 snapshot, ZDR, $0.15/$0.60 equivalent included in Go)."
   },
   {
     "id": "mistral-large-4",
@@ -210,36 +128,6 @@
     "notes": "GA 1M-context multimodal flagship MoE (ZDR-eligible). Reasoning is always on (low, medium, or high). $0.70/$2.10 per input/output MTok."
   },
   {
-    "id": "mistral-5-flash",
-    "provider": "mistral",
-    "name": "Mistral 5 Flash",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Public Preview coding flagship MoE (422B/24B active) with 1M context and low/high/max reasoning. $0.21/$0.60 per input/output MTok."
-  },
-  {
-    "id": "mistral-5-nano",
-    "provider": "mistral",
-    "name": "Mistral 5 Nano",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Public Preview compact 1M-context MoE (95B/6.7B active) with low/high/max reasoning. $0.105/$0.30 per input/output MTok."
-  },
-  {
     "id": "gpt-oss-120b",
     "provider": "groq",
     "name": "GPT-OSS 120B",
@@ -252,35 +140,6 @@
       "coding"
     ],
     "notes": "Flagship production reasoning and coding model on Groq (~500 tok/s, $0.33/$0.71 per MTok)."
-  },
-  {
-    "id": "qwen3.8-27b",
-    "provider": "groq",
-    "name": "Qwen3.8 27B",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Multimodal vision, coding, and reasoning preview model on Groq (~450 tok/s, $0.80/$4.00 per MTok)."
-  },
-  {
-    "id": "gpt-oss-20b",
-    "provider": "groq",
-    "name": "GPT-OSS 20B",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Ultra-fast lightweight reasoning and coding model on Groq (~1,000 tok/s, $0.17/$0.36 per MTok)."
   },
   {
     "id": "qwen3.8:27b",
@@ -315,67 +174,6 @@
     "notes": "Flagship local hybrid MoE (35B total / 3B active, ~37 GB, 1M context, vision + 4-level thinking). Needs 48-64 GB+ unified memory."
   },
   {
-    "id": "gemma4:26b",
-    "provider": "ollama",
-    "name": "Gemma 4 26B (MoE)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "reasoning",
-      "coding",
-      "local"
-    ],
-    "notes": "Fast compact multimodal MoE with native function calling and thinking (~18 GB, 256K context)."
-  },
-  {
-    "id": "devstral-small-2:24b",
-    "provider": "ollama",
-    "name": "Devstral Small 2 24B",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "coding",
-      "local"
-    ],
-    "notes": "Mistral's fast non-thinking SWE-agent coding model (~15 GB, 384K context, vision + tools)."
-  },
-  {
-    "id": "mistral-5-nano:95b-a7b",
-    "provider": "ollama",
-    "name": "Mistral 5 Nano 95B-A7B (MoE)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "json",
-      "reasoning",
-      "coding",
-      "local"
-    ],
-    "notes": "Workstation-tier local MoE (95B total / 6.7B active, ~54 GB, 1M context, tools + thinking). Needs 64 GB+ RAM."
-  },
-  {
-    "id": "gemma4:e4b",
-    "provider": "ollama",
-    "name": "Gemma 4 E4B",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "reasoning",
-      "local"
-    ],
-    "notes": "Compact multimodal laptop tier (~7-9 GB, 128K context, vision + tools + thinking). Fits 16 GB laptops."
-  },
-  {
     "id": "claude-sonnet-5.6",
     "provider": "copilot",
     "name": "Claude Sonnet 5.6 (via Copilot)",
@@ -392,86 +190,6 @@
     "notes": "Default Copilot model across all paid plans (incl. Pro, ZDR-eligible). Uses dotted Copilot Claude ID."
   },
   {
-    "id": "claude-opus-5.6",
-    "provider": "copilot",
-    "name": "Claude Opus 5.6 (via Copilot)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Top-tier Anthropic coding model via Copilot (Pro+, Max, Business, Enterprise)."
-  },
-  {
-    "id": "gpt-6.3-astra",
-    "provider": "copilot",
-    "name": "GPT-6.3 Astra (via Copilot)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "OpenAI autonomous coding flagship via Copilot (Pro+, Max, Business, Enterprise)."
-  },
-  {
-    "id": "gpt-6.1-terra",
-    "provider": "copilot",
-    "name": "GPT-6.1 Terra (via Copilot)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Everyday OpenAI model available on all paid Copilot plans (incl. Pro)."
-  },
-  {
-    "id": "gemini-helium",
-    "provider": "copilot",
-    "name": "Gemini Helium (via Copilot)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Fast Google Gemini flagship available on all paid Copilot plans (incl. Pro)."
-  },
-  {
-    "id": "gemini-4-neon",
-    "provider": "copilot",
-    "name": "Gemini 4 Neon (via Copilot)",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "High-capability Google coding model via Copilot (Pro+, Max, Business, Enterprise)."
-  },
-  {
     "id": "claude-sonnet-5.6",
     "provider": "openrouter",
     "name": "Claude Sonnet 5.6 via OpenRouter",
@@ -486,101 +204,5 @@
       "coding"
     ],
     "notes": "Default Anthropic flagship routed through one OpenRouter key ($2/$10 per MTok)."
-  },
-  {
-    "id": "claude-opus-5.6",
-    "provider": "openrouter",
-    "name": "Claude Opus 5.6 via OpenRouter",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Top-tier Anthropic coding flagship via OpenRouter ($4/$20 per MTok)."
-  },
-  {
-    "id": "gpt-6.3-astra",
-    "provider": "openrouter",
-    "name": "GPT-6.3 Astra via OpenRouter",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "OpenAI frontier coding flagship via OpenRouter ($8/$40 per MTok)."
-  },
-  {
-    "id": "gpt-6.2-sol",
-    "provider": "openrouter",
-    "name": "GPT-6.2 Sol via OpenRouter",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Everyday OpenAI flagship via OpenRouter ($2/$10 per MTok)."
-  },
-  {
-    "id": "gpt-6-luna",
-    "provider": "openrouter",
-    "name": "GPT-6 Luna via OpenRouter",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Small-model fallback through OpenRouter ($0.10/$0.50 per MTok)."
-  },
-  {
-    "id": "gemini-helium",
-    "provider": "openrouter",
-    "name": "Gemini Helium via OpenRouter",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "files",
-      "json",
-      "reasoning",
-      "coding",
-      "browser"
-    ],
-    "notes": "Fast multimodal Gemini flagship via OpenRouter ($1.50/$7.50 per MTok)."
-  },
-  {
-    "id": "deepseek-v4.1-flash",
-    "provider": "openrouter",
-    "name": "DeepSeek V4.1 Flash via OpenRouter",
-    "recommended": true,
-    "capabilities": [
-      "chat",
-      "tools",
-      "vision",
-      "json",
-      "reasoning",
-      "coding"
-    ],
-    "notes": "Ultra-low-cost 1M-context open-weight coder via OpenRouter ($0.02/$0.10 per MTok)."
   }
 ]

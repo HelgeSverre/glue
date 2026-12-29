@@ -12,6 +12,9 @@
 #
 # OpenAI-compatible endpoints should use adapter: openai. That means "speak
 # the OpenAI API wire format", not "this provider is OpenAI".
+#
+# `recommended: true` is reserved sparingly for standout daily-driver picks
+# (typically 1-2 per provider) so recommendations carry real signal.
 
 version: 1
 updated_at: 2026-12-29
@@ -44,17 +47,18 @@ providers:
     docs_url: https://platform.claude.com/docs/en/models/overview
     auth:
       api_key: env:ANTHROPIC_API_KEY
+      help_url: https://platform.claude.com/settings/keys
     models:
       claude-fable-5-2:
         name: Claude Fable 5.2
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: high, transport: anthropic_adaptive}
         context_window: 1000000
         max_output_tokens: 128000
         speed: slower
         cost: premium
-        notes: Anthropic's flagship deep-reasoning model for long-horizon agentic work. Adaptive thinking is always on. $8/$40 per input/output MTok ($0.20 cache read); Covered Model (30-day retention).
+        notes: Anthropic's frontier deep-reasoning model for long-horizon agentic work. Adaptive thinking is always on. $8/$40 per input/output MTok ($0.20 cache read); Covered Model (30-day retention).
       claude-opus-5-6:
         name: Claude Opus 5.6
         recommended: true
@@ -78,7 +82,7 @@ providers:
         notes: Best everyday balance of speed, intelligence, and ZDR compatibility. Adaptive thinking is always on. $2/$10 per input/output MTok ($0.10 cache read).
       claude-haiku-5-5:
         name: Claude Haiku 5.5
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [off, low, medium, high, xhigh, max], default: medium, transport: anthropic_adaptive}
         context_window: 1000000
@@ -95,10 +99,11 @@ providers:
     docs_url: https://developers.openai.com/api/docs/models
     auth:
       api_key: env:OPENAI_API_KEY
+      help_url: https://platform.openai.com/api-keys
     models:
       gpt-6.3-astra:
         name: GPT-6.3 Astra
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: medium, transport: responses}
         context_window: 1050000
@@ -119,7 +124,7 @@ providers:
         notes: Default OpenAI flagship for everyday coding and reasoning via the Responses API. Reasoning is always on (low through max). $2/$10 per MTok up to 272K input ($4/$15 above 272K).
       gpt-6.1-terra:
         name: GPT-6.1 Terra
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [off, low, medium, high, xhigh, max], default: medium, transport: responses}
         context_window: 1050000
@@ -145,10 +150,11 @@ providers:
     docs_url: https://aistudio.google.com/docs/models
     auth:
       api_key: env:GEMINI_API_KEY
+      help_url: https://aistudio.google.com/apikey
     models:
       gemini-4-carbon:
         name: Gemini 4 Carbon
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding, browser]
         reasoning: {efforts: [low, medium, high], default: medium, transport: gemini_level}
         context_window: 1048576
@@ -179,7 +185,7 @@ providers:
         notes: Default GA Gemini model for everyday coding and multistep tool use (Free and Paid tiers). Supports minimal through xhigh thinking. $1.50/$7.50 per input/output MTok.
       gemini-3.5-flash-lite:
         name: Gemini 3.5 Flash-Lite
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [minimal, low, medium, high], default: minimal, transport: gemini_level}
         context_window: 1048576
@@ -187,6 +193,58 @@ providers:
         speed: fast
         cost: low
         notes: Fastest cost-efficient GA Gemini tier (Free and Paid tiers). $0.30/$2.50 per input/output MTok.
+
+  opencode-go:
+    name: OpenCode Go
+    adapter: openai
+    enabled: true
+    base_url: https://opencode.ai/inference/go/openai/v1
+    docs_url: https://opencode.ai/docs/console/go/
+    auth:
+      api_key: env:OPENCODE_API_KEY
+      help_url: https://opencode.ai/console
+    models:
+      deepseek-v4.1-flash:
+        name: DeepSeek V4.1 Flash
+        recommended: true
+        default: true
+        capabilities: [chat, tools, vision, json, reasoning, coding]
+        reasoning: {efforts: [low, high, max], default: high}
+        context_window: 1000000
+        max_output_tokens: 128000
+        speed: fast
+        cost: subscription
+        notes: Standout 1M-context multimodal agentic coder via OpenCode Go (1214 snapshot, ZDR, $0.15/$0.60 equivalent included in Go).
+      kimi-k3.2-flash:
+        name: Kimi K3.2 Flash
+        recommended: false
+        capabilities: [chat, tools, vision, json, reasoning, coding]
+        reasoning: {efforts: [low, high, max], default: high}
+        context_window: 1048576
+        max_output_tokens: 128000
+        speed: fast
+        cost: subscription
+        notes: Fast 1M-context multimodal coding model via OpenCode Go.
+      glm-5.3:
+        name: GLM-5.3
+        recommended: false
+        capabilities: [chat, tools, json, reasoning, coding]
+        reasoning: {efforts: [low, high, max], default: high}
+        context_window: 1000000
+        max_output_tokens: 131072
+        speed: standard
+        cost: subscription
+        notes: Flagship 1M-context GLM model for long-horizon coding via OpenCode Go (ZDR).
+      deepseek-v4-pro:
+        name: DeepSeek V4 Pro
+        recommended: false
+        capabilities: [chat, tools, json, reasoning, coding]
+        reasoning: {efforts: [high, max], default: high}
+        context_window: 1000000
+        max_output_tokens: 128000
+        speed: slower
+        cost: subscription
+        notes: Deeper DeepSeek reasoning tier via OpenCode Go (ZDR).
 
   mistral:
     name: Mistral AI
@@ -197,6 +255,7 @@ providers:
     docs_url: https://docs.mistral.ai/models
     auth:
       api_key: env:MISTRAL_API_KEY
+      help_url: https://console.mistral.ai/api-keys
     models:
       mistral-large-4:
         name: Mistral Large 4
@@ -211,7 +270,7 @@ providers:
         notes: GA 1M-context multimodal flagship MoE (ZDR-eligible). Reasoning is always on (low, medium, or high). $0.70/$2.10 per input/output MTok.
       mistral-5-flash:
         name: Mistral 5 Flash
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, reasoning, coding]
         reasoning: {efforts: [low, high, max], default: high, transport: mistral_effort}
         context_window: 1048576
@@ -221,7 +280,7 @@ providers:
         notes: Public Preview coding flagship MoE (422B/24B active) with 1M context and low/high/max reasoning. $0.21/$0.60 per input/output MTok.
       mistral-5-nano:
         name: Mistral 5 Nano
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, reasoning, coding]
         reasoning: {efforts: [low, high, max], default: high, transport: mistral_effort}
         context_window: 1048576
@@ -248,6 +307,7 @@ providers:
     docs_url: https://console.groq.com/docs/models
     auth:
       api_key: env:GROQ_API_KEY
+      help_url: https://console.groq.com/keys
     models:
       gpt-oss-120b:
         name: GPT-OSS 120B
@@ -264,7 +324,7 @@ providers:
       qwen3.8-27b:
         name: Qwen3.8 27B
         api_id: qwen/qwen3.8-27b
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, reasoning, coding]
         reasoning: {efforts: [off, low, medium, high], default: auto, transport: groq_effort}
         context_window: 131072
@@ -275,7 +335,7 @@ providers:
       gpt-oss-20b:
         name: GPT-OSS 20B
         api_id: openai/gpt-oss-20b
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high], default: medium, transport: groq_effort}
         context_window: 131072
@@ -314,7 +374,7 @@ providers:
         notes: Flagship local hybrid MoE (35B total / 3B active, ~37 GB, 1M context, vision + 4-level thinking). Needs 48-64 GB+ unified memory.
       gemma4:26b:
         name: Gemma 4 26B (MoE)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, reasoning, coding, local]
         reasoning: {efforts: [off], default: auto, transport: ollama_think}
         context_window: 256000
@@ -323,7 +383,7 @@ providers:
         notes: Fast compact multimodal MoE with native function calling and thinking (~18 GB, 256K context).
       devstral-small-2:24b:
         name: Devstral Small 2 24B
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, coding, local]
         context_window: 384000
         speed: depends_on_hardware
@@ -331,7 +391,7 @@ providers:
         notes: Mistral's fast non-thinking SWE-agent coding model (~15 GB, 384K context, vision + tools).
       mistral-5-nano:95b-a7b:
         name: Mistral 5 Nano 95B-A7B (MoE)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, json, reasoning, coding, local]
         reasoning: {efforts: [low, high, max], default: high, transport: ollama_think}
         context_window: 1000000
@@ -340,7 +400,7 @@ providers:
         notes: Workstation-tier local MoE (95B total / 6.7B active, ~54 GB, 1M context, tools + thinking). Needs 64 GB+ RAM.
       gemma4:e4b:
         name: Gemma 4 E4B
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, reasoning, local]
         reasoning: {efforts: [off], default: auto, transport: ollama_think}
         context_window: 128000
@@ -371,7 +431,7 @@ providers:
         notes: Default Copilot model across all paid plans (incl. Pro, ZDR-eligible). Uses dotted Copilot Claude ID.
       claude-opus-5.6:
         name: Claude Opus 5.6 (via Copilot)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: medium}
         context_window: 1000000
@@ -381,7 +441,7 @@ providers:
         notes: Top-tier Anthropic coding model via Copilot (Pro+, Max, Business, Enterprise).
       gpt-6.3-astra:
         name: GPT-6.3 Astra (via Copilot)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: medium}
         context_window: 1050000
@@ -391,7 +451,7 @@ providers:
         notes: OpenAI autonomous coding flagship via Copilot (Pro+, Max, Business, Enterprise).
       gpt-6.1-terra:
         name: GPT-6.1 Terra (via Copilot)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [off, low, medium, high, xhigh, max], default: medium}
         context_window: 1050000
@@ -401,7 +461,7 @@ providers:
         notes: Everyday OpenAI model available on all paid Copilot plans (incl. Pro).
       gemini-helium:
         name: Gemini Helium (via Copilot)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         context_window: 1048576
         max_output_tokens: 65536
@@ -410,7 +470,7 @@ providers:
         notes: Fast Google Gemini flagship available on all paid Copilot plans (incl. Pro).
       gemini-4-neon:
         name: Gemini 4 Neon (via Copilot)
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         context_window: 1048576
         max_output_tokens: 65536
@@ -437,6 +497,7 @@ providers:
     docs_url: https://openrouter.ai/docs/
     auth:
       api_key: env:OPENROUTER_API_KEY
+      help_url: https://openrouter.ai/keys
     request_headers:
       HTTP-Referer: https://getglue.dev
       X-Title: Glue
@@ -456,7 +517,7 @@ providers:
       claude-opus-5.6:
         name: Claude Opus 5.6 via OpenRouter
         api_id: anthropic/claude-opus-5.6
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: medium, transport: openrouter_reasoning}
         context_window: 1000000
@@ -467,7 +528,7 @@ providers:
       gpt-6.3-astra:
         name: GPT-6.3 Astra via OpenRouter
         api_id: openai/gpt-6.3-astra
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: medium, transport: openrouter_reasoning}
         context_window: 1050000
@@ -478,7 +539,7 @@ providers:
       gpt-6.2-sol:
         name: GPT-6.2 Sol via OpenRouter
         api_id: openai/gpt-6.2-sol
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [low, medium, high, xhigh, max], default: medium, transport: openrouter_reasoning}
         context_window: 1050000
@@ -489,7 +550,7 @@ providers:
       gpt-6-luna:
         name: GPT-6 Luna via OpenRouter
         api_id: openai/gpt-6-luna
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding]
         reasoning: {efforts: [off, low, medium, high, xhigh, max], default: medium, transport: openrouter_reasoning}
         context_window: 1050000
@@ -500,7 +561,7 @@ providers:
       gemini-helium:
         name: Gemini Helium via OpenRouter
         api_id: google/gemini-helium
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, files, json, reasoning, coding, browser]
         reasoning: {efforts: [minimal, low, medium, high, xhigh], default: medium, transport: openrouter_reasoning}
         context_window: 1048576
@@ -511,7 +572,7 @@ providers:
       deepseek-v4.1-flash:
         name: DeepSeek V4.1 Flash via OpenRouter
         api_id: deepseek/deepseek-v4.1-flash-1214
-        recommended: true
+        recommended: false
         capabilities: [chat, tools, vision, json, reasoning, coding]
         reasoning: {efforts: [off, low, high, max], default: high, transport: openrouter_reasoning}
         context_window: 1048576

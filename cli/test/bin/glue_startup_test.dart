@@ -47,10 +47,10 @@ void main() {
     );
 
     test('ambiguous bare model exits 78 with candidate list', () async {
-      final r = await _runGlue(['-p', '--model', 'claude-sonnet-4-6']);
+      final r = await _runGlue(['-p', '--model', 'gemini-helium']);
       expect(r.exitCode, 78);
       expect(r.stderr.toString(), contains('ambiguous'));
-      expect(r.stderr.toString(), contains('anthropic/'));
+      expect(r.stderr.toString(), contains('gemini/'));
       expect(r.stderr.toString(), isNot(contains('Unhandled exception')));
     }, timeout: const Timeout(Duration(minutes: 2)));
 

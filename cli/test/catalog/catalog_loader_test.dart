@@ -70,9 +70,9 @@ providers:
         final models = merged.providers['anthropic']!.models;
         expect(models, contains('remote-only'));
         if (date == '2026-08-11') {
-          expect(models['claude-haiku-5-5']!.recommended, isTrue);
           expect(models['claude-haiku-5-5']!.maxOutputTokens, 128000);
           expect(models['claude-sonnet-5-6']!.recommended, isTrue);
+          expect(models['claude-sonnet-5-6']!.maxOutputTokens, 128000);
         } else {
           expect(models, isNot(contains('claude-haiku-5-5')));
           expect(models['claude-haiku-4-5']!.recommended, isTrue);

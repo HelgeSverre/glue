@@ -38,6 +38,7 @@ void main() {
           'anthropic',
           'openai',
           'gemini',
+          'opencode-go',
           'mistral',
           'groq',
           'ollama',
@@ -59,11 +60,15 @@ void main() {
         ]),
       );
       for (final model in anthropic.models.values) {
-        expect(model.recommended, isTrue);
         expect(model.contextWindow, 1000000);
         expect(model.maxOutputTokens, 128000);
         expect(model.capabilities, containsAll(['chat', 'tools', 'vision']));
       }
+      // Recommended is used sparingly for standout daily-driver picks.
+      expect(anthropic.models['claude-sonnet-5-6']!.recommended, isTrue);
+      expect(anthropic.models['claude-opus-5-6']!.recommended, isTrue);
+      expect(anthropic.models['claude-fable-5-2']!.recommended, isFalse);
+      expect(anthropic.models['claude-haiku-5-5']!.recommended, isFalse);
       // Legacy predecessors are pruned from the trimmed flagship catalog.
       expect(anthropic.models.containsKey('claude-sonnet-5'), isFalse);
       expect(anthropic.models.containsKey('claude-sonnet-4-6'), isFalse);
@@ -148,7 +153,39 @@ void main() {
         ]),
       );
       expect(gemini.models['gemini-helium']!.isDefault, isTrue);
+      expect(gemini.auth.helpUrl, 'https://aistudio.google.com/apikey');
       expect(gemini.models.containsKey('gemini-3.5-flash'), isFalse);
+    });
+
+    test(
+      'opencode-go provider ships DeepSeek V4.1 Flash as recommended default',
+      () {
+        final opencodeGo = catalog.providers['opencode-go']!;
+        expect(opencodeGo.adapter, 'openai');
+        expect(opencodeGo.enabled, isTrue);
+        expect(
+          opencodeGo.baseUrl,
+          'https://opencode.ai/inference/go/openai/v1',
+        );
+        expect(opencodeGo.auth.envVar, 'OPENCODE_API_KEY');
+        final flash = opencodeGo.models['deepseek-v4.1-flash']!;
+        expect(flash.isDefault, isTrue);
+        expect(flash.recommended, isTrue);
+        expect(flash.contextWindow, 1000000);
+        expect(
+          flash.capabilities,
+          containsAll(['chat', 'tools', 'vision', 'reasoning']),
+        );
+      },
+    );
+
+    test('recommended tag is used sparingly across the catalog', () {
+      final allModels = catalog.providers.values
+          .expand((p) => p.models.values)
+          .toList();
+      final recommended = allModels.where((m) => m.recommended).length;
+      expect(recommended, greaterThanOrEqualTo(8));
+      expect(recommended, lessThan(allModels.length ~/ 2));
     });
 
     test('mistral catalog drops deprecated medium-3-5 and enforces Large 4 reasoning', () {
