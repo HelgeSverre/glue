@@ -408,5 +408,220 @@ void main() {
         isNull,
       );
     });
+
+    test('lists skills with grouped diagnostics, activates skills, and handles /skills commands', () async {
+      final (services, tempDir) = await _createTestServices();
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final cwd = services.environment.cwd;
+      final home = services.environment.home;
+
+      // 1. Project skill with full metadata + 2 resources.
+      final reviewDir = Directory(p.join(cwd, '.glue', 'skills', 'code-review'))
+        ..createSync(recursive: true);
+      File(p.join(reviewDir.path, 'SKILL.md')).writeAsStringSync('''
+---
+name: code-review
+description: Thorough pull request review checklist.
+license: MIT
+compatibility: git >= 2.30
+argument-hint: <branch>
+allowed-tools: read_file, grep
+disable-model-invocation: true
+metadata:
+  author: helge
+---
+# Code Review Instructions
+Check tests and edge cases.
+''');
+      final scriptsDir = Directory(p.join(reviewDir.path, 'scripts'))
+        ..createSync(recursive: true);
+      File(p.join(scriptsDir.path, 'lint.sh')).writeAsStringSync('#!/bin/sh\n');
+      final refsDir = Directory(p.join(reviewDir.path, 'references'))
+        ..createSync(recursive: true);
+      File(p.join(refsDir.path, 'style.md')).writeAsStringSync('# Style\n');
+
+      // 2. User-agents skill with 0 resources (tests ~/ shortening & no-resource suffix).
+      final noteDir = Directory(p.join(home, '.agents', 'skills', 'quick-note'))
+        ..createSync(recursive: true);
+      File(p.join(noteDir.path, 'SKILL.md')).writeAsStringSync('''
+---
+name: quick-note
+description: Capture a terse scratch note.
+---
+Write concisely.
+''');
+
+      // 3. Two broken skills with identical error -> grouped into one cause (count: 2).
+      for (final badName in const ['broken-a', 'broken-b']) {
+        final badDir = Directory(p.join(cwd, '.glue', 'skills', badName))
+          ..createSync(recursive: true);
+        File(p.join(badDir.path, 'SKILL.md'))
+            .writeAsStringSync('not frontmatter');
+      }
+
+      // 4. Warning diagnostic: skill name does not match directory under ~/.agents/skills.
+      final warnDir = Directory(
+        p.join(home, '.agents', 'skills', 'dir-mismatch'),
+      )..createSync(recursive: true);
+      File(p.join(warnDir.path, 'SKILL.md')).writeAsStringSync('''
+---
+name: renamed-skill
+description: Valid skill whose name differs from its directory.
+---
+Body.
+''');
+
+      final llm = _QueuedLlmClient();
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      final notices = <Map<String, Object?>>[];
+      bridge.attachNotifier((method, params) {
+        if (method == WebNotification.turnNotice) {
+          notices.add(params);
+        }
+      });
+
+      // skills.list refreshes from disk and returns structured skills + grouped diagnostics.
+      final listRes = await bridge.handleRequest(
+        WebMethod.skillsList,
+        const {},
+      );
+      final skills = (listRes['skills']! as List).cast<Map<String, Object?>>();
+      final reviewSkill = skills.firstWhere((s) => s['name'] == 'code-review');
+      expect(reviewSkill['source'], 'project');
+      expect(reviewSkill['skillDir'], '~/repo/.glue/skills/code-review');
+      expect(reviewSkill['argumentHint'], '<branch>');
+      expect(reviewSkill['allowedTools'], ['read_file', 'grep']);
+      expect(reviewSkill['license'], 'MIT');
+      expect(reviewSkill['compatibility'], 'git >= 2.30');
+      expect(reviewSkill['disableModelInvocation'], isTrue);
+      expect(reviewSkill['metadata'], {'author': 'helge'});
+      final reviewResources = reviewSkill['resources']! as Map<String, Object?>;
+      expect(reviewResources['count'], 2);
+      expect(
+        reviewResources['paths'],
+        containsAll(['references/style.md', 'scripts/lint.sh']),
+      );
+
+      final noteSkill = skills.firstWhere((s) => s['name'] == 'quick-note');
+      expect(noteSkill['source'], 'user-agents');
+      expect(noteSkill['skillDir'], '~/.agents/skills/quick-note');
+
+      expect(listRes['errorCount'], 2);
+      expect(listRes['warningCount'], 1);
+      final diagGroups = (listRes['diagnostics']! as List)
+          .cast<Map<String, Object?>>();
+      // Errors ordered before warnings; broken-a & broken-b grouped into 1 cause.
+      expect(diagGroups.length, 2);
+      expect(diagGroups[0]['severity'], 'error');
+      expect(diagGroups[0]['code'], 'invalid-skill');
+      expect(diagGroups[0]['count'], 2);
+      final errItems = (diagGroups[0]['items']! as List)
+          .cast<Map<String, Object?>>();
+      expect(errItems.map((i) => i['skillName']), ['broken-a', 'broken-b']);
+      expect(errItems.first['path'], '~/repo/.glue/skills/broken-a/SKILL.md');
+
+      expect(diagGroups[1]['severity'], 'warning');
+      expect(diagGroups[1]['code'], 'skill-name-mismatch');
+      expect(diagGroups[1]['count'], 1);
+      final warnItems = (diagGroups[1]['items']! as List)
+          .cast<Map<String, Object?>>();
+      expect(warnItems.single['skillName'], 'renamed-skill');
+      expect(
+        warnItems.single['path'],
+        '~/.agents/skills/dir-mismatch/SKILL.md',
+      );
+
+      // skills.activate injects into conversation, logs tool_call + tool_result,
+      // and emits the exact 1-line meta row with resource count.
+      final actRes = await bridge.handleRequest(WebMethod.skillsActivate, {
+        'name': 'code-review',
+      });
+      expect(actRes['ok'], isTrue);
+      expect(actRes['skillName'], 'code-review');
+      expect(actRes['resourceCount'], 2);
+      expect(
+        actRes['message'],
+        '✓ skill  code-review  (activated · 2 resources)',
+      );
+      expect(
+        notices.any(
+          (n) =>
+              n['message'] == '✓ skill  code-review  (activated · 2 resources)',
+        ),
+        isTrue,
+      );
+      expect(services.agent.conversation.length, 2);
+
+      final activeSessionId = bridge.sessionManager.currentSessionId!;
+      final persisted = SessionStore.loadConversation(
+        services.environment.sessionDir(activeSessionId),
+      );
+      expect(
+        persisted.any(
+          (e) =>
+              e['type'] == 'tool_call' &&
+              e['name'] == 'skill' &&
+              (e['arguments'] as Map)['name'] == 'code-review',
+        ),
+        isTrue,
+      );
+      expect(
+        persisted.any(
+          (e) =>
+              e['type'] == 'tool_result' &&
+              (e['content'] as String).contains('# Code Review Instructions'),
+        ),
+        isTrue,
+      );
+
+      // Unknown skill fails cleanly.
+      await expectLater(
+        bridge.handleRequest(WebMethod.skillsActivate, {'name': 'missing'}),
+        throwsA(isA<WebRpcException>()),
+      );
+
+      // Slash command `/skills` returns open_skills_modal action + fresh payload.
+      final slashOpen = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/skills',
+      });
+      expect(slashOpen['ok'], isTrue);
+      expect(slashOpen['action'], 'open_skills_modal');
+      expect((slashOpen['skills']! as List).length, greaterThanOrEqualTo(3));
+
+      // Slash command `/skills <name>` activates directly without resource suffix when 0 resources.
+      final slashActivate = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/skills quick-note',
+      });
+      expect(slashActivate['ok'], isTrue);
+      expect(slashActivate['message'], '✓ skill  quick-note  (activated)');
+      expect(
+        notices.any((n) => n['message'] == '✓ skill  quick-note  (activated)'),
+        isTrue,
+      );
+
+      // Slash command `/skills diagnostics` and `/skills diag` return compact grouped meta block.
+      for (final cmd in const ['/skills diagnostics', '/skills diag']) {
+        final diagRes = await bridge.handleRequest(WebMethod.commandRun, {
+          'command': cmd,
+        });
+        expect(diagRes['ok'], isTrue);
+        expect(diagRes['errorCount'], 2);
+        expect(diagRes['warningCount'], 1);
+        final msg = diagRes['message']! as String;
+        expect(msg, contains('! Skill diagnostics'));
+        expect(msg, contains('✗ invalid-skill'));
+        expect(msg, contains('(×2)'));
+        expect(msg, contains('! skill-name-mismatch'));
+      }
+    });
   });
 }

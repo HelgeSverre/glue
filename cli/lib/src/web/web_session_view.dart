@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:glue/src/extensions/time_ago.dart';
 import 'package:glue/src/extensions/token_format.dart';
+import 'package:glue/src/ui/skills_docked_panel.dart';
 import 'package:glue/src/web/web_diff.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
@@ -380,4 +381,64 @@ Future<List<String>> searchWorkspaceFiles(
   exactPrefix.sort();
   contains.sort();
   return [...exactPrefix, ...contains].take(limit).toList();
+}
+
+/// Serializes discovered skills and cause-grouped diagnostics for the Web UI
+/// `/skills` browser (`skills.list` and `/skills`).
+Map<String, Object?> serializeSkillsPayload({
+  required List<SkillMeta> skills,
+  required List<SkillDiagnostic> diagnostics,
+  required Environment environment,
+  int maxResourcePreview = 20,
+}) {
+  final groups = groupSkillDiagnostics(diagnostics);
+  final errorCount = diagnostics
+      .where((d) => d.severity == SkillDiagnosticSeverity.error)
+      .length;
+  final warningCount = diagnostics.length - errorCount;
+
+  return {
+    'skills': [
+      for (final skill in skills)
+        {
+          'name': skill.name,
+          'description': skill.description,
+          'source': skill.source.label,
+          'skillDir': environment.shortenPath(skill.skillDir),
+          'argumentHint': skill.argumentHint,
+          'allowedTools': List<String>.from(skill.allowedTools),
+          'resources': {
+            'count': skill.resources.length,
+            'paths': [
+              for (final r in skill.resources.take(maxResourcePreview))
+                r.relativePath,
+            ],
+          },
+          'license': skill.license,
+          'compatibility': skill.compatibility,
+          'metadata': Map<String, String>.from(skill.metadata),
+          'disableModelInvocation': skill.disableModelInvocation,
+        },
+    ],
+    'diagnostics': [
+      for (final group in groups)
+        {
+          'severity': group.severity.name,
+          'code': group.code,
+          'message': group.message,
+          'count': group.count,
+          'items': [
+            for (final item in group.items)
+              {
+                'skillName': item.skillName,
+                'path': item.path == null
+                    ? null
+                    : environment.shortenPath(item.path!),
+              },
+          ],
+        },
+    ],
+    'errorCount': errorCount,
+    'warningCount': warningCount,
+  };
 }

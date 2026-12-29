@@ -94,6 +94,8 @@ class WebSessionBridge implements WebServerDelegate {
       usagePayloadBuilder: _usagePayload,
       isBusyGetter: () => _turnRunner.isBusy,
       ensureSessionStore: _ensureSessionStore,
+      listSkills: listSkills,
+      activateSkill: activateSkill,
       broadcast: _broadcast,
     );
   }
@@ -216,6 +218,10 @@ class WebSessionBridge implements WebServerDelegate {
       WebMethod.permissionReply => _turnRunner.replyPermission(params),
       WebMethod.commandRun => await _slashCommands.run(params),
       WebMethod.filesSearch => await _handleFilesSearch(params),
+      WebMethod.skillsList => listSkills(),
+      WebMethod.skillsActivate => await activateSkill(
+        params['name'] as String? ?? '',
+      ),
       WebMethod.providerList => _providerAuth.list(),
       WebMethod.providerAuthStart => await _providerAuth.startAuth(params),
       WebMethod.providerAuthSubmit => _providerAuth.submitApiKey(params),
@@ -231,6 +237,7 @@ class WebSessionBridge implements WebServerDelegate {
 
   Map<String, Object?> _handleBootstrap() {
     final cwd = services.environment.cwd;
+    final skillsData = listSkills(refresh: false);
     return {
       'cwd': cwd,
       'workspaceName': cwd.isEmpty ? 'workspace' : p.basename(cwd),
@@ -242,11 +249,106 @@ class WebSessionBridge implements WebServerDelegate {
       'approvalMode': _approvalMode == ApprovalMode.auto ? 'auto' : 'confirm',
       'models': serializeCatalogModels(_config.catalogData),
       'providers': _providerAuth.buildProviderList(),
+      'skills': skillsData['skills'],
+      'skillDiagnostics': {
+        'diagnostics': skillsData['diagnostics'],
+        'errorCount': skillsData['errorCount'],
+        'warningCount': skillsData['warningCount'],
+      },
       'sessions': _serializedSessions(),
       'usage': _usagePayload(),
       'activeSessionId': _sessionManager.currentSessionId?.value,
       'messages': List<Map<String, Object?>>.from(_liveMessages),
       'touchedFiles': List<String>.from(_touchedFiles),
+    };
+  }
+
+  /// Refreshes (by default) and returns discovered skills plus cause-grouped
+  /// diagnostics for the Web UI `/skills` browser.
+  Map<String, Object?> listSkills({bool refresh = true}) {
+    final registry = refresh
+        ? services.skillRuntime.refresh()
+        : services.skillRuntime.registry;
+    return serializeSkillsPayload(
+      skills: registry.list(),
+      diagnostics: registry.diagnostics(),
+      environment: services.environment,
+    );
+  }
+
+  /// Activates [name] into the active agent conversation, logs the synthetic
+  /// `tool_call`/`tool_result` session events, and broadcasts a clean 1-line
+  /// `✓ skill ...` meta notice.
+  Future<Map<String, Object?>> activateSkill(String name) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw const WebRpcException(
+        JsonRpcErrorCode.invalidParams,
+        'Skill name is required.',
+      );
+    }
+    if (_turnRunner.isBusy) {
+      throw const WebRpcException(
+        JsonRpcErrorCode.invalidRequest,
+        'Wait for the current turn to finish before activating a skill.',
+      );
+    }
+
+    services.skillRuntime.refresh();
+    final SkillActivationResult activation;
+    try {
+      activation = await activateSkillIntoConversation(
+        agent: services.agent,
+        skillName: cleanName,
+      );
+    } on SkillActivationError catch (e) {
+      throw WebRpcException(JsonRpcErrorCode.invalidParams, e.message);
+    }
+
+    _ensureSessionStore();
+    _sessionManager.logEvent('tool_call', {
+      'id': activation.callId.value,
+      'name': 'skill',
+      'arguments': {'name': cleanName},
+    });
+    _sessionManager.logEvent('tool_result', {
+      'call_id': activation.callId.value,
+      'name': 'skill',
+      'content': activation.content,
+      'success': true,
+    });
+
+    final meta = services.skillRuntime.findByName(cleanName);
+    final resCount = meta?.resources.length ?? 0;
+    final resSuffix = resCount > 0
+        ? ' · $resCount resource${resCount == 1 ? '' : 's'}'
+        : '';
+    final message = '✓ skill  $cleanName  (activated$resSuffix)';
+
+    _liveMessages.add({'role': 'notice', 'text': message, 'isError': false});
+
+    final sessions = _serializedSessions();
+    final usage = _usagePayload();
+    final sessionId = _sessionManager.currentSessionId?.value;
+    _broadcast(WebNotification.turnNotice, {
+      'message': message,
+      'kind': 'info',
+    });
+    _broadcast(WebNotification.sessionUpdated, {
+      'sessionId': sessionId,
+      'sessions': sessions,
+      'usage': usage,
+    });
+
+    return {
+      'ok': true,
+      'skillName': cleanName,
+      'resourceCount': resCount,
+      'message': message,
+      'notified': true,
+      'sessionId': sessionId,
+      'sessions': sessions,
+      'usage': usage,
     };
   }
 

@@ -19,6 +19,8 @@ abstract final class WebMethod {
   static const String permissionReply = 'permission.reply';
   static const String commandRun = 'command.run';
   static const String filesSearch = 'files.search';
+  static const String skillsList = 'skills.list';
+  static const String skillsActivate = 'skills.activate';
   static const String providerList = 'provider.list';
   static const String providerAuthStart = 'provider.auth.start';
   static const String providerAuthSubmit = 'provider.auth.submit';

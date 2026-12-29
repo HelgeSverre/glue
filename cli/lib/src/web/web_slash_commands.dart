@@ -1,8 +1,10 @@
-/// Slash command dispatch (`/model`, `/reasoning`, `/compact`, `/provider`)
-/// and background session title generation for the Glue Web UI.
+/// Slash command dispatch (`/model`, `/reasoning`, `/skills`, `/compact`,
+/// `/rename`, `/provider`) and background session title generation for the
+/// Glue Web UI.
 library;
 
 import 'package:glue/src/services/conversation_settings_controller.dart';
+import 'package:glue/src/ui/skills_docked_panel.dart';
 import 'package:glue/src/web/web_provider_auth.dart';
 import 'package:glue/src/web/web_session_view.dart';
 import 'package:glue_core/glue_core.dart';
@@ -22,6 +24,8 @@ class WebSlashCommandHandler {
     required this.usagePayloadBuilder,
     required this.isBusyGetter,
     required this.ensureSessionStore,
+    required this.listSkills,
+    required this.activateSkill,
     required this.broadcast,
   });
 
@@ -34,6 +38,8 @@ class WebSlashCommandHandler {
   final Map<String, Object?> Function() usagePayloadBuilder;
   final bool Function() isBusyGetter;
   final void Function() ensureSessionStore;
+  final Map<String, Object?> Function() listSkills;
+  final Future<Map<String, Object?>> Function(String name) activateSkill;
   final void Function(String method, Map<String, Object?> params) broadcast;
 
   Future<Map<String, Object?>> run(Map<String, Object?> params) async {
@@ -59,12 +65,42 @@ class WebSlashCommandHandler {
         return _runProvider(args);
       case 'rename':
         return _runRename(args);
+      case 'skills':
+        return _runSkills(args);
       default:
         return {
           'ok': false,
           'message':
-              'Unknown command "/$cmd". Try /model, /reasoning, /compact, /rename, or /provider.',
+              'Unknown command "/$cmd". Try /model, /reasoning, /skills, /compact, /rename, or /provider.',
         };
+    }
+  }
+
+  Future<Map<String, Object?>> _runSkills(List<String> args) async {
+    final target = args.join(' ').trim();
+    if (target.isEmpty) {
+      final payload = listSkills();
+      return {'ok': true, 'action': 'open_skills_modal', ...payload};
+    }
+    final lower = target.toLowerCase();
+    if (lower == 'diagnostics' || lower == 'diag') {
+      final payload = listSkills();
+      final message = formatGroupedSkillDiagnostics(
+        services.skillRuntime.registry.diagnostics(),
+        homeDir: services.environment.home,
+      );
+      return {
+        'ok': true,
+        'message': message,
+        'diagnostics': payload['diagnostics'],
+        'errorCount': payload['errorCount'],
+        'warningCount': payload['warningCount'],
+      };
+    }
+    try {
+      return await activateSkill(target);
+    } on WebRpcException catch (e) {
+      return {'ok': false, 'message': '! ${e.message}'};
     }
   }
 

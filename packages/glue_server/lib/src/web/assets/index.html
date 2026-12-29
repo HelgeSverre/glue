@@ -151,7 +151,13 @@
       <div id="sessionList" class="sidebar-list" role="tree"></div>
 
       <div class="sidebar-foot">
-        <button id="openProvidersBtn" class="foot-btn" type="button">Providers</button>
+        <div class="sidebar-foot-actions">
+          <button id="openProvidersBtn" class="foot-btn" type="button">Providers</button>
+          <button id="openSkillsBtn" class="foot-btn" type="button" title="Browse &amp; activate skills (/skills)">
+            <span>Skills</span>
+            <span id="sidebarSkillsDiagDot" class="foot-diag-dot hidden" aria-hidden="true"></span>
+          </button>
+        </div>
         <span id="connLabel" class="conn-status">connecting…</span>
       </div>
     </aside>
@@ -275,6 +281,60 @@
       </button>
     </div>
     <div id="providerDialogBody" class="modal-body"></div>
+  </dialog>
+
+  <!-- ─── Skills Browser & Grouped Diagnostics Dialog ─── -->
+  <dialog id="skills-dialog" class="modal-dialog skills-dialog" closedby="any" aria-labelledby="skillsDialogTitle">
+    <div class="modal-head skills-modal-head">
+      <div class="modal-title-wrap">
+        <span class="brand-dot" style="inline-size:5px;block-size:5px" aria-hidden="true"></span>
+        <h1 id="skillsDialogTitle" class="modal-title-heading">Skills</h1>
+        <span id="skillsHeadCount" class="skills-head-count num">0</span>
+      </div>
+
+      <div class="skills-head-controls">
+        <input id="skillsFilterInput" class="skills-filter-input" type="search" placeholder="/ filter skills…" aria-label="Filter skills" autocomplete="off" spellcheck="false" autofocus />
+        <button id="skillsDiagPill" class="skills-diag-pill hidden" type="button" title="Inspect grouped skill discovery diagnostics (Ctrl+D)">
+          <span class="skills-diag-pill-glyph" aria-hidden="true">!</span>
+          <span id="skillsDiagPillText">0 issues</span>
+        </button>
+        <button id="closeSkillsDialog" class="icon-btn" type="button" aria-label="Close">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="skills-tabs-bar">
+      <div id="skillsTablist" class="skills-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Skills views">
+        <button id="skillsTabSkills" type="button" class="skills-tab" role="tab" aria-selected="true" focusgroupstart>
+          <span>Skills</span>
+          <span id="skillsTabCount" class="skills-tab-count num">0</span>
+        </button>
+        <button id="skillsTabDiag" type="button" class="skills-tab diag-tab hidden" role="tab" aria-selected="false">
+          <span>Diagnostics</span>
+          <span id="skillsDiagTabCount" class="skills-tab-count num">0</span>
+        </button>
+      </div>
+      <span id="skillsShortcutHint" class="skills-shortcut-hint">↑↓ navigate · Enter activate · Esc close</span>
+    </div>
+
+    <div class="skills-panels-stack">
+      <div id="skillsPanel" class="skills-tabpanel" role="tabpanel" aria-labelledby="skillsTabSkills">
+        <div class="skills-panes">
+          <div id="skillsListPane" class="skills-list-pane" role="listbox" aria-label="Discovered skills"></div>
+          <div id="skillsDetailPane" class="skills-detail-pane"></div>
+        </div>
+      </div>
+
+      <div id="skillsDiagPanel" class="skills-tabpanel" role="tabpanel" aria-labelledby="skillsTabDiag" hidden="until-found">
+        <div class="skills-panes skills-panes-diag">
+          <div id="skillsDiagListPane" class="skills-list-pane" role="listbox" aria-label="Grouped diagnostics"></div>
+          <div id="skillsDiagDetailPane" class="skills-detail-pane"></div>
+        </div>
+      </div>
+    </div>
   </dialog>
 
   <script src="/app.js"></script>

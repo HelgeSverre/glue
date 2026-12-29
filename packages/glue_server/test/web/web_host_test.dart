@@ -21,6 +21,30 @@ class _EchoWebDelegate extends WebServerDelegate {
       _notify?.call(WebNotification.turnNotice, {'message': 'hello-stream'});
       return {'ok': true, 'echo': params['ping']};
     }
+    if (method == WebMethod.skillsList) {
+      return {
+        'skills': [
+          {
+            'name': 'demo-skill',
+            'description': 'Demo skill description',
+            'source': 'project',
+            'skillDir': '~/repo/.glue/skills/demo-skill',
+          },
+        ],
+        'diagnostics': const <Map<String, Object?>>[],
+        'errorCount': 0,
+        'warningCount': 0,
+      };
+    }
+    if (method == WebMethod.skillsActivate) {
+      final name = params['name'] as String? ?? '';
+      final msg = '✓ skill  $name  (activated)';
+      _notify?.call(WebNotification.turnNotice, {
+        'message': msg,
+        'kind': 'info',
+      });
+      return {'ok': true, 'skillName': name, 'message': msg, 'notified': true};
+    }
     throw WebRpcException(JsonRpcErrorCode.methodNotFound, 'unknown $method');
   }
 
@@ -154,6 +178,114 @@ void main() {
         // Closing the socket disposes the delegate cleanly.
         await host.onConnectionClosed.first.timeout(const Duration(seconds: 5));
         expect(delegate.disposed, isTrue);
+      },
+    );
+
+    test(
+      'dispatches skills.list and skills.activate over WebSocket JSON-RPC',
+      () async {
+        final ws = await WebSocket.connect(
+          'ws://127.0.0.1:$port/ws',
+          headers: {
+            'Origin': 'http://127.0.0.1:$port',
+            'Cookie': 'glue_web_session=$token',
+          },
+        );
+        final incoming = <Map<String, dynamic>>[];
+        final listDone = Completer<Map<String, dynamic>>();
+        final activateDone = Completer<Map<String, dynamic>>();
+        final sub = ws.listen((raw) {
+          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+          incoming.add(msg);
+          if (msg['id'] == 10 && !listDone.isCompleted) listDone.complete(msg);
+          if (msg['id'] == 11 && !activateDone.isCompleted) {
+            activateDone.complete(msg);
+          }
+        });
+
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 10,
+            'method': WebMethod.skillsList,
+            'params': const <String, Object?>{},
+          }),
+        );
+        final listResp = await listDone.future.timeout(
+          const Duration(seconds: 5),
+        );
+        final listResult = listResp['result'] as Map<String, dynamic>;
+        expect((listResult['skills'] as List).length, 1);
+        expect(listResult['errorCount'], 0);
+        expect(listResult['warningCount'], 0);
+
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 11,
+            'method': WebMethod.skillsActivate,
+            'params': {'name': 'demo-skill'},
+          }),
+        );
+        final actResp = await activateDone.future.timeout(
+          const Duration(seconds: 5),
+        );
+        await sub.cancel();
+        await ws.close();
+
+        final actResult = actResp['result'] as Map<String, dynamic>;
+        expect(actResult['ok'], isTrue);
+        expect(actResult['message'], '✓ skill  demo-skill  (activated)');
+        expect(
+          incoming.any(
+            (m) =>
+                m['method'] == WebNotification.turnNotice &&
+                (m['params'] as Map)['message'] ==
+                    '✓ skill  demo-skill  (activated)',
+          ),
+          isTrue,
+        );
+      },
+    );
+  });
+
+  group('WebAssets.embedded skills UI & branding invariants', () {
+    test('includes native #skills-dialog, sidebar trigger, and JS hooks', () {
+      const assets = WebAssets.embedded;
+      expect(assets.indexHtml, contains('<dialog id="skills-dialog"'));
+      expect(assets.indexHtml, contains('id="openSkillsBtn"'));
+      expect(assets.indexHtml, contains('id="skillsFilterInput"'));
+      expect(assets.indexHtml, contains('id="skillsDiagPill"'));
+      expect(assets.indexHtml, contains('id="skillsTabSkills"'));
+      expect(assets.indexHtml, contains('id="skillsTabDiag"'));
+      // Native modal <dialog> must not duplicate role="dialog" or aria-modal.
+      expect(assets.indexHtml, isNot(contains('role="dialog"')));
+      expect(assets.indexHtml, isNot(contains('aria-modal')));
+
+      expect(assets.appJs, contains("'/skills'"));
+      expect(assets.appJs, contains("'skills.list'"));
+      expect(assets.appJs, contains("'skills.activate'"));
+      expect(assets.appJs, contains('buildMetaNoticeNode'));
+    });
+
+    test(
+      'has structured meta-row styles and zero yellow left-accent stripes',
+      () {
+        final css = WebAssets.embedded.appCss;
+        expect(css, contains('.skills-dialog'));
+        expect(css, contains('.skills-panes'));
+        expect(css, contains('.meta-block'));
+        expect(css, contains('.meta-glyph.ok'));
+        expect(css, contains('.meta-glyph.err'));
+        expect(css, contains('.meta-glyph.warn'));
+        expect(css, contains('.meta-glyph.dim'));
+
+        // Strictly forbid colored yellow left-accent stripes.
+        final yellowLeftBorder = RegExp(
+          r'border-(?:left|inline-start)\s*:[^;]*(?:--accent|#facc15)',
+          caseSensitive: false,
+        );
+        expect(yellowLeftBorder.hasMatch(css), isFalse);
       },
     );
   });

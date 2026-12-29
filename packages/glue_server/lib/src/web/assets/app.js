@@ -4,6 +4,7 @@
   const SLASH_COMMANDS = [
     { cmd: '/model',     desc: 'Switch active model', argHint: '<provider/model>' },
     { cmd: '/reasoning', desc: 'Set reasoning effort', argHint: '<effort>' },
+    { cmd: '/skills',    desc: 'Browse skills, diagnostics, or activate one', argHint: '[name | diagnostics]' },
     { cmd: '/compact',   desc: 'Compact older context', argHint: '[focus]' },
     { cmd: '/rename',    desc: 'Rename current chat', argHint: '<title>' },
     { cmd: '/provider',  desc: 'Connect, test, or disconnect providers', argHint: 'list|add|remove|test' },
@@ -12,6 +13,9 @@
     { cmd: '/stats',     desc: 'Toggle context & stats card', argHint: '' },
     { cmd: '/help',      desc: 'Show shortcuts and commands', argHint: '' },
   ];
+
+  const META_LINE_RE = /^(\s*)(✓|✗|!|·) (.*)$/;
+  const PROJECT_SKILL_SOURCES = new Set(['project', 'project-agents', 'project-claude']);
 
   const PAGE_LIMIT = 6;
   const PREF_WIDTH = 'glue.web.sidebarWidth';
@@ -51,6 +55,16 @@
     sessions: [],
     models: [],
     providers: [],
+    skills: [],
+    skillDiagnostics: [],
+    skillErrorCount: 0,
+    skillWarningCount: 0,
+    skillsTab: 'skills',
+    skillsFilter: '',
+    skillsSelectedName: null,
+    diagSelectedIndex: 0,
+    skillsActivating: false,
+    skillsActionError: '',
     messages: [],
     pendingApproval: null,
     usage: { input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0, ctxLimit: 0, thresholdPct: 85 },
@@ -151,6 +165,12 @@
     state.approvalMode = boot.approvalMode || 'confirm';
     state.models = boot.models || [];
     state.providers = boot.providers || [];
+    applySkillsPayload({
+      skills: boot.skills || [],
+      diagnostics: boot.skillDiagnostics?.diagnostics || [],
+      errorCount: boot.skillDiagnostics?.errorCount || 0,
+      warningCount: boot.skillDiagnostics?.warningCount || 0,
+    });
     state.sessions = boot.sessions || [];
     state.usage = { ...state.usage, ...(boot.usage || {}) };
     state.activeSessionId = boot.activeSessionId || null;
@@ -447,6 +467,12 @@
       case 'help':
         addNotice('Shortcuts: ⌘B sidebar · ⌘. context card · ⌘N new session · Esc stop · / commands · @ files');
         return;
+      case 'skills':
+        if (!arg) {
+          await openSkillsModal();
+          return;
+        }
+        break;
       case 'provider': {
         const sub = rest[0]?.toLowerCase() || 'list';
         const target = rest[1] || '';
@@ -467,6 +493,10 @@
         sessionId: state.activeSessionId,
         command: raw,
       });
+      if (res.action === 'open_skills_modal') {
+        openSkillsModalWithData(res);
+        return;
+      }
       if (res.activeModel) {
         state.activeModel = res.activeModel;
         state.providerId = state.activeModel.split('/')[0] || '';
@@ -476,8 +506,9 @@
       if (typeof res.providerConnected === 'boolean') state.providerConnected = res.providerConnected;
       if (res.providers) state.providers = res.providers;
       if (res.sessions) state.sessions = res.sessions;
+      if (res.sessionId) state.activeSessionId = res.sessionId;
       if (res.usage) state.usage = { ...state.usage, ...res.usage };
-      if (res.message) addNotice(res.message, res.ok === false);
+      if (res.message && !res.notified) addNotice(res.message, res.ok === false);
       renderAll();
     } catch (err) {
       addNotice(err.message || String(err), true);
@@ -695,6 +726,417 @@
         status.className = 'auth-status err';
       }
     }
+  }
+
+  /* ─── Skills Browser & Grouped Diagnostics Modal (<dialog>) ─────────── */
+  function applySkillsPayload(data) {
+    if (!data) return;
+    if (Array.isArray(data.skills)) state.skills = data.skills;
+    if (Array.isArray(data.diagnostics)) state.skillDiagnostics = data.diagnostics;
+    if (typeof data.errorCount === 'number') state.skillErrorCount = data.errorCount;
+    if (typeof data.warningCount === 'number') state.skillWarningCount = data.warningCount;
+    updateSidebarSkillsIndicator();
+  }
+
+  function totalSkillDiagnostics() {
+    return (state.skillErrorCount || 0) + (state.skillWarningCount || 0);
+  }
+
+  function diagSummaryLabel() {
+    const total = totalSkillDiagnostics();
+    const hasErr = (state.skillErrorCount || 0) > 0;
+    const noun = hasErr
+      ? (total === 1 ? 'issue' : 'issues')
+      : (total === 1 ? 'warning' : 'warnings');
+    return `${total} ${noun}`;
+  }
+
+  function updateSidebarSkillsIndicator() {
+    const dot = $('sidebarSkillsDiagDot');
+    const btn = $('openSkillsBtn');
+    if (!dot || !btn) return;
+    const total = totalSkillDiagnostics();
+    dot.classList.toggle('hidden', total === 0);
+    btn.title = total > 0
+      ? `Browse skills (/skills · ${diagSummaryLabel()})`
+      : 'Browse & activate skills (/skills)';
+  }
+
+  function filteredSkills() {
+    const q = state.skillsFilter.trim().toLowerCase();
+    if (!q) return state.skills;
+    const terms = q.split(/\s+/).filter(Boolean);
+    return state.skills.filter((s) => {
+      const metaStr = s.metadata ? Object.entries(s.metadata).map(([k, v]) => `${k} ${v}`).join(' ') : '';
+      const hay = `${s.name} ${s.description || ''} ${s.source || ''} ${s.skillDir || ''} ${metaStr}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
+
+  function normalizeSkillsSelection(filtered) {
+    if (!filtered.length) {
+      state.skillsSelectedName = null;
+      return null;
+    }
+    const existing = filtered.find((s) => s.name === state.skillsSelectedName);
+    if (existing) return existing;
+    state.skillsSelectedName = filtered[0].name;
+    return filtered[0];
+  }
+
+  async function openSkillsModal(initialTab = 'skills') {
+    state.skillsActionError = '';
+    state.skillsActivating = false;
+    try {
+      const res = await rpc('skills.list', {});
+      applySkillsPayload(res);
+    } catch (err) {
+      addNotice(`Could not load skills: ${err.message || err}`, true);
+      return;
+    }
+    openSkillsModalWithData(null, initialTab);
+  }
+
+  function openSkillsModalWithData(data, initialTab = 'skills') {
+    if (data) applySkillsPayload(data);
+    state.skillsFilter = '';
+    state.skillsActionError = '';
+    state.skillsActivating = false;
+    state.diagSelectedIndex = 0;
+    const filterInput = $('skillsFilterInput');
+    if (filterInput) filterInput.value = '';
+    const hasDiag = state.skillDiagnostics.length > 0;
+    const targetTab = (initialTab === 'diagnostics' && hasDiag) ? 'diagnostics' : 'skills';
+    const dialog = $('skills-dialog');
+    if (!dialog.open) dialog.showModal();
+    setSkillsTab(targetTab);
+    if (targetTab === 'skills' && filterInput) {
+      filterInput.focus();
+    }
+  }
+
+  function setSkillsTab(tab) {
+    const hasDiag = state.skillDiagnostics.length > 0;
+    state.skillsTab = (tab === 'diagnostics' && hasDiag) ? 'diagnostics' : 'skills';
+
+    const skillsTabBtn = $('skillsTabSkills');
+    const diagTabBtn = $('skillsTabDiag');
+    const skillsPanel = $('skillsPanel');
+    const diagPanel = $('skillsDiagPanel');
+    const isSkills = state.skillsTab === 'skills';
+
+    skillsTabBtn.setAttribute('aria-selected', String(isSkills));
+    skillsTabBtn.toggleAttribute('focusgroupstart', isSkills);
+    diagTabBtn.setAttribute('aria-selected', String(!isSkills));
+    diagTabBtn.toggleAttribute('focusgroupstart', !isSkills);
+
+    if (isSkills) {
+      skillsPanel.hidden = false;
+      diagPanel.hidden = 'until-found';
+    } else {
+      skillsPanel.hidden = 'until-found';
+      diagPanel.hidden = false;
+    }
+
+    $('skillsDiagPill').classList.toggle('active', !isSkills);
+    $('skillsShortcutHint').textContent = isSkills
+      ? (hasDiag ? '↑↓ navigate · Enter activate · Ctrl+D diagnostics · Esc close' : '↑↓ navigate · Enter activate · Esc close')
+      : '↑↓ inspect · Ctrl+D skills · Esc close';
+
+    renderSkillsModal();
+  }
+
+  function renderSkillsModal() {
+    const filtered = filteredSkills();
+    const total = state.skills.length;
+    const diagTotal = totalSkillDiagnostics();
+    const hasDiag = state.skillDiagnostics.length > 0;
+
+    $('skillsHeadCount').textContent = state.skillsFilter.trim()
+      ? `${filtered.length}/${total}`
+      : String(total);
+    $('skillsTabCount').textContent = String(total);
+
+    const diagPill = $('skillsDiagPill');
+    const diagTab = $('skillsTabDiag');
+    diagPill.classList.toggle('hidden', diagTotal === 0);
+    diagTab.classList.toggle('hidden', !hasDiag);
+    if (!hasDiag) diagTab.setAttribute('focusgroup', 'none');
+    else diagTab.removeAttribute('focusgroup');
+    if (diagTotal > 0) {
+      $('skillsDiagPillText').textContent = diagSummaryLabel();
+      $('skillsDiagTabCount').textContent = String(diagTotal);
+    }
+
+    renderSkillsListAndDetail(filtered);
+    renderDiagnosticsListAndDetail();
+  }
+
+  function renderSkillsListAndDetail(filtered) {
+    const listPane = $('skillsListPane');
+    const detailPane = $('skillsDetailPane');
+    listPane.innerHTML = '';
+
+    const selected = normalizeSkillsSelection(filtered);
+
+    if (!filtered.length) {
+      listPane.innerHTML = `<div class="skills-empty">${state.skills.length ? 'No matching skills.' : 'No skills discovered.'}</div>`;
+      if (!state.skills.length) {
+        const diagHint = totalSkillDiagnostics() > 0
+          ? `<div style="margin-top:8px"><button type="button" class="btn" id="emptyInspectDiagBtn">Inspect ${escapeHtml(diagSummaryLabel())}</button></div>`
+          : '';
+        detailPane.innerHTML = `
+          <div class="skills-detail-scroll">
+            <div class="skills-empty">
+              <div>Glue discovers skills from:</div>
+              <div class="skills-empty-paths">.glue/skills/&lt;name&gt;/SKILL.md
+.agents/skills/&lt;name&gt;/SKILL.md
+.claude/skills/&lt;name&gt;/SKILL.md
+~/.glue/skills/&lt;name&gt;/SKILL.md
+~/.agents/skills/&lt;name&gt;/SKILL.md
+~/.claude/skills/&lt;name&gt;/SKILL.md</div>
+              ${diagHint}
+            </div>
+          </div>
+        `;
+        $('emptyInspectDiagBtn')?.addEventListener('click', () => setSkillsTab('diagnostics'));
+      } else {
+        detailPane.innerHTML = `<div class="skills-detail-scroll"><div class="skills-empty">Adjust or clear the filter to view skill details.</div></div>`;
+      }
+      return;
+    }
+
+    for (const skill of filtered) {
+      const isSel = selected && skill.name === selected.name;
+      const isProj = PROJECT_SKILL_SOURCES.has(skill.source);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'skill-row' + (isSel ? ' active' : '');
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(Boolean(isSel)));
+      btn.dataset.skillName = skill.name;
+      btn.innerHTML = `
+        <span class="skill-row-marker" aria-hidden="true">${isSel ? '▸' : ''}</span>
+        <span class="skill-row-name">${escapeHtml(skill.name)}</span>
+        <span class="skill-source-tag${isProj ? ' project' : ''}">${escapeHtml(skill.source || '')}</span>
+      `;
+      btn.addEventListener('click', () => {
+        state.skillsSelectedName = skill.name;
+        state.skillsActionError = '';
+        renderSkillsListAndDetail(filtered);
+      });
+      btn.addEventListener('dblclick', () => {
+        state.skillsSelectedName = skill.name;
+        activateSelectedSkill();
+      });
+      listPane.appendChild(btn);
+    }
+
+    renderSkillDetail(selected);
+  }
+
+  function renderSkillDetail(skill) {
+    const detailPane = $('skillsDetailPane');
+    if (!skill) {
+      detailPane.innerHTML = '';
+      return;
+    }
+    const isProj = PROJECT_SKILL_SOURCES.has(skill.source);
+    const metaRows = [];
+    const addMeta = (key, valHtml) => {
+      metaRows.push(`<span class="skills-meta-key">${escapeHtml(key)}</span><span class="skills-meta-val">${valHtml}</span>`);
+    };
+
+    if (skill.skillDir) addMeta('Source', escapeHtml(skill.skillDir));
+    if (skill.argumentHint) addMeta('Args', escapeHtml(skill.argumentHint));
+    if (Array.isArray(skill.allowedTools) && skill.allowedTools.length) {
+      addMeta('Tools', escapeHtml(skill.allowedTools.join(', ')));
+    }
+    const resCount = skill.resources?.count ?? (Array.isArray(skill.resources) ? skill.resources.length : 0);
+    const resPaths = skill.resources?.paths ?? (Array.isArray(skill.resources) ? skill.resources : []);
+    if (resCount > 0) {
+      const countText = `${resCount} resource file${resCount === 1 ? '' : 's'}`;
+      const previewItems = resPaths.slice(0, 8).map((rp) => `<li title="${escapeHtml(rp)}">${escapeHtml(rp)}</li>`).join('');
+      const moreCount = resCount - Math.min(resCount, Math.min(resPaths.length, 8));
+      const moreItem = moreCount > 0 ? `<li>… +${moreCount} more</li>` : '';
+      addMeta('Resources', `<div>${escapeHtml(countText)}</div>${previewItems ? `<ul class="skills-resource-list">${previewItems}${moreItem}</ul>` : ''}`);
+    }
+    if (skill.license) addMeta('License', escapeHtml(skill.license));
+    if (skill.compatibility) addMeta('Requires', escapeHtml(skill.compatibility));
+    if (skill.metadata && typeof skill.metadata === 'object') {
+      for (const [k, v] of Object.entries(skill.metadata)) {
+        const label = k ? k[0].toUpperCase() + k.slice(1) : k;
+        addMeta(label, escapeHtml(String(v)));
+      }
+    }
+
+    const disableBtn = state.busy || state.skillsActivating;
+    const statusText = state.skillsActionError
+      ? state.skillsActionError
+      : state.busy
+      ? 'Wait for current turn to finish'
+      : 'Injects skill instructions into active conversation';
+
+    detailPane.innerHTML = `
+      <div class="skills-detail-scroll">
+        <div class="skills-detail-head">
+          <span class="skills-detail-title">${escapeHtml(skill.name)}</span>
+          <span class="skills-detail-badges">
+            ${skill.disableModelInvocation ? '<span class="skill-source-tag manual">manual-only</span>' : ''}
+            <span class="skill-source-tag${isProj ? ' project' : ''}">${escapeHtml(skill.source || '')}</span>
+          </span>
+        </div>
+        <p class="skills-detail-desc">${escapeHtml(skill.description || '')}</p>
+        <div class="skills-meta-grid">${metaRows.join('')}</div>
+      </div>
+      <div class="skills-detail-foot">
+        <span id="skillsActionStatus" class="skills-action-status${state.skillsActionError ? ' err' : ''}">${escapeHtml(statusText)}</span>
+        <button id="activateSkillBtn" class="btn btn-primary" type="button"${disableBtn ? ' disabled' : ''}>${state.skillsActivating ? 'Activating…' : 'Activate skill'}</button>
+      </div>
+    `;
+    $('activateSkillBtn')?.addEventListener('click', activateSelectedSkill);
+  }
+
+  function renderDiagnosticsListAndDetail() {
+    const listPane = $('skillsDiagListPane');
+    const detailPane = $('skillsDiagDetailPane');
+    const groups = state.skillDiagnostics || [];
+    listPane.innerHTML = '';
+
+    if (!groups.length) {
+      listPane.innerHTML = '<div class="skills-empty">No skill discovery diagnostics.</div>';
+      detailPane.innerHTML = '<div class="skills-detail-scroll"><div class="skills-empty">All discovered skills parsed cleanly.</div></div>';
+      return;
+    }
+
+    state.diagSelectedIndex = Math.max(0, Math.min(state.diagSelectedIndex, groups.length - 1));
+    const activeGroup = groups[state.diagSelectedIndex];
+
+    groups.forEach((g, idx) => {
+      const isSel = idx === state.diagSelectedIndex;
+      const isErr = g.severity === 'error';
+      const glyph = isErr ? '✗' : '!';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'diag-group-row' + (isSel ? ' active' : '');
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(isSel));
+      btn.dataset.diagIndex = String(idx);
+      btn.innerHTML = `
+        <span class="skill-row-marker" aria-hidden="true">${isSel ? '▸' : ''}</span>
+        <span class="diag-row-glyph ${isErr ? 'error' : 'warning'}" aria-hidden="true">${glyph}</span>
+        <span class="diag-row-body">
+          <span class="diag-row-code">${escapeHtml(g.code || '')}</span>
+          <span class="diag-row-msg">${escapeHtml(g.message || '')}</span>
+        </span>
+        <span class="diag-row-count num">×${escapeHtml(String(g.count ?? (g.items?.length || 1)))}</span>
+      `;
+      btn.addEventListener('click', () => {
+        state.diagSelectedIndex = idx;
+        renderDiagnosticsListAndDetail();
+      });
+      listPane.appendChild(btn);
+    });
+
+    const isErr = activeGroup.severity === 'error';
+    const glyph = isErr ? '✗' : '!';
+    const items = activeGroup.items || [];
+    const itemsHtml = items.map((it) => `
+      <div class="diag-affected-item">
+        <span class="diag-affected-name">${escapeHtml(it.skillName || 'skill')}</span>
+        ${it.path ? `<span class="diag-affected-path">${escapeHtml(it.path)}</span>` : ''}
+      </div>
+    `).join('');
+
+    detailPane.innerHTML = `
+      <div class="skills-detail-scroll">
+        <div class="skills-detail-head">
+          <span class="skills-detail-title">
+            <span class="diag-row-glyph ${isErr ? 'error' : 'warning'}" aria-hidden="true">${glyph}</span>
+            ${escapeHtml(activeGroup.code || '')}
+          </span>
+          <span class="skills-head-count num">${escapeHtml(String(activeGroup.count ?? items.length))} affected</span>
+        </div>
+        <p class="skills-detail-desc">${escapeHtml(activeGroup.message || '')}</p>
+        <div class="diag-items-heading">Affected skills</div>
+        <div class="diag-affected-list">${itemsHtml}</div>
+      </div>
+    `;
+  }
+
+  function moveSkillsSelection(delta) {
+    if (state.skillsTab === 'diagnostics') {
+      const groups = state.skillDiagnostics || [];
+      if (!groups.length) return;
+      state.diagSelectedIndex = Math.max(0, Math.min(groups.length - 1, state.diagSelectedIndex + delta));
+      renderDiagnosticsListAndDetail();
+      $('skillsDiagListPane').querySelector('.diag-group-row.active')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
+    const filtered = filteredSkills();
+    if (!filtered.length) return;
+    const curIdx = filtered.findIndex((s) => s.name === state.skillsSelectedName);
+    const baseIdx = curIdx >= 0 ? curIdx : 0;
+    const nextIdx = Math.max(0, Math.min(filtered.length - 1, baseIdx + delta));
+    state.skillsSelectedName = filtered[nextIdx].name;
+    state.skillsActionError = '';
+    renderSkillsListAndDetail(filtered);
+    $('skillsListPane').querySelector('.skill-row.active')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function activateSelectedSkill() {
+    if (state.skillsActivating || state.busy) return;
+    const name = state.skillsSelectedName;
+    if (!name) return;
+    state.skillsActivating = true;
+    state.skillsActionError = '';
+    renderSkillsListAndDetail(filteredSkills());
+
+    try {
+      const res = await rpc('skills.activate', { name });
+      state.skillsActivating = false;
+      if (res.sessions) state.sessions = res.sessions;
+      if (res.sessionId) state.activeSessionId = res.sessionId;
+      if (res.usage) state.usage = { ...state.usage, ...res.usage };
+      if (res.message && !res.notified) addNotice(res.message, res.ok === false);
+      renderAll();
+      const dialog = $('skills-dialog');
+      if (dialog.open) dialog.close();
+      scrollBottom();
+    } catch (err) {
+      state.skillsActivating = false;
+      state.skillsActionError = err.message || String(err);
+      renderSkillsListAndDetail(filteredSkills());
+    }
+  }
+
+  function buildMetaNoticeNode(text) {
+    const lines = String(text).split('\n');
+    const block = document.createElement('div');
+    block.className = 'meta-block' + (lines.length === 1 ? ' single' : '');
+
+    for (const rawLine of lines) {
+      const m = rawLine.match(META_LINE_RE);
+      const row = document.createElement('div');
+      if (m) {
+        const [, indent, glyph, body] = m;
+        const glyphClass = glyph === '✓' ? 'ok' : glyph === '✗' ? 'err' : glyph === '!' ? 'warn' : 'dim';
+        const isPrimary = indent.length === 0 && (glyph === '✓' || glyph === '!');
+        const isMuted = glyph === '·';
+        row.className = 'meta-line' + (isPrimary ? ' primary' : isMuted ? ' muted' : '');
+        if (indent.length > 0) row.style.paddingInlineStart = `${indent.length}ch`;
+        row.innerHTML = `<span class="meta-glyph ${glyphClass}" aria-hidden="true">${escapeHtml(glyph)}</span><span class="meta-text">${escapeHtml(body)}</span>`;
+      } else {
+        const trimmedLeft = rawLine.trimStart();
+        const indentLen = rawLine.length - trimmedLeft.length;
+        row.className = 'meta-line plain';
+        if (indentLen > 0) row.style.paddingInlineStart = `${indentLen}ch`;
+        row.innerHTML = `<span class="meta-text">${escapeHtml(trimmedLeft)}</span>`;
+      }
+      block.appendChild(row);
+    }
+    return block;
   }
 
   /* ─── Safe HTML-Escaped Markdown Renderer ───────────────────────────── */
@@ -1145,10 +1587,15 @@
 
     for (const m of state.messages) {
       if (m.role === 'notice') {
-        const n = document.createElement('div');
-        n.className = 'notice-row' + (m.isError ? ' error' : '');
-        n.textContent = m.text;
-        root.appendChild(n);
+        const firstLine = String(m.text || '').split('\n')[0] || '';
+        if (META_LINE_RE.test(firstLine)) {
+          root.appendChild(buildMetaNoticeNode(m.text));
+        } else {
+          const n = document.createElement('div');
+          n.className = 'notice-row' + (m.isError ? ' error' : '');
+          n.textContent = m.text;
+          root.appendChild(n);
+        }
         continue;
       }
 
@@ -1362,6 +1809,33 @@
           runDirect: true,
         }));
       showAc('Reasoning effort', items);
+      return;
+    }
+
+    if (cmdName === 'skills') {
+      const diagTotal = totalSkillDiagnostics();
+      const items = [
+        ...state.skills
+          .filter((s) => `${s.name} ${s.description || ''} ${s.source || ''}`.toLowerCase().includes(argQuery))
+          .slice(0, 30)
+          .map((s) => ({
+            label: s.name,
+            insert: `/skills ${s.name}`,
+            desc: s.description || '',
+            tag: s.source || '',
+            runDirect: true,
+          })),
+        ...('diagnostics'.includes(argQuery) || 'diag'.includes(argQuery)
+          ? [{
+              label: 'diagnostics',
+              insert: '/skills diagnostics',
+              desc: 'Show cause-grouped skill discovery diagnostics',
+              tag: diagTotal > 0 ? diagSummaryLabel() : '',
+              runDirect: true,
+            }]
+          : []),
+      ];
+      showAc('Skills', items);
       return;
     }
 
@@ -1614,12 +2088,118 @@
   $('sessionFilter').addEventListener('input', renderSidebar);
   $('newSessionBtn').addEventListener('click', createNewSession);
   $('openProvidersBtn').addEventListener('click', () => openProvidersModal());
+  $('openSkillsBtn').addEventListener('click', () => openSkillsModal());
   $('closeProviderDialog').addEventListener('click', () => {
     if (state.activeAuthFlow?.flowId) {
       rpc('provider.auth.cancel', { flowId: state.activeAuthFlow.flowId }).catch(() => {});
     }
     $('providerDialog').close();
   });
+
+  // Skills dialog controls & keyboard navigation
+  const skillsDialog = $('skills-dialog');
+  $('closeSkillsDialog').addEventListener('click', () => skillsDialog.close());
+  $('skillsTabSkills').addEventListener('click', () => setSkillsTab('skills'));
+  $('skillsTabDiag').addEventListener('click', () => setSkillsTab('diagnostics'));
+  $('skillsDiagPill').addEventListener('click', () => {
+    setSkillsTab(state.skillsTab === 'diagnostics' ? 'skills' : 'diagnostics');
+  });
+  $('skillsFilterInput').addEventListener('input', (e) => {
+    state.skillsFilter = e.target.value;
+    state.skillsActionError = '';
+    if (state.skillsTab !== 'skills') setSkillsTab('skills');
+    else renderSkillsModal();
+  });
+  $('skillsPanel').addEventListener('beforematch', () => setSkillsTab('skills'));
+  $('skillsDiagPanel').addEventListener('beforematch', () => setSkillsTab('diagnostics'));
+
+  skillsDialog.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveSkillsSelection(1);
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveSkillsSelection(-1);
+      return;
+    }
+    if (e.ctrlKey && e.key.toLowerCase() === 'd' && state.skillDiagnostics.length > 0) {
+      e.preventDefault();
+      setSkillsTab(state.skillsTab === 'diagnostics' ? 'skills' : 'diagnostics');
+      return;
+    }
+    if (e.key === 'Enter' && state.skillsTab === 'skills') {
+      const target = e.target;
+      const isControlBtn = target instanceof HTMLButtonElement &&
+        (target.id === 'closeSkillsDialog' || target.id === 'skillsDiagPill' ||
+          target.id === 'emptyInspectDiagBtn' || target.getAttribute('role') === 'tab');
+      if (!isControlBtn) {
+        e.preventDefault();
+        activateSelectedSkill();
+      }
+      return;
+    }
+    const filterInput = $('skillsFilterInput');
+    if (document.activeElement !== filterInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === '/') {
+        e.preventDefault();
+        if (state.skillsTab !== 'skills') setSkillsTab('skills');
+        filterInput.focus();
+        filterInput.select();
+        return;
+      }
+      if (e.key.length === 1 && state.skillsTab === 'skills') {
+        if (e.key === ' ' && document.activeElement instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        filterInput.focus();
+        filterInput.value += e.key;
+        state.skillsFilter = filterInput.value;
+        state.skillsActionError = '';
+        renderSkillsModal();
+      }
+    }
+  });
+
+  $('skillsTablist').addEventListener('focusin', (e) => {
+    const tab = e.target.closest('[role="tab"]');
+    if (!tab || tab.classList.contains('hidden')) return;
+    const next = tab.id === 'skillsTabDiag' ? 'diagnostics' : 'skills';
+    if (next !== state.skillsTab) setSkillsTab(next);
+  });
+
+  // Fallback tablist ArrowLeft/ArrowRight navigation when native focusgroup is unavailable
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    const tablist = $('skillsTablist');
+    tablist.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      const tabs = [...tablist.querySelectorAll('[role="tab"]:not(.hidden)')];
+      if (tabs.length < 2) return;
+      const cur = tabs.indexOf(document.activeElement);
+      if (cur < 0) return;
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+        : (cur + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+      e.preventDefault();
+      tabs[next].focus();
+      setSkillsTab(tabs[next].id === 'skillsTabDiag' ? 'diagnostics' : 'skills');
+    });
+  }
+
+  // Progressive-enhancement click-outside light dismiss for browsers without <dialog closedby="any">
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutsideDialog = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = isOutsideDialog(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutsideDialog(e, dialog)) dialog.close();
+        pressedOutside = false;
+      });
+    }
+  }
 
   $('quickCompactBtn').addEventListener('click', () => executeSlash('/compact'));
   $('topModelBtn').addEventListener('click', () => {
@@ -1663,6 +2243,7 @@
   $('sendBtn').addEventListener('click', submitComposer);
 
   document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape' && state.busy) {
       e.preventDefault();
       cancelTurn();
