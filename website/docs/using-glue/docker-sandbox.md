@@ -1,13 +1,16 @@
 # Docker Sandbox
 
-Run shell commands inside a Docker container for isolation. When enabled, the `bash` tool executes commands inside the container instead of on the host.
+Run workspace tools and shell commands inside an ephemeral Docker container for isolation. When the Docker runtime is active, `bash`, `grep`, background shell jobs (`ShellJobManager`), and file tools (`read_file`, `write_file`, `edit_file`, `list_directory`, `glob`) all route through the container using mapped workspace paths.
 
 ## Enable
 
+Select `docker` as the active runtime in `~/.glue/config.yaml` and configure any container options under `docker:`:
+
 ```yaml
 # ~/.glue/config.yaml
+runtime: docker
+
 docker:
-  enabled: true
   image: "ubuntu:24.04" # default image
   shell: "sh" # shell inside the container
   fallback_to_host: true # fall back to host if Docker unavailable
@@ -15,15 +18,19 @@ docker:
     - "/home/me/project:/workspace:rw"
 ```
 
-Or via environment variable:
+Or select it via environment variable:
 
 ```bash
-export GLUE_DOCKER_ENABLED=1
+export GLUE_RUNTIME=docker
 ```
 
-## Mount Syntax
+::: info Legacy toggle
+The older `docker.enabled: true` YAML key and `GLUE_DOCKER_ENABLED=1` environment variable remain supported as a fallback when `runtime` / `GLUE_RUNTIME` is not explicitly set.
+:::
 
-Mounts follow Docker's `-v` syntax:
+## Mount Syntax & Workspace Mapping
+
+Mounts follow Docker's `-v` syntax, and Glue maps host workspace paths to their mounted container paths so file tools, `grep`, `bash`, and background jobs all see a consistent working directory:
 
 | Spec                            | Result                              |
 | ------------------------------- | ----------------------------------- |
@@ -33,11 +40,12 @@ Mounts follow Docker's `-v` syntax:
 | `/host/path:/container/path:ro` | Read-only, explicit container path  |
 
 ::: info Note
-If Docker is enabled but unavailable (e.g. daemon not running), Glue falls back to host execution when `fallback_to_host` is `true` (the default).
+If Docker is selected but unavailable (e.g. daemon not running), Glue falls back to host execution when `docker.fallback_to_host` is `true` (the default). Set `fallback_to_host: false` to fail loudly instead.
 :::
 
 ## See also
 
+- [Runtimes](/docs/advanced/runtimes) — runtime precedence and cloud sandboxes
 - [DockerConfig](/api/shell/docker-config)
 - [DockerExecutor](/api/shell/docker-executor)
 - [ExecutorFactory](/api/shell/executor-factory)

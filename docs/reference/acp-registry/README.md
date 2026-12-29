@@ -9,10 +9,10 @@ This directory holds the local artifacts needed to prepare Glue's ACP registry P
 
 ## Dry-run checklist
 
-1. Verify the pinned release assets exist:
+1. Verify the pinned release assets exist (replace `v0.12.0` with the target release tag, and keep `../../agent.json` synced to that exact version before opening a PR):
 
    ```sh
-   gh release view v0.6.0 --repo HelgeSverre/glue --json assets --jq '.assets[].name'
+   gh release view v0.12.0 --repo HelgeSverre/glue --json assets --jq '.assets[].name'
    ```
 
 2. Validate the local manifest against the registry schema:
@@ -34,5 +34,5 @@ This directory holds the local artifacts needed to prepare Glue's ACP registry P
 
 ## Notes
 
-- Keep `agent.json` pinned to a real versioned release URL.
-- Do not advertise MCP, `session/list`, or draft transports until Glue actually supports them through ACP.
+- Keep `agent.json` pinned to a real versioned release URL matching the current release tag.
+- `CliAcpDelegate` supports per-session `mcpServers` in `session/new` (`stdio` and `http`/`sse`/`ws`), while `mcpCapabilities` advertisement in `initialize` and `session/list` remain unadvertised/unimplemented until wired. Do not advertise `mcpCapabilities`, `session/list`, or unsupported draft transports until they are actually wired through ACP.

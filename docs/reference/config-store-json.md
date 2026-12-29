@@ -30,5 +30,3 @@ Machine-managed JSON file used by `ConfigStore` (`packages/glue_harness/lib/src/
 - `config.yaml` is user-authored static configuration.
 - `preferences.json` is runtime preference state updated by Glue during use.
 - `preferences.json` does **not** provide provider/model overrides.
-- Legacy fallback: if `preferences.json` is missing, Glue can read `config.json`
-  from older versions, then writes back to `preferences.json`.

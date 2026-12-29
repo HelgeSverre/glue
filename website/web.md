@@ -98,7 +98,7 @@ and read the result without reopening the tab.
 | `navigate`     | Open a URL. Waits for the page `load` event by default; pass `wait_until` to switch (`domcontentloaded` \| `networkalmostidle` \| `networkidle`). |
 | `click`        | Click any selector in the live DOM.                                                                                                               |
 | `type`         | Fill an input.                                                                                                                                    |
-| `screenshot`   | Full page or a single element, saved to disk.                                                                                                     |
+| `screenshot`   | Capture full page or a single element; returns in-memory PNG bytes directly to the model as a multimodal `ImagePart` (not saved to disk). |
 | `extract_text` | Cleaned markdown of the current page (capped at ~50k tokens).                                                                                     |
 | `evaluate`     | Run arbitrary JavaScript in page context and return the result.                                                                                   |
 

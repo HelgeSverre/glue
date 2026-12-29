@@ -27,19 +27,19 @@ shaped the product.
   <li class="tradeoff">
     <div class="td-num">01</div>
     <div class="td-body">
-      <h2 class="td-title">No IDE bolt-on.</h2>
+      <h2 class="td-title">Terminal-first, no IDE bolt-on.</h2>
       <div class="td-grid">
         <div>
           <div class="td-label">What we didn't build</div>
-          <p>A panel, an extension, a webview, or a cursor-integrated chat.</p>
+          <p>A proprietary IDE fork, editor extension, or inline hover-popup suite tied to one vendor's UI.</p>
         </div>
         <div>
           <div class="td-label">What we gave up</div>
-          <p>Inline previews, click-through to definitions from the transcript, AI popups on highlight.</p>
+          <p>Inline editor previews, click-through to definitions from the transcript, AI popups on highlight.</p>
         </div>
         <div>
           <div class="td-label">What we got</div>
-          <p>Glue runs in the terminal you already have open. The transcript <em>is</em> the UI — nothing moves outside it.</p>
+          <p>The terminal TUI stays primary — the transcript <em>is</em> the UI. When you do want a browser workspace or an editor bridge, <code>glue web</code> (local browser UI) and <code>glue acp</code> (Agent Client Protocol) share the exact same harness cleanly.</p>
         </div>
       </div>
     </div>
@@ -77,7 +77,7 @@ shaped the product.
         </div>
         <div>
           <div class="td-label">What we gave up</div>
-          <p>Team-wide analytics, replay UI out of the box, org-level usage metering.</p>
+          <p>Team-wide analytics, cloud-hosted replay dashboards, org-level usage metering.</p>
         </div>
         <div>
           <div class="td-label">What we got</div>

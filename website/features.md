@@ -63,10 +63,10 @@ These are the pieces that define Glue: a terminal agent that edits code, runs co
 <article class="feature-card">
 <div class="fc-icon">⌘</div>
 <div class="fc-head">
-<h3>Sessions</h3>
+<h3>Sessions &amp; replay</h3>
 <FeatureStatus status="shipping" />
 </div>
-<p>Append-only JSONL logs under <code>~/.glue/sessions/</code>. Resumable across runs. Replay UI is <FeatureStatus status="planned" />. <a href="/sessions">How it works →</a></p>
+<p>Append-only JSONL logs under <code>~/.glue/sessions/</code>. Resumable across runs, browsable and replayable in <code>glue web</code>, and exportable to HTML or Markdown via <code>/share</code>. <a href="/sessions">How it works →</a></p>
 </article>
 
 </div>
@@ -138,6 +138,51 @@ Everything else you need to wire Glue into your setup.
 <FeatureStatus status="shipping" />
 </div>
 <p>Talk to any MCP server as a tool source. stdio, HTTP+SSE, and WebSocket transports. Bearer and OAuth 2.1 auth, namespaced tools, live status in the TUI.</p>
+</article>
+
+<article class="feature-card">
+<div class="fc-icon">◫</div>
+<div class="fc-head">
+<h3>Local Web UI</h3>
+<FeatureStatus status="shipping" />
+</div>
+<p>Run <code>glue web</code> to open a local browser workspace on port <code>4583</code> backed by the exact same harness — browse and replay sessions, review diffs, attach images, and manage providers.</p>
+</article>
+
+<article class="feature-card">
+<div class="fc-icon">⇄</div>
+<div class="fc-head">
+<h3>ACP editor server</h3>
+<FeatureStatus status="shipping" />
+</div>
+<p>Run <code>glue acp</code> to expose Glue over the Agent Client Protocol via stdio or WebSocket for ACP-capable editors. Add <code>--persist</code> to save editor runs to <code>~/.glue/sessions/</code>. <a href="/docs/advanced/acp-server">ACP guide →</a></p>
+</article>
+
+<article class="feature-card">
+<div class="fc-icon">◒</div>
+<div class="fc-head">
+<h3>Context management</h3>
+<FeatureStatus status="shipping" />
+</div>
+<p>Inspect live token budgets with <code>/context</code>, compact long threads on demand or automatically with <code>/compact</code>, and keep schemas lean with lazy <code>tool_search</code> / <code>call_tool</code> lookup.</p>
+</article>
+
+<article class="feature-card">
+<div class="fc-icon">↺</div>
+<div class="fc-head">
+<h3>File checkpoints</h3>
+<FeatureStatus status="shipping" />
+</div>
+<p>Every turn snapshots files before edits land. List checkpoints or roll back recent workspace edits cleanly with <code>/rewind</code> without touching git history.</p>
+</article>
+
+<article class="feature-card">
+<div class="fc-icon">◲</div>
+<div class="fc-head">
+<h3>Multimodal image attachments</h3>
+<FeatureStatus status="shipping" />
+</div>
+<p>Paste screenshots or attach PNG, JPEG, WebP, or GIF images from the TUI (<code>/paste</code> / <code>@image</code>), <code>glue web</code>, or ACP. Stored content-addressed per session and inlined in <code>/share</code> HTML exports.</p>
 </article>
 
 </div>

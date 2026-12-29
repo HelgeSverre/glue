@@ -8,20 +8,25 @@ open an issue on GitHub if you hit something that isn't covered here.
 Glue looks for credentials in this order:
 
 1. Environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-   `MISTRAL_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, etc.)
-2. `~/.glue/credentials.json`
+   `GEMINI_API_KEY`, `OPENCODE_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`,
+   `OPENROUTER_API_KEY`, etc.)
+2. `~/.glue/credentials.json` (`0600` owner-only permissions — written by
+   `/provider add` or the Providers dialog in `glue web`, including OAuth
+   device-code tokens for GitHub Copilot via `/provider add copilot`)
 3. A keychain integration (planned)
 
-Double-check the env var name matches the provider exactly. `glue --debug`
+Double-check the env var name matches the provider exactly, or run
+`/provider test <id>` to verify a provider's credentials. `glue --debug`
 prints the resolution order at startup.
 
 ## Docker runtime falls back to host
 
-If you set `docker.enabled: true` but the session runs on the host, look for
-a notice in the status bar. Common causes:
+If you set `runtime: docker` / `GLUE_RUNTIME=docker` (or legacy
+`docker.enabled: true`) but the session runs on the host, look for a notice in
+the status footer. Common causes:
 
 - Docker Desktop isn't running.
-- The image in `docker.image` isn't pulled yet — run `docker pull &lt;image&gt;`.
+- The image in `docker.image` isn't pulled yet — run `docker pull <image>`.
 - The path in `docker.mounts` doesn't exist.
 
 With `docker.fallback_to_host: true`, Glue drops back to host instead of
@@ -42,7 +47,8 @@ See [Models and Providers](/docs/using-glue/models-and-providers).
 
 Sessions are append-only JSONL. A partial last line means the CLI crashed
 mid-event — the rest of the file is still valid. You can safely re-open
-the session.
+the session, or run `glue session validate <id>` to check `meta.json` and
+`conversation.jsonl` against the session schemas.
 
 If `meta.json` is missing but `conversation.jsonl` exists, the session is
 effectively orphaned — move or delete the directory.
@@ -63,7 +69,7 @@ exit code. Common kinds:
 | `prep`          | Workspace prep (`mkdir` / `chown`) failed in the sandbox.                    | Usually transient — retry; otherwise file an issue.                                               |
 | `upload`        | Uploading the host-side bundle to the sandbox failed.                        | See "Bundle exceeds upload cap" below.                                                            |
 | `cloneBundle`   | The uploaded bundle couldn't be cloned inside the sandbox.                   | Re-run; if it persists, check that your local `git` produces a valid bundle.                      |
-| `checkout`      | `git checkout &lt;sha&gt;` failed inside the sandbox.                        | Make sure the commit is reachable (committed, not just staged) before starting.                   |
+| `checkout`      | `git checkout <sha>` failed inside the sandbox.                              | Make sure the commit is reachable (committed, not just staged) before starting.                   |
 
 ## Bundle exceeds upload cap
 
@@ -96,19 +102,19 @@ git am and git apply both failed. Inspect rejections or apply manually:
 Options:
 
 - Apply to a clean checkout instead: `git worktree add /tmp/review HEAD`
-  then `glue session apply &lt;id&gt; --target /tmp/review`.
-- Pick a different base: `glue session apply &lt;id&gt; --branch glue/&lt;id&gt;`
+  then `glue session apply <id> --target /tmp/review`.
+- Pick a different base: `glue session apply <id> --branch glue/<id>`
   creates a fresh branch from current `HEAD`; the default name is the same.
-- Inspect first: `glue session show &lt;id&gt;` for metadata, `glue session diff
-&lt;id&gt;` for the full patch.
+- Inspect first: `glue session show <id>` for metadata, `glue session diff <id>`
+  for the full patch.
 
 See [Session patches](/docs/using-glue/session-patches) for the full
 workflow.
 
 ## Tools hang waiting for approval
 
-The default approval mode is `confirm`. Every untrusted tool asks before
-running. Set `approval_mode: auto` in `~/.glue/config.yaml` if you want
+The default approval mode is `confirm`. Every untrusted mutating tool asks
+before running. Set `approval_mode: auto` in `~/.glue/config.yaml` if you want
 Glue to run tools without prompting (use sparingly).
 
 ## Filing an issue
@@ -116,4 +122,5 @@ Glue to run tools without prompting (use sparingly).
 - Include the `glue --version` output.
 - Include the relevant lines from `conversation.jsonl` (redact any
   secrets first).
-- Note which runtime you're using (host, Docker).
+- Note which runtime you're using (`host`, `docker`, `daytona`, `sprites`, or
+  `modal`).

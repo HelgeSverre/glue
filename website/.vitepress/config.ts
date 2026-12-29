@@ -248,6 +248,7 @@ export default defineConfig({
               text: "Interactive Mode",
               link: "/docs/using-glue/interactive-mode",
             },
+            { text: "Web UI", link: "/docs/using-glue/web-ui" },
             {
               text: "Models & Providers",
               link: "/docs/using-glue/models-and-providers",

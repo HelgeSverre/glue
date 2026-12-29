@@ -16,22 +16,14 @@ brew install helgesverre/tap/glue
 
 Download `glue-windows-x64.exe` from the [latest GitHub release](https://github.com/helgesverre/glue/releases/latest) and place it somewhere on your `PATH`.
 
-```bash
-brew install helgesverre/tap/glue
-```
-
-### Windows
-
-Download `glue-windows-x64.exe` from the [latest GitHub release](https://github.com/helgesverre/glue/releases/latest) and place it somewhere on your `PATH`.
-
 ## Prerequisites
 
 To run Glue you need:
 
 - **Git** — required for worktree support.
-- **API key** for at least one LLM provider (Anthropic, OpenAI, Gemini, Mistral, Groq, OpenRouter, GitHub Copilot via OAuth device-code, or a local Ollama instance — no key needed for Ollama or Copilot).
+- **API key** for at least one LLM provider (Anthropic, OpenAI, Gemini, OpenCode Go, Mistral, Groq, OpenRouter, GitHub Copilot via OAuth device-code, or a local Ollama instance — no key needed for Ollama or Copilot).
 
-To build from source you also need the **Dart SDK 3.12+** — available at [dart.dev/get-dart](https://dart.dev/get-dart). If you already have the Flutter SDK installed, the Dart SDK is included. Verify with `dart --version`.
+To build from source you also need the **Dart SDK 3.14+** — available at [dart.dev/get-dart](https://dart.dev/get-dart). If you already have the Flutter SDK installed, the Dart SDK is included. Verify with `dart --version`.
 
 ## Install from Source
 
@@ -57,7 +49,7 @@ After installing, confirm that Glue is available on your path:
 glue --version
 ```
 
-You should see the installed version printed to your terminal. If the command is not found, make sure that Dart's global package bin directory is in your `PATH`.
+You should see the installed version printed to your terminal. If the command is not found, make sure `~/.local/bin` (used by the install script and `just cli::install`) or your Homebrew bin directory (`/opt/homebrew/bin` on Apple Silicon, `/usr/local/bin` on Intel macOS) is in your `PATH`.
 
 ## Launch Glue in a Project
 

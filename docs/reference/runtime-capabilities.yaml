@@ -7,7 +7,7 @@
 #   planned  — not yet implemented; tracked by runtime boundary plan
 #   no       — not supported and not planned
 #
-# When adding a runtime, also add an entry to feature-status.yaml.
+# When adding a runtime, also add an entry to website/data/feature-status.yaml.
 
 version: 2
 updated_at: 2026-05-18

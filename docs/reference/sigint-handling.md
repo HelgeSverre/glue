@@ -50,7 +50,7 @@ In rough order of likelihood:
 - **The signal handler can't reach the work.** This is the bug Glue had:
   the global SIGINT handler called `requestExit()` which only completed an
   exit-completer that the *interactive* event loop awaited. The
-  *non-interactive* path (`turn.runPrint`) was a single blocking `await for`
+  *non-interactive* path (`PrintRunner.run()`, formerly `turn.runPrint`) was a single blocking `await for`
   with no subscription to cancel — so SIGINT had nothing to unblock.
 - **The process is no longer in the foreground process group.** If the CLI
   forked a child that called `setsid()` / `setpgid()` and took control of
@@ -91,7 +91,7 @@ the default signal handler and implement another." Two consequences:
 - **Windows.** Only `SIGINT` is portable; `SIGTERM`/`SIGUSR*`/`SIGWINCH`
   are POSIX-only on the Dart VM. There's a known `dartdev run` quirk where
   signals are delivered to the launcher rather than the child — ship the
-  AOT binary (`dart compile exe`) for predictable behaviour.
+  AOT binary (`dart build cli --target bin/glue.dart`) for predictable behaviour.
 
 ## 4. Glue's two-press convention
 
@@ -155,7 +155,7 @@ the pipeline survives. Two reliable fixes:
 
 Wrap any interactive section in `try/finally` *and* install a SIGINT
 watcher that restores the saved `echoMode` / `lineMode` before re-killing
-with the same signal. Glue does this in `App._runInteractive` /
+with the same signal. Glue does this in `GlueCommandRunner._runInteractive` /
 `Terminal.disableRawMode`.
 
 ### Distinct exit codes
@@ -167,10 +167,11 @@ with the same signal. Glue does this in `App._runInteractive` /
 ## 5. Glue checklist for `--json` / `-p` mode
 
 - [x] Subscribe to `ProcessSignal.sigint.watch()` once per non-interactive
-      run (locally inside `_runPrintMode`, not just globally in `App.run`).
-- [x] First press: cancel the active `Turn` (which cancels `_sub`,
-      closes the LLM HTTP client via the provider's `finally`, and patches
-      dangling tool calls via `Agent.ensureToolResultsComplete`).
+      run (locally inside `PrintRunner.run()`, invoked from `App._runPrintMode`).
+- [x] First press: cancel the active `StreamIterator` (`agentIter?.cancel()`),
+      closing the LLM HTTP client via the provider's `finally` block (interactive
+      cancellation and session replay additionally repair dangling tool calls
+      via `AgentCore.ensureToolResultsComplete`).
 - [x] Second press: `exit(130)` immediately.
 - [x] Never enter raw mode in non-interactive flows; keep `ISIG`
       effective so the kernel does the heavy lifting.

@@ -43,25 +43,29 @@ terminal while advertising Ghostty-specific environment/capability data.
 
 ### Why this matters for Glue
 
-Glue's renderer currently assumes an xterm-compatible terminal and uses:
+Glue's renderer assumes an xterm-compatible terminal and uses:
 
 - alternate screen buffer: `ESC[?1049h` / `ESC[?1049l`
 - hardware scroll regions: `ESC[top;bottom r`
+- DEC-2026 synchronized output around every frame: `ESC[?2026h` / `ESC[?2026l`
 - bracketed paste: `ESC[?2004h` / `ESC[?2004l`
+- focus reporting: `ESC[?1004h` / `ESC[?1004l`
 - SGR mouse reporting: `ESC[?1000h`, `ESC[?1002h`, `ESC[?1006h`
 - DEC save/restore cursor: `ESC7` / `ESC8`
 - cursor addressing and line clearing sequences
+- a single `DA1`-fenced startup capability probe (`XTVERSION`, Kitty graphics/keyboard, `DECRQM` `2026`/`2048`/`2031`/`5522`, `CSI ? 996 n`, `OSC 99`/`22`/`7771`, `XTGETTCAP`) to progressively enable Kitty keyboard, in-band pixel resize, adaptive dark/light theme sync, Mode 5522 paste, inline images, and notifications when supported
 
 JetBrains' terminal stack is designed to emulate xterm/VT100, but public reports
 show that TUI compatibility has had edge cases around scroll regions, terminal
 capability mismatches, alternate buffers, input handling, and mouse/key events.
-Glue's pinned status/input layout is particularly sensitive to scroll-region
+Glue's pinned footer/input layout is particularly sensitive to scroll-region
 behavior.
 
 ### Workarounds
 
-Prefer running interactive Glue in a standalone terminal:
+Prefer running interactive Glue in a standalone terminal (or use `glue web` in a browser):
 
+- Helge Terminal (first-class support for Kitty placeholders, Mode 5522 image paste, OSC 99 notifications, OSC 7771 glyph probing, and `HELGE_TERMINAL_RESUME_FILE`)
 - Ghostty
 - iTerm2
 - WezTerm

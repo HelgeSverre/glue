@@ -1,7 +1,7 @@
 # Runtimes
 
 Glue picks where to run commands at startup. Tools (`bash`, `read_file`,
-`write_file`, `edit_file`, `list_directory`, `grep`) and background jobs all
+`write_file`, `edit_file`, `list_directory`, `grep`, `glob`) and background jobs all
 route through the chosen runtime, so the agent's prompt is identical
 regardless of where work actually happens.
 

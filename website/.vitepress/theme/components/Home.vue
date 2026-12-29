@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 //   ◆ Glue         bold yellow · assistant
 //   ▶ Tool: name   bold yellow · tool_call (+ args, + phase suffix)
 //   ✓ Tool result  bold green  · tool_result  (✗ red on failure)
-//   status bar     left: mode · right: model │ [approval] │ cwd │ tok N
+//   status bar     left: mode · model · reasoning   right: approval · cwd · ctx · tokens
 //   ❯ prompt       yellow      · input line
 //
 // Script source: website/public/demo-script.json — a browser-driven scene
@@ -34,8 +34,10 @@ interface ShotEvent {
 interface ShotMeta {
   cwd: string;
   model: string;
+  reasoning: string;
   approval: string;
   tokensStart: number;
+  contextWindow: number;
 }
 
 // Fallback script — shown if fetch fails (SSR / no network / offline build).
@@ -47,7 +49,7 @@ const fallbackEvents: ShotEvent[] = [
   { kind: "assistant", text: "Reading the current client." },
   {
     kind: "tool_call",
-    name: "read",
+    name: "read_file",
     args: {
       path: "packages/glue_strategies/lib/src/llm/anthropic_client.dart",
     },
@@ -60,7 +62,7 @@ const fallbackEvents: ShotEvent[] = [
   },
   {
     kind: "tool_call",
-    name: "edit",
+    name: "edit_file",
     args: {
       path: "packages/glue_strategies/lib/src/llm/anthropic_client.dart",
     },
@@ -74,7 +76,7 @@ const fallbackEvents: ShotEvent[] = [
   {
     kind: "tool_call",
     name: "bash",
-    args: { cmd: "dart test test/llm/" },
+    args: { command: "dart test test/llm/" },
     phase: "running",
   },
   { kind: "tool_result", ok: true, text: "✓ 23 tests passed" },
@@ -82,9 +84,11 @@ const fallbackEvents: ShotEvent[] = [
 ];
 const fallbackMeta: ShotMeta = {
   cwd: "~/code/glue",
-  model: "anthropic/claude-sonnet-4.6",
+  model: "anthropic/claude-sonnet-5-6",
+  reasoning: "R:medium",
   approval: "confirm",
   tokensStart: 14820,
+  contextWindow: 1000000,
 };
 
 const events = ref<ShotEvent[]>(fallbackEvents);
@@ -175,9 +179,18 @@ const tokenCount = computed(() => {
   return base + bump;
 });
 
-function formatTokens(n: number): string {
-  return n.toLocaleString("en-US");
+function formatCompactTokens(n: number): string {
+  if (n < 1000) return `${n}`;
+  if (n < 10000) return `${Math.floor(n / 1000)}.${Math.floor((n % 1000) / 100)}k`;
+  return `${Math.floor(n / 1000)}k`;
 }
+
+const contextGauge = computed(() => {
+  const used = tokenCount.value;
+  const win = meta.value.contextWindow;
+  const pct = Math.round((used * 100) / win);
+  return `${formatCompactTokens(used)}/${formatCompactTokens(win)} ctx (${pct}%)`;
+});
 
 function formatArgs(args?: Record<string, unknown>): string {
   if (!args) return "";
@@ -263,10 +276,13 @@ watch(visible, async () => {
 
 // ── The six CDP primitives ────────────────────────────────────────────────
 const primitives = [
-  { name: "navigate", desc: "open a URL and wait for network idle" },
+  {
+    name: "navigate",
+    desc: "open a URL; waits for load by default (supports load, domcontentloaded, networkalmostidle, networkidle)",
+  },
   { name: "click", desc: "click any CSS selector in the live DOM" },
   { name: "type", desc: "fill inputs without reopening the tab" },
-  { name: "screenshot", desc: "full page or a single element" },
+  { name: "screenshot", desc: "full page or a single element, returned inline to the model" },
   { name: "extract_text", desc: "cleaned markdown of the current page" },
   { name: "evaluate", desc: "run arbitrary JavaScript in page context" },
 ];
@@ -298,18 +314,20 @@ const backends: Backend[] = [
     yaml: `web:
   browser:
     backend: docker
-    docker_image: browserless/chrome:latest
-    docker_port: 3000`,
+    docker:
+      image: browserless/chrome:latest
+      port: 3000`,
   },
   {
     name: "cloud",
     tagline:
-      "Browserbase, Browserless, or Steel. Hosted browsers when you need replays or to run the work elsewhere.",
+      "Browserbase, Browserless, Steel, Anchor, or Hyperbrowser. Hosted browsers when you need replays or to run the work elsewhere.",
     status: "experimental",
     yaml: `web:
   browser:
     backend: browserbase
-    browserbase_project_id: proj_…`,
+    browserbase:
+      project_id: proj_…`,
   },
 ];
 
@@ -318,13 +336,21 @@ const fetchCfg = `web:
   fetch:
     jina_api_key: \${JINA_API_KEY}   # optional, for hostile pages
   pdf:
-    enabled: true
+    enable_ocr_fallback: true
     ocr_provider: mistral            # or openai — scanned PDFs → vision
   search:
-    provider: brave                  # auto-detects brave | tavily | firecrawl`;
+    provider: brave                  # brave | tavily | firecrawl | duckduckgo`;
 
 // ── Runtime × browser matrix ──────────────────────────────────────────────
-const matrixCaps = ["local", "docker", "browserbase", "browserless", "steel"];
+const matrixCaps = [
+  "local",
+  "docker",
+  "browserbase",
+  "browserless",
+  "steel",
+  "anchor",
+  "hyperbrowser",
+];
 const matrixRows = [
   {
     runtime: "host",
@@ -336,6 +362,8 @@ const matrixRows = [
       browserbase: "partial",
       browserless: "partial",
       steel: "partial",
+      anchor: "partial",
+      hyperbrowser: "partial",
     },
   },
   {
@@ -348,6 +376,8 @@ const matrixRows = [
       browserbase: "partial",
       browserless: "partial",
       steel: "partial",
+      anchor: "partial",
+      hyperbrowser: "partial",
     },
   },
   {
@@ -360,6 +390,8 @@ const matrixRows = [
       browserbase: "planned",
       browserless: "planned",
       steel: "planned",
+      anchor: "planned",
+      hyperbrowser: "planned",
     },
   },
 ] as const;
@@ -367,7 +399,7 @@ const matrixRows = [
 // ── JSONL sample for the "also: coding" section ───────────────────────────
 const jsonlSample = [
   `{"t":"10:30:00.000Z","type":"user_message","text":"explain retry logic"}`,
-  `{"t":"10:30:00.510Z","type":"tool_call","name":"read","args":{"path":"anthropic_client.dart"}}`,
+  `{"t":"10:30:00.510Z","type":"tool_call","name":"read_file","arguments":{"path":"anthropic_client.dart"}}`,
   `{"t":"10:30:00.630Z","type":"tool_result","content":"…"}`,
   `{"t":"10:30:01.900Z","type":"assistant_message","text":"Exponential backoff with jitter."}`,
   `{"t":"10:30:02.120Z","type":"title_generated","title":"HTTP client retry walkthrough"}`,
@@ -517,15 +549,19 @@ const useCases: UseCase[] = [
                 }}</span>
                 <span v-else class="status-ready-dot" />
                 <span class="status-mode">{{ modeLeft.text }}</span>
+                <span class="status-sep">·</span>
+                <span class="status-model">{{ meta.model }}</span>
+                <span class="status-sep">·</span>
+                <span class="status-dim">{{ meta.reasoning }}</span>
               </span>
               <span class="status-right">
-                <span>{{ meta.model }}</span>
-                <span class="status-sep">│</span>
-                <span>[{{ meta.approval }}]</span>
-                <span class="status-sep">│</span>
+                <span>{{ meta.approval }}</span>
+                <span class="status-sep">·</span>
                 <span>{{ meta.cwd }}</span>
-                <span class="status-sep">│</span>
-                <span>tok {{ formatTokens(tokenCount) }}</span>
+                <span class="status-sep">·</span>
+                <span class="status-ctx">{{ contextGauge }}</span>
+                <span class="status-sep">·</span>
+                <span>{{ formatCompactTokens(tokenCount) }} tokens</span>
               </span>
             </div>
 
@@ -637,7 +673,7 @@ const useCases: UseCase[] = [
             Not everything needs a full browser. The fetch tool reads HTML as
             cleaned markdown, pulls text out of PDFs, and falls back to a vision
             model when the PDF is scanned. Search uses whichever provider you've
-            set an API key for.
+            set an API key for, falling back to DuckDuckGo with zero config.
           </p>
         </div>
 
@@ -654,7 +690,8 @@ const useCases: UseCase[] = [
           <li>
             <code>web_search</code> · auto-detects the first available of
             <code>BRAVE_API_KEY</code>, <code>TAVILY_API_KEY</code>,
-            <code>FIRECRAWL_API_KEY</code>.
+            <code>FIRECRAWL_API_KEY</code>, falling back to
+            <strong>DuckDuckGo</strong> with no API key required.
           </li>
         </ul>
 
@@ -721,8 +758,10 @@ const useCases: UseCase[] = [
             <code>~/.glue/sessions/</code>. <code>tail -f</code> works.
           </li>
           <li>
-            <strong>Providers.</strong> Anthropic, OpenAI, Gemini, Mistral,
-            Groq, Ollama, OpenRouter — bring your own key.
+            <strong>Providers.</strong> Anthropic, OpenAI, Gemini, OpenCode Go
+            (<code>opencode-go</code>), Mistral, Groq, GitHub Copilot
+            (<code>copilot</code>), Ollama, OpenRouter — bring your own key or
+            OAuth.
           </li>
         </ul>
 
@@ -1175,16 +1214,16 @@ const useCases: UseCase[] = [
   }
 }
 
-/* Status bar */
+/* Status bar (B2 minimal footer) */
 .shot-status {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.65rem;
   padding: 0.4rem 0.75rem;
   border-top: 1px solid #1e1e21;
   background: #0c0c0e;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--glue-term-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -1193,9 +1232,11 @@ const useCases: UseCase[] = [
 .status-left {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.35rem;
   color: var(--glue-term-fg);
-  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-spinner {
@@ -1203,6 +1244,7 @@ const useCases: UseCase[] = [
   display: inline-block;
   width: 1ch;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .status-ready-dot {
@@ -1211,16 +1253,33 @@ const useCases: UseCase[] = [
   border-radius: 50%;
   background: var(--glue-success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--glue-success) 18%, transparent);
+  flex-shrink: 0;
 }
 
 .status-mode {
   color: var(--glue-term-fg);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.status-model {
+  color: var(--glue-term-fg);
+  opacity: 0.82;
+}
+
+.status-dim {
+  color: var(--glue-term-dim);
+}
+
+.status-ctx {
+  color: var(--glue-term-fg);
+  opacity: 0.82;
 }
 
 .status-right {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.35rem;
   color: var(--glue-term-dim);
   min-width: 0;
   overflow: hidden;

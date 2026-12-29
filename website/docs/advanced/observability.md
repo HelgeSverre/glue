@@ -1,18 +1,26 @@
 # Observability
 
-Glue writes spans and debug events to local JSONL files, and can also export
-the same spans to any OTLP/HTTP-compatible collector (Phoenix, Tempo, Jaeger,
-Honeycomb, etc.).
+Glue writes spans and debug HTTP traces to local JSONL files, validates saved
+session transcripts against versioned JSON Schemas, and can export the same
+spans to any OTLP/HTTP-compatible collector (Phoenix, Tempo, Jaeger, Honeycomb,
+etc.) or to Firefox Profiler.
 
 ## Debug Logging
 
 Toggle verbose logging during a session with `/debug`, or start with `--debug`
-/ `GLUE_DEBUG=1`. Span records are written to daily JSONL files in
-`~/.glue/logs/spans-YYYY-MM-DD.jsonl`.
+/ `GLUE_DEBUG=1` (or `observability.debug: true` in `~/.glue/config.yaml`):
+
+- `~/.glue/logs/spans-YYYY-MM-DD.jsonl` — daily span records across turns, LLM
+  streams, tool calls, and subagents.
+- `~/.glue/logs/http-YYYY-MM-DD.jsonl` — outbound HTTP request/response traces
+  recorded by `LoggingHttpClient` when debug mode is active, with redacted
+  authorization headers, API keys, and bodies truncated at
+  `observability.max_body_bytes` (default `65536`).
 
 ::: tip
-Debug logging is useful for inspecting prompt assembly, tool calls, and
-token usage. Use `jq` or `grep` on the JSONL files to slice the stream.
+Debug logging is useful for inspecting prompt assembly, raw provider payloads,
+tool calls, and token usage. Use `jq` or `grep` on the JSONL files to slice the
+stream.
 :::
 
 ## Local JSONL schema
@@ -31,6 +39,22 @@ Each span is serialized with snake_case keys:
   "duration_ms": 1234,
   "attributes": {}
 }
+```
+
+## Session Schemas & Validation
+
+Persisted session logs follow the shipped versioned contracts —
+**`meta-v5`** for `meta.json` and **`conversation-event-v1`** for
+`conversation.jsonl` (covering messages, image attachments, tool calls/results,
+subagent events, usage rollups, and compaction checkpoints).
+
+Validate one session or the entire `~/.glue/sessions/` store against the
+compiled JSON Schemas:
+
+```sh
+glue session validate <id-or-path>
+glue session validate --all
+glue session validate --all --json
 ```
 
 ## OpenTelemetry export
@@ -82,9 +106,6 @@ If a key is not set in `config.yaml`, Glue reads the standard OTEL env vars:
 `openinference.project.name` resource attribute (and a default of `glue` is
 applied if nothing else provides one) so traces show up under the expected
 Phoenix project.
-
-A richer per-session event schema (messages, tool calls, runtime events) is
-being introduced separately — see the session JSONL schema plan.
 
 ## Firefox Profiler export
 

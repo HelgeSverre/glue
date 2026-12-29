@@ -2,9 +2,6 @@
 
 This document describes how Glue's core agent loop and terminal UI rendering work together.
 
-> **Incoming changes:** Several feature branches are pending merge that affect
-> this architecture. Each section notes planned changes where applicable.
-
 ---
 
 ## 1. High-Level System Overview
@@ -12,78 +9,108 @@ This document describes how Glue's core agent loop and terminal UI rendering wor
 The application is built around three independent subsystems that communicate through event streams:
 
 ```
-┌─────────────┐    TerminalEvent     ┌─────────────┐     AgentEvent      ┌─────────────┐
-│  Terminal    │ ──────────────────▶  │    App       │ ◀────────────────── │  AgentCore   │
-│  (Raw I/O)  │                      │ (Controller) │ ──────────────────▶ │  (ReAct Loop)│
-└─────────────┘                      └──────┬───────┘                     └──────────────┘
-                                            │
-                                     _render()
-                                            │
-                                     ┌──────▼───────┐
-                                     │   Layout +   │
-                                     │ BlockRenderer │
-                                     └──────────────┘
+┌─────────────────────────┐    TerminalEvent     ┌───────────────────┐     AgentEvent      ┌────────────────┐
+│        Terminal         │ ───────────────────▶ │        App        │ ◀────────────────── │   AgentCore    │
+│ (Raw I/O + Enhancements)│                      │   (Controller)    │ ──────────────────▶ │  (ReAct Loop)  │
+└─────────────────────────┘                      └─────────┬─────────┘                     └────────────────┘
+                                                           │
+                                                    _render() / frame()
+                                                           │
+                                                 ┌─────────▼─────────┐
+                                                 │  AppFramePainter  │
+                                                 │ TranscriptModel + │
+                                                 │ Layout + Renderers│
+                                                 └───────────────────┘
 ```
 
-- **Terminal** — owns raw stdin/stdout, parses bytes into `TerminalEvent`s (keys, chars, mouse, resize, paste).
-- **App** — the central controller. Subscribes to both terminal events and agent events, manages `AppMode` state transitions, and calls `_render()` after every state change.
-- **AgentCore** — the LLM ↔ tool execution ReAct loop. Yields `AgentEvent`s as an `async*` stream.
-
-> **Pending:** `HelgeSverre/multiline-prompt-input` adds `PasteEvent` to `TerminalEvent` for bracketed paste support, and `shift` field to `KeyEvent` for Shift+Enter detection.
+- **Terminal & `TerminalEnhancements`** — owns raw stdin/stdout, parses bytes into `TerminalEvent`s (`KeyEvent` with `shift`/`ctrl`/`alt`, `CharEvent`, `MouseEvent`, `ResizeEvent`, `PasteEvent`, plus progressive events such as `FocusEvent`, `PixelResizeEvent`, `ColorSchemeEvent`, and `Osc5522*` paste events), and manages DEC-2026 synchronized frames.
+- **App** — the central TUI controller (`cli/lib/src/app.dart`). Subscribes to terminal, agent, subagent, background shell job, and MCP pool streams, manages `AppMode` state transitions, and schedules throttled frames via `AppFramePainter`.
+- **AgentCore** — the LLM ↔ tool execution ReAct loop (`packages/glue_harness/lib/src/agent/agent_core.dart`). Yields `AgentEvent`s as an `async*` stream and stays completely independent of any UI surface (shared across TUI, `glue web`, `glue acp`, and `--print`).
 
 ---
 
 ## 2. Core Agent Loop (`AgentCore.run`)
 
-The agent loop is a `while(true)` generator that implements the ReAct (Reasoning + Acting) pattern:
+The agent loop is an iteration-bounded generator (`maxIterations = 100` by default) implementing the ReAct (Reasoning + Acting) pattern with durable context management and per-turn file checkpointing:
 
 ```
-AgentCore.run(userMessage)
+AgentCore.run(userMessage, userContentParts)
 │
-├─ 1. Add user message to conversation history
+├─ 1. Drain any one-shot startup notices (e.g. tool-less model fallback)
+├─ 2. Append user message to _conversation
+├─ 3. checkpointTracker?.beginTurn(userMessageIndex, label)
 │
-└─ while (true) ─────────────────────────────────────────────┐
-   │                                                         │
-   ├─ 2. Stream LLM response ──▶ llm.stream(messages, tools) │
-   │   │                                                     │
-   │   ├─ TextDelta ──────▶ yield AgentTextDelta(delta)      │
-   │   ├─ ToolCallDelta ──▶ collect into toolCalls[]         │
-   │   └─ UsageInfo ──────▶ accumulate token count           │
-   │                                                         │
-   ├─ 3. Add assistant message to history                    │
-   │                                                         │
-   ├─ 4. If no tool calls ──▶ break (turn complete)          │
-   │                                                         │
-   ├─ 5. Create Completers for each tool call                │
-   │                                                         │
-   ├─ 6. yield AgentToolCall(call) for each tool             │
-   │      (App receives these, executes, calls               │
-   │       completeToolCall() to resolve Completers)         │
-   │                                                         │
-   ├─ 7. await Future.wait(all tool futures)                 │
-   │                                                         │
-   ├─ 8. Add tool results to conversation history            │
-   │                                                         │
-   ├─ 9. yield AgentToolResult for each result               │
-   │                                                         │
-   └─ 10. Loop back to step 2 (send results to LLM) ────────┘
+└─ while (true) ────────────────────────────────────────────────────────────┐
+   │                                                                        │
+   ├─ 4. Guard: if iterations >= maxIterations (default 100)                │
+   │      ──▶ yield AgentNotice(warning), break                             │
+   │                                                                        │
+   ├─ 5. Proactive auto-compaction via ContextManager                       │
+   │      if shouldAutoCompact() ──▶ compact() + yield AgentUsage / Notice  │
+   │      prepared = contextManager?.buildActiveView(_conversation)         │
+   │                                                                        │
+   ├─ 6. Stream LLM response ──▶ llm.stream(prepared, tools: allowedTools)  │
+   │   │  (wrapped in `agent.iteration` + `llm.stream` observability spans) │
+   │   │                                                                    │
+   │   ├─ TextDelta              ──▶ append assistantText, yield AgentTextDelta
+   │   ├─ ThinkingDelta          ──▶ yield AgentThinkingDelta (not stored in history)
+   │   ├─ ReasoningArtifactChunk ──▶ retain opaque provider replay state    │
+   │   ├─ ToolCallStart          ──▶ yield AgentToolCallPending(id, name)   │
+   │   ├─ ToolCallComplete       ──▶ register Completer, yield AgentToolCall│
+   │   ├─ LlmNoticeChunk         ──▶ yield AgentNotice                      │
+   │   └─ UsageInfo              ──▶ record stats, yield AgentUsage         │
+   │                                                                        │
+   │   On ToolsNotSupportedException ──▶ disable tools, emit notice, retry  │
+   │   On prompt overflow (before output) ──▶ reactive compact() & retry    │
+   │                                                                        │
+   ├─ 7. Append assistant message (if text or tool calls non-empty)         │
+   │     Anchor ContextEstimator on authoritative provider UsageInfo        │
+   │                                                                        │
+   ├─ 8. If no tool calls ──▶ break (turn complete)                         │
+   │                                                                        │
+   ├─ 9. await Future.wait(all pending tool Completers)                     │
+   │     (if aborted during wait, bail without appending duplicates)        │
+   │                                                                        │
+   ├─ 10. For each tool result:                                             │
+   │      ├─ checkpointTracker?.recordToolResult(result)  (for /rewind)     │
+   │      ├─ contextManager?.spillToolOutput(...) via ToolOutputSpiller     │
+   │      ├─ append toolResult message to _conversation                     │
+   │      └─ yield AgentToolResult(effectiveResult)                         │
+   │                                                                        │
+   └─ 11. Loop back to step 4 (send tool results to LLM) ───────────────────┘
 
+checkpointTracker?.commitTurn()   (also runs on error/cancel in finally)
 yield AgentDone()
 ```
 
 ### Key design decisions
 
-- **Parallel tool execution** — Multiple tool calls from a single LLM turn create independent `Completer<ToolResult>`s that are awaited with `Future.wait`, allowing concurrent execution.
-- **Decoupled approval** — The agent yields `AgentToolCall` and suspends. The App decides whether to auto-approve, show a modal, or deny. It calls `completeToolCall(result)` to resume the loop.
-- **Generator-based** — The entire loop is an `async*` generator, so the App can cancel mid-stream by cancelling the `StreamSubscription`.
+- **Bounded ReAct loop (`maxIterations`)** — Caps LLM ↔ tool round-trips per turn (default `100`) so headless runs and subagents cannot loop forever. Exhaustion emits an `AgentNotice` warning and terminates cleanly with `AgentDone`.
+- **Cache-safe context management (`ContextManager` + `ToolOutputSpiller`)** — Oversized tool outputs are bounded once at execution time by `ToolOutputSpiller` (saving raw output under `<sessionDir>/tool-outputs/<callId>.txt` and inserting a head+tail preview) rather than mutating past turns. Proactive auto-compaction and reactive one-shot overflow recovery project a compacted active view without erasing raw `_conversation` history, guarded by a thrashing circuit breaker.
+- **Per-turn file checkpoints (`TurnCheckpointTracker`)** — Captures the first pre-edit snapshot of every file modified by `edit_file`/`write_file` (or deferred `call_tool` calls forwarding `metadata['diff']`) so `/rewind` can cleanly restore modified files and delete newly created files across one or more turns.
+- **Parallel tool execution & decoupled approval** — Multiple tool calls from one turn create independent `Completer<ToolResult>`s awaited via `Future.wait`. `AgentCore` suspends until the surface approves/executes and calls `completeToolCall(result)`.
+- **Cancellation & repair** — Calling `abort()` fails pending completers cleanly, and `ensureToolResultsComplete()` injects synthetic `[cancelled by user]` results for any unmatched `tool_use` blocks so subsequent API calls remain valid.
+- **Conversation reset (`clearConversation()`)** — Clears `_conversation`, resets `ContextManager` and `TurnCheckpointTracker`, and zeroes `lastTurnInputTokens` for `/clear` and `/history` session forking.
 
-> **Pending:** `HelgeSverre/history-dialog-panel` adds `clearConversation()` to `AgentCore` to support session forking (clearing history when branching from a previous point).
+### `AgentEvent` sealed variants (`packages/glue_core/lib/src/agent_event.dart`)
+
+| Variant                | Purpose                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `AgentTextDelta`       | Incremental assistant text delta                                             |
+| `AgentThinkingDelta`   | Incremental reasoning/thinking delta (rendered distinctly; excluded from prompt history) |
+| `AgentToolCallPending` | Early tool notification while arguments are still streaming                  |
+| `AgentToolCall`        | Complete tool call ready for permission check and execution                  |
+| `AgentToolResult`      | Tool execution result (after any execution-time spill-to-disk)               |
+| `AgentUsage`           | Per-call `UsageInfo` forwarded for session usage/cache aggregation           |
+| `AgentNotice`          | Non-fatal `info`/`warning` transcript notice (e.g. compaction, tool fallback)|
+| `AgentDone`            | Turn finished cleanly                                                        |
+| `AgentError`           | Unhandled error terminated the turn                                          |
 
 ---
 
 ## 3. App State Machine
 
-The App transitions between five modes that govern what input is accepted and what's shown in the status bar:
+The App transitions between five modes that govern input handling and the status footer:
 
 ```
                     UserSubmit
@@ -94,11 +121,11 @@ The App transitions between five modes that govern what input is accepted and wh
     └────┬────┘                  └──┬──────┬──┘               │
          │                         │      │                   │
          │               AgentDone/│      │AgentToolCall      │
-         │               AgentError│      │                   │
+         │               AgentError│      │(or Pending)       │
          │                         │      ▼                   │
-         │                         │  ┌────────────┐   auto   │
+         │                         │  ┌────────────┐   allow  │
          │                         │  │ confirming │──────────┤
-         │                         │  └─────┬──────┘ approve  │
+         │                         │  └─────┬──────┘          │
          │                         │        │                 │
          │                         │  Yes/  │  No             │
          │                         │ Always ▼  (denied)       │
@@ -107,7 +134,7 @@ The App transitions between five modes that govern what input is accepted and wh
          │                         │  └───────────┘ AgentToolResult
          │                         │
          │                         ▼
-         │                    Back to idle
+         │                    Back to idle (drains FollowUpQueue)
          │
          │   ! prefix (bash mode)
          ├──────────────────▶ ┌────────────┐
@@ -119,13 +146,15 @@ The App transitions between five modes that govern what input is accepted and wh
 
 ### Mode behaviors
 
-| Mode          | Input handling                           | Status indicator         |
-| ------------- | ---------------------------------------- | ------------------------ |
-| `idle`        | Full editor, slash commands, @file hints | `Ready`                  |
-| `streaming`   | Ctrl+C/Esc to cancel, pre-type buffer    | `⠋ Generating` (spinner) |
-| `toolRunning` | Ctrl+C/Esc to cancel                     | `⚙ Tool`                 |
-| `confirming`  | Modal captures Y/N/A keys                | `? Approve`              |
-| `bashRunning` | Ctrl+C to kill process                   | `! Running`              |
+| Mode          | Input handling                                                               | Status footer indicator        |
+| ------------- | ---------------------------------------------------------------------------- | ------------------------------ |
+| `idle`        | Full multiline editor, slash commands, `@file` hints, `!` bash mode          | `● Ready`                      |
+| `streaming`   | `Ctrl+C`/`Esc` cancel, pre-typing, slash commands, `Enter` queues follow-up  | `$spin Generating` (`⠋ Generating`) |
+| `toolRunning` | `Ctrl+C`/`Esc` cancel, pre-typing, slash commands, `Enter` queues follow-up  | `$spin Tool` (`⠋ Tool`)        |
+| `confirming`  | Inline `ConfirmModal` captures `Y`/`N`/`A` (or `Esc` to cancel)              | `? Approve`                    |
+| `bashRunning` | `Ctrl+C`/`Esc` kills process, pre-typing & slash commands                    | `$spin Running` (`⠋ Running`)  |
+
+`App._paintFrame` passes `'Ready'`, `'$spin Generating'`, `'$spin Tool'`, `'? Approve'`, or `'$spin Running'` into `StatusLine.compose`, which prefixes `Ready` with a themed green `●` and styles the active spinner / `?` glyph using `SurfacePalette.active`.
 
 ---
 
@@ -144,465 +173,441 @@ User types "explain this code" + Enter
 │       └─ _events.add(UserSubmit("explain this code"))
 │
 ├─ App._handleAppEvent(UserSubmit)
-│   └─ _startAgent("explain this code")
-│       ├─ _blocks.add(ConversationEntry.user(...))
-│       ├─ _mode = AppMode.streaming
-│       ├─ _startSpinner()
-│       └─ agent.run(message).listen(_handleAgentEvent)
+│   └─ _submitPrompt("explain this code")
+│       ├─ expandPromptInput() (resolves @file / @image refs + pending pasted images)
+│       ├─ _ensureSessionStore() + logUserPromptEvent() (triggers async TitleGenerator on turn 1)
+│       └─ _startAgent(...)
+│           ├─ _blocks.add(ConversationEntry.user(...)) (+ inline Kitty image entries if any)
+│           ├─ _mode = AppMode.streaming, _startSpinner()
+│           └─ agent.run(...).listen(_handleAgentEvent)
 │
-├─ AgentCore.run("explain this code")  ← async* generator
-│   ├─ LLM streams TextDelta chunks
-│   │   └─ yield AgentTextDelta("Here is...")
-│   │
-│   └─ (if tool needed)
-│       └─ yield AgentToolCall(readFile)
+├─ AgentCore.run(...)  ← async* generator
+│   ├─ Optional ThinkingDelta ──▶ yield AgentThinkingDelta
+│   ├─ TextDelta chunks       ──▶ yield AgentTextDelta
+│   └─ Tool call              ──▶ yield AgentToolCallPending, then AgentToolCall
 │
-├─ App._handleAgentEvent(AgentTextDelta)
-│   ├─ _streamingText += delta
-│   └─ _render()  ← triggers UI update
+├─ App._handleAgentEvent(...)
+│   ├─ AgentThinkingDelta   ──▶ _streamingThinking += delta → _render()
+│   ├─ AgentTextDelta       ──▶ _flushThinking(), _streamingText += delta → _render()
+│   ├─ AgentToolCallPending ──▶ flush buffers, add toolCallRef row, optional early ConfirmModal
+│   ├─ AgentToolCall        ──▶ consult PermissionGate:
+│   │                           allow → _executeAndCompleteTool() → agent.completeToolCall()
+│   │                           ask   → show ConfirmModal → execute or deny → completeToolCall()
+│   ├─ AgentToolResult      ──▶ update live toolCallRef row in place (diff / summary / stderr)
+│   ├─ AgentUsage           ──▶ record usage to SessionManager
+│   └─ AgentDone            ──▶ flush buffers, OSC 99 notify if unfocused, re-evaluate title,
+│                               _stopSpinner(), _mode = AppMode.idle, drain FollowUpQueue
 │
-├─ App._handleAgentEvent(AgentToolCall)
-│   ├─ Flush _streamingText → _blocks
-│   ├─ Auto-approved? → _executeAndCompleteTool()
-│   │   └─ agent.completeToolCall(result) ← resumes generator
-│   └─ Not auto? → show ConfirmModal
-│       └─ user approves → _executeAndCompleteTool()
-│
-├─ App._handleAgentEvent(AgentDone)
-│   ├─ Flush remaining _streamingText → _blocks
-│   ├─ _stopSpinner()
-│   ├─ _mode = AppMode.idle
-│   └─ _render()
-│
-└─ Final render shows complete conversation
+└─ Final DEC-2026 synchronized frame lands with cursor in the input zone
 ```
 
 ---
 
 ## 5. Terminal Layout System
 
-The `Layout` class divides the terminal into four vertical zones using ANSI hardware scroll regions (`DECSTBM`):
+The `Layout` class (`cli/lib/src/terminal/layout.dart`) divides the terminal into vertical zones using ANSI hardware scroll regions (`DECSTBM`, skipped when unchanged to avoid cursor-home flicker) and optional dock gutters (`applyDockGutters`):
 
 ```
 Row 1    ┌──────────────────────────────────────────┐
          │                                          │
-         │          Output Zone (scrollable)         │
-         │     Conversation blocks rendered here     │
-         │     Uses native terminal scrolling        │
-         │                                          │
-         ├──────────────────────────────────────────┤ ← outputBottom
-         │       Overlay Zone (0–N lines)            │
-         │   Autocomplete popup / @file hints        │
-         ├──────────────────────────────────────────┤ ← statusRow
-         │  Ready  claude-3.5  ~/project  tok 1234  │ ← Status Bar (1 line)
-         ├──────────────────────────────────────────┤ ← inputTop
-         │  ❯ _                                     │ ← Input Zone (1–N lines)
-Row N    └──────────────────────────────────────────┘ ← inputBottom = terminal.rows
+         │         Output Zone (scrollable)         │ ← outputTop .. outputBottom
+         │    Conversation blocks & live tool rows  │   (native scroll region; unaffected
+         │  ┌────────────────────────────────────┐  │    by overlay height)
+         │  │   Floating Overlay (0–N lines)     │  │ ← floats ON TOP of bottom output rows
+         │  └────────────────────────────────────┘  │   (zero layout shift of transcript)
+         ├──────────────────────────────────────────┤ ← dividerRow (1-row hairline rule)
+         │  [📎 clipboard.png 800×500 · Esc remove] │ ← Prompt Attachment Strip (0–4 rows)
+         │  ❯ multiline prompt input                │ ← Input Zone (1–N visual lines, max 10)
+         │  · continuation line                     │
+Row N    │  ● Ready · claude-sonnet-5-6   confirm … │ ← B2 minimal Status Footer (bottom row)
+         └──────────────────────────────────────────┘
 ```
 
-### Zone boundaries (1-indexed)
+### Zone boundaries (1-indexed rows)
 
-| Zone    | Top                      | Bottom                            |
-| ------- | ------------------------ | --------------------------------- |
-| Output  | `1`                      | `rows - status - input - overlay` |
-| Overlay | `outputBottom + 1`       | `overlayTop + overlayHeight - 1`  |
-| Status  | `rows - inputHeight`     | same row                          |
-| Input   | `rows - inputHeight + 1` | `rows`                            |
+| Zone                     | Top                                            | Bottom / Height                                            |
+| ------------------------ | ---------------------------------------------- | ---------------------------------------------------------- |
+| Output                   | `1 + dockTop`                                  | `rows - status - input - attachment - divider - dockBottom` |
+| Floating Overlay         | `overlayBottom - overlayHeight + 1`            | `dividerRow - 1` (floats over bottom output rows)          |
+| Hairline Divider         | `attachmentTop - 1`                            | `1` row (`─` across terminal width)                        |
+| Prompt Attachment Strip  | `inputTop - attachmentHeight`                  | `0–4` rows (`PromptAttachmentStrip`, pinned above prompt)  |
+| Multiline Input          | `inputBottom - inputHeight + 1`                | `rows - 1` (up to `maxInputVisibleLines = 10` visible rows)|
+| B2 Status Footer         | `terminal.rows`                                | `1` row (quiet, un-filled metadata row at bottom)          |
 
-The scroll region trick (`terminal.setScrollRegion(outputTop, outputBottom)`) lets the output zone scroll naturally while status bar and input stay pinned.
-
-> **Pending:** `HelgeSverre/multiline-prompt-input` significantly extends the Input Zone. `paintInput` now accepts `List<String> lines` + `cursorRow`/`cursorCol` instead of flat `text`/`cursor`. It performs visual line wrapping (respecting Unicode character widths), renders continuation lines with a dimmed `·` indicator, and scrolls a viewport of up to `maxInputVisibleLines` (10) rows. The input height dynamically adjusts via `setInputHeight()`.
+`paintInput()` accepts `List<String> lines`, `cursorRow`, and `cursorCol`, performs Unicode-width-aware visual wrapping, prefixes continuation logical lines with a dimmed `· ` indicator, scrolls its viewport when visual lines exceed 10, and paints the hairline divider + pinned attachment strip immediately above the prompt.
 
 ---
 
-## 6. Render Pipeline (`_doRender`)
+## 6. Render Pipeline (`_doRender` → `AppFramePainter`)
 
-Every state change triggers `_render()`, which is throttled to ~60fps (16ms minimum interval):
+Every state change marks `_dirty = true` and schedules `_render()` throttled to ~60fps (`16ms` minimum interval, with trailing-edge flush so the final frame is never dropped). `_doRender()` wraps `_paintFrame()` inside `terminal.frame(...)` so the entire frame is buffered into a single **DEC-2026 synchronized update** (`CSI ? 2026 h` … `CSI ? 2026 l`):
 
 ```
-_render()
+_render() → _doRender() → terminal.frame(_paintFrame)
 │
-├─ Throttle check (< 16ms since last?) → schedule deferred
+├─ 1. TerminalEnhancements.prepareFrame()
+│      ├─ Build pinned PromptAttachmentStrip rows (pending images + @image refs)
+│      ├─ Flush queued Kitty inline-graphics upload/delete control sequences
+│      └─ Sync DECSCUSR cursor shape (bar when editing prompt, block in modals/panels)
 │
-└─ _doRender()
+└─ 2. AppFramePainter.paint()
    │
-   ├─ 1. Build output lines from _blocks[]
-   │      for each ConversationEntry:
-   │        switch (kind):
-   │          user      → BlockRenderer.renderUser(text)
-   │          assistant → BlockRenderer.renderAssistant(text)  ← includes Markdown
-   │          toolCall  → BlockRenderer.renderToolCall(name, args)
-   │          toolResult→ BlockRenderer.renderToolResult(content)
-   │          error     → BlockRenderer.renderError(message)
-   │          bash      → BlockRenderer.renderBash(command, output)
-   │          subagent  → BlockRenderer.renderSubagent(text)
-   │          system    → BlockRenderer.renderSystem(text)
+   ├─ Apply dock gutters from DockManager
    │
-   ├─ 2. Append streaming text (if any)
-   │      _streamingText → renderAssistant() → append to outputLines
+   ├─ Project blocks into TranscriptModel (`projectTranscript`):
+   │    ├─ user          → BlockRenderer.renderUser()      (wrapIndented + URL linkify)
+   │    ├─ thinking      → BlockRenderer.renderThinking()  (▸ Thinking, dim + italic markdown)
+   │    ├─ assistant     → BlockRenderer.renderAssistant() (◆ Glue + wrapped MarkdownRenderer)
+   │    ├─ toolCallRef   → BlockRenderer.renderToolCallGroup() via `tool_call_renderer.dart`
+   │    │                  (live in-place aligned rows: preparing → awaitingApproval →
+   │    │                   running → done/error/denied/cancelled, inline unified diffs for
+   │    │                   edit_file/write_file, bounded stderr excerpts on error)
+   │    ├─ bash          → BlockRenderer.renderBash()
+   │    ├─ subagentGroup → collapsible subagent summary / expanded entries
+   │    ├─ inlineImage   → caption + Kitty U+10EEEE placeholder rows (unselectable)
+   │    ├─ error/system  → BlockRenderer.renderError() / renderSystem()
+   │    └─ In-flight streaming sentinels: _streamingThinking above _streamingText
    │
-   ├─ 3. Append confirm modal (if active)
-   │      _activeModal.render() → append to outputLines
+   ├─ Append ConfirmModal rows (unselectable) if active
    │
-   ├─ 4. Panel modal check (takes over full viewport)
-   │      if panelActive → render panel grid, return early
+   ├─ Full-screen PanelModal stack check:
+   │    if panelStack non-empty → composite panels over frame & return early
    │
-   ├─ 5. Reserve overlay space
-   │      layout.setOverlayHeight(autocomplete or @file height)
+   ├─ Compute visible window from TranscriptModel + apply drag-selection highlight
    │
-   ├─ 6. Compute visible window (viewport + scroll offset)
-   │      firstLine = totalLines - viewportHeight - scrollOffset
-   │      visibleLines = outputLines[firstLine..endLine]
+   ├─ Paint layers in order:
+   │    ├─ layout.paintOutputViewport(visibleLines)
+   │    ├─ DockManager render plans (e.g. SkillsDockedPanel bottom sheet via layout.paintRect)
+   │    ├─ Transient Toast chip (top-right inside output viewport via layout.paintRect)
+   │    ├─ Floating autocomplete overlay (priority: Shell → Slash → @file)
+   │    ├─ B2 StatusLine footer (mode, model, reasoning | approval, cwd, img/queued/scroll/MCP, context gauge, tokens)
+   │    └─ layout.paintInput(...) (divider + PromptAttachmentStrip + multiline prompt — LAST so cursor lands here)
    │
-   ├─ 7. Paint zones:
-   │      layout.paintOutputViewport(visibleLines)   ← Output
-   │      layout.paintOverlay(autocomplete/atHint)   ← Overlay
-   │      layout.paintStatus(left, right)            ← Status bar
-   │      layout.paintInput(prompt, text, cursor)     ← Input (LAST for cursor)
-   │
-   └─ Done — cursor lands in input area
+   └─ Emit `CSI ? 2026 l` — terminal presents the frame atomically
 ```
 
-### BlockRenderer
+### Styling & Surface Palette
 
-The `BlockRenderer` converts `_ConversationEntry` objects into ANSI-styled strings. It reserves a 1-character margin on each side and delegates markdown content to `MarkdownRenderer`:
-
-```
-BlockRenderer(terminalWidth)
-│
-├─ renderUser(text)      → "❯ You\n   wrapped text"
-├─ renderAssistant(text) → "◆ Glue\n   markdown rendered"
-├─ renderToolCall(name)  → "▶ Tool: name\n   args"
-├─ renderToolResult()    → "✓ Tool result\n   truncated output"
-├─ renderError(msg)      → "✗ Error\n   red message"
-├─ renderBash(cmd, out)  → boxed output with ┌─command─┐ border
-└─ renderSystem(text)    → dimmed gray text
-```
-
-> **Pending:** `HelgeSverre/tui-text-wrapping` adds `wrapIndented()` helper to `ansi_utils.dart` and uses it in `renderUser` and `renderError` for proper word-wrapping with prefix alignment. `MarkdownRenderer` also gains wrapping for paragraphs, headings, list items, and blockquotes (previously only code blocks/tables were wrapped).
->
-> **Pending:** `HelgeSverre/history-dialog-panel` introduces a `Styled` fluent ANSI builder (`'text'.styled.bold.yellow`) in `terminal/styled.dart`, migrating raw `\x1b[...]` escape codes across `BlockRenderer`, `MarkdownRenderer`, modals, and autocomplete to use composable style chains with proper close codes.
+ANSI styling across `BlockRenderer`, `MarkdownRenderer`, tool rows, modals, panels, and status lines uses the composable fluent `Styled` builder (`cli/lib/src/terminal/styled.dart`, e.g. `'text'.styled.bold.yellow`) and the adaptive `SurfacePalette` (`cli/lib/src/ui/surface_palette.dart`), which flips automatically between dark obsidian (`234/237/236/238`) and light stone (`255/253/254/250`) when the host terminal reports its color scheme.
 
 ---
 
 ## 7. Input Processing Pipeline
 
-Keyboard input flows through a priority chain of interceptors before reaching the line editor:
+Terminal events flow through a priority chain of interceptors in `App._handleTerminalEvent` before reaching `TextAreaEditor`:
 
 ```
 Terminal.events (raw bytes → TerminalEvent)
 │
 └─ App._handleTerminalEvent
    │
-   ├─ 1. PanelModal (full-screen overlay, e.g. /help, /resume)
-   │      if active → panel.handleEvent() → consume or pass
+   ├─ 1. TerminalEnhancements.handleEvent()
+   │      FocusEvent, PixelResizeEvent, ColorSchemeEvent, OSC 5522 paste text/image
    │
-   ├─ 2. ConfirmModal (inline Y/N/A approval prompt)
-   │      if active → modal.handleEvent() → consume or pass
+   ├─ 2. PanelModal stack (full-screen overlays: /help, /resume, /history, /model, …)
+   │      if active → panel.handleEvent() → consume
    │
-   ├─ 3. Scroll handling (PageUp/PageDown — always active)
+   ├─ 3. ConfirmModal (inline Y/N/A tool approval or Ollama pull prompt)
+   │      if active → modal.handleEvent() → consume
    │
-   ├─ 4. Bash mode toggle (! prefix at cursor 0)
+   ├─ 4. DockManager (focused docked panels, e.g. SkillsDockedPanel)
+   │      if active → dock.handleEvent() → consume
    │
-   ├─ 5. Streaming/running guard
-   │      if streaming/toolRunning/bashRunning:
-   │        Ctrl+C/Esc → cancel
-   │        Enter → swallow
-   │        other → buffer in editor (pre-typing)
+   ├─ 5. Transcript selection
+   │      Esc (when hasSelection) → clear selection
+   │      Ctrl+Shift+C → copy selection to clipboard (+ Toast confirmation)
    │
-   ├─ 6. SlashAutocomplete (when "/" typed)
-   │      Up/Down → navigate, Tab/Enter → accept, Esc → dismiss
+   ├─ 6. Global toggles & scrolling (active in all modes)
+   │      Shift+Tab → toggle ApprovalMode (confirm ↔ auto)
+   │      PageUp / PageDown → scroll output by half-viewport
+   │      Ctrl+End → jump to bottom & resume follow-tail
    │
-   ├─ 7. AtFileHint (when "@" typed)
-   │      Up/Down → navigate, Tab/Enter → accept, Esc → dismiss
+   ├─ 7. Idle bash mode toggle
+   │      '!' at cursor 0 → enter bash mode; Backspace at cursor 0 → exit bash mode
    │
-   └─ 8. LineEditor (normal editing)
+   ├─ 8. Streaming / toolRunning / bashRunning guard (`handleStreamingInput`)
+   │      ├─ Esc → dismiss slash autocomplete if open, else cancel agent/bash
+   │      ├─ Ctrl+C → cancel agent/bash
+   │      ├─ SlashAutocomplete navigation & Enter execution while running
+   │      ├─ Enter on non-empty prompt (when not bashRunning) → enqueue into FollowUpQueue
+   │      └─ Other keys (including Shift+Enter) → pre-type into TextAreaEditor
+   │
+   ├─ 9. Active autocomplete overlay (SlashAutocomplete, ShellAutocomplete, AtFileHint)
+   │      Up/Down → navigate, Tab/Enter → accept (exact slash match submits), Esc → dismiss
+   │
+   └─ 10. TextAreaEditor (multiline List<String> editor + PasteEvent)
         handle(event) → InputAction
         │
-        ├─ submit → UserSubmit(text) → agent or slash command
-        ├─ interrupt → double Ctrl+C detection → exit
-        ├─ changed → update autocomplete/atHint → _render()
-        └─ none → no-op
+        ├─ submit (Enter; Shift+Enter or `\`+Enter inserts newline) → UserSubmit
+        ├─ escape (idle) → pop & release last pending image attachment
+        ├─ interrupt (Ctrl+C) → double-tap within 2s to exit
+        ├─ requestCompletion (Tab in bash mode) → ShellAutocomplete.requestCompletions()
+        ├─ changed → refresh SlashAutocomplete / AtFileHint (or dismiss ShellAutocomplete)
+        └─ eof (Ctrl+D on empty buffer) / none
 ```
 
-> **Pending:** `HelgeSverre/multiline-prompt-input` replaces `LineEditor` with `TextAreaEditor` — a multiline editor with `List<String>` data model, Shift+Enter for newlines, bracketed paste support (`PasteEvent`), cross-line cursor movement, and word-level operations across line boundaries. Recognizes Shift+Enter from Ghostty (xterm modifyOtherKeys), Kitty (CSI u), and iTerm2 (ESC+CR). A new step 8 (PasteEvent handling) is inserted before the editor.
+Mouse events are handled separately in `_handleMouseEvent`: wheel events scroll the transcript, left-button drag selects text across blocks (releasing copies via clipboard + `Toast`), clicks on subagent groups toggle expansion, and `Shift`-modified mouse events are ignored so native terminal selection remains available.
 
 ---
 
 ## 8. LLM Client & Streaming Architecture
 
-Four LLM providers implement the `LlmClient` interface, each with different streaming formats:
+Glue uses a catalog-driven provider architecture (`docs/reference/models.yaml` merged with cached remote and `~/.glue/models.yaml` overrides): every model is addressed by a `ModelRef` (`<provider>/<model>`), resolved by `GlueConfig`, and instantiated by `LlmClientFactory` through `AdapterRegistry`:
 
 ```
-              LlmClient (abstract)
-              Stream<LlmChunk> stream(messages, tools)
-                       │
-        ┌──────────────┼───────────────┬──────────────┐
-        ▼              ▼               ▼              ▼
-  Anthropic         OpenAI          Ollama         Mistral
-  Client            Client          Client         (via OpenAI)
-    │                  │               │              │
-    ▼                  ▼               ▼              ▼
-  SSE decoder       SSE decoder    NDJSON decoder  SSE decoder
-    │                  │               │              │
-    ▼                  ▼               ▼              ▼
-  TextDelta         TextDelta      TextDelta      TextDelta
-  ToolCallDelta     ToolCallDelta  ToolCallDelta  ToolCallDelta
-  UsageInfo         UsageInfo      UsageInfo      UsageInfo
+              ModelRef (<provider>/<model>) → LlmClientFactory → AdapterRegistry
+                                               │
+        ┌──────────────────┬───────────────────┼───────────────────┬──────────────────┐
+        ▼                  ▼                   ▼                   ▼                  ▼
+  AnthropicAdapter   OpenAiCompatible    GeminiProvider      OllamaAdapter     CopilotAdapter
+  (AnthropicClient)      Adapter        (GeminiClient)      (OllamaClient)   (OAuth + token mgr)
+        │                  │                   │                   │                  │
+        │         ┌────────┴────────┐          │                   │                  │
+        │         ▼                 ▼          │                   │                  │
+        │   OpenAiClient    OpenAiResponses    │                   │                  │
+        │  (Chat Completions)    Client        │                   │                  │
+        ▼         ▼                 ▼          ▼                   ▼                  ▼
+      SSE        SSE               SSE        SSE               NDJSON               SSE
 ```
 
-Mistral uses the OpenAI-compatible API format, so it is served by `OpenAiClient` with a different base URL. `LlmClientFactory` resolves the correct client based on the `LlmProvider` enum.
+Five adapters cover all **10 catalog providers**:
+- `anthropic` → `AnthropicAdapter` (prompt caching, adaptive thinking, SSE)
+- `openai` → `OpenAiCompatibleAdapter` routing between `OpenAiResponsesClient` (OpenAI Responses API models) and `OpenAiClient` (Chat Completions with per-vendor `CompatibilityProfile`) for **`openai`**, **`opencode-go`**, **`mistral`**, **`groq`**, plus opt-in **`openrouter`** and **`local-vllm`**
+- `gemini` → `GeminiProvider` (`GeminiClient`, SSE, thought signatures)
+- `ollama` → `OllamaAdapter` (`OllamaClient`, NDJSON, `ContextWindowAware` daemon discovery)
+- `copilot` → `CopilotAdapter` (GitHub OAuth device flow + `CopilotTokenManager`, SSE)
 
-### Streaming decoders
+### Streaming decoders (`packages/glue_strategies/lib/src/llm/`)
 
-- **SSE** (`sse.dart`) — Transforms `Stream<List<int>>` into Server-Sent Events. Handles multi-byte UTF-8 boundaries and `[DONE]` sentinels. Used by Anthropic and OpenAI.
-- **NDJSON** (`ndjson.dart`) — Transforms `Stream<List<int>>` into line-delimited JSON objects. Used by Ollama.
+- **SSE** (`sse.dart`) — Transforms `Stream<List<int>>` into Server-Sent Events, handling multi-byte UTF-8 boundaries and `[DONE]` sentinels.
+- **NDJSON** (`ndjson.dart`) — Transforms `Stream<List<int>>` into newline-delimited JSON objects (used by Ollama).
 
-### Chunk types (`LlmChunk`)
+### Chunk types (`LlmChunk` in `packages/glue_core/lib/src/message.dart`)
 
-| Type            | Purpose                                    |
-| --------------- | ------------------------------------------ |
-| `TextDelta`     | Incremental text from the model            |
-| `ToolCallDelta` | A complete tool call (id, name, arguments) |
-| `UsageInfo`     | Token usage statistics (input + output)    |
+| Variant                  | Purpose                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| `TextDelta`              | Incremental visible text from the model                                           |
+| `ThinkingDelta`          | Incremental reasoning/thinking delta (not appended back to prompt history)        |
+| `ReasoningArtifactChunk` | Opaque provider-native reasoning state replayed unchanged on later turns          |
+| `ToolCallStart`          | Early signal that a tool call has started while arguments are still streaming     |
+| `ToolCallComplete`       | Complete tool call (`id`, `name`, parsed `arguments`, optional `thoughtSignature`)|
+| `LlmNoticeChunk`         | Non-fatal stream diagnostic (e.g. `finish_reason: "length"`), mapped to `AgentNotice` |
+| `UsageInfo`              | Token counts (`inputTokens`, `outputTokens`, nullable `cacheReadTokens`, `cacheCreationTokens`, `reasoningTokens`) |
 
 ---
 
 ## 9. Subagent System
 
-The `AgentManager` orchestrates subagent execution. Each subagent gets its own `AgentCore` with independent conversation history but shared tools:
+`AgentManager` (`packages/glue_harness/lib/src/agent/agent_manager.dart`) orchestrates single and parallel subagents. Each subagent runs in its own `AgentCore` with a slimmer system prompt (omitting the parent's `<available_skills>` index) and only the tool schemas it is permitted to call:
 
 ```
 App (main agent)
 │
 ├─ AgentCore (main)
-│   └─ ToolCall: spawn_subagent(task)
+│   └─ ToolCall: spawn_subagent(task) / spawn_parallel_subagents(tasks)
 │
 ├─ AgentManager.spawnSubagent(task)
 │   │
-│   ├─ Create new LlmClient (can use different model)
-│   ├─ Create new AgentCore with shared tools
-│   ├─ Wrap in AgentRunner (headless, allowlist policy)
+│   ├─ Resolve model (optional override) & build LlmClient
+│   ├─ Filter tools to allowedSubagentTools (+ safe deferred tool_search / call_tool)
+│   ├─ Create child AgentCore (depth-checked against maxSubagentDepth = 2)
+│   ├─ Wrap in AgentRunner (headless, ToolApprovalPolicy.allowlist)
 │   │
 │   └─ runner.runToCompletion(task)
 │       │
-│       ├─ AgentCore.run() loop (same as main)
-│       │   ├─ TextDelta → buffer
-│       │   ├─ ToolCall → auto-approve if in allowlist
-│       │   └─ Done → return concatenated text
+│       ├─ onEvent callback:
+│       │   ├─ Emit SubagentUpdate → App._handleSubagentUpdate() → collapsible SubagentGroup
+│       │   └─ Persist to parent conversation.jsonl via onPersistEvent:
+│       │       subagent_spawned, coalesced subagent_event, subagent_usage, subagent_completed
 │       │
-│       └─ onEvent callback → SubagentUpdate
-│           └─ AgentManager._updateController
-│               └─ App._handleSubagentUpdate()
-│                   └─ Update _SubagentGroup in _blocks
-│                       └─ _render() (collapsible UI group)
+│       └─ Return concatenated assistant text + merge subagent UsageStats
 │
-├─ Parallel subagents: Future.wait([
-│     spawnSubagent(task1, index: 0),
-│     spawnSubagent(task2, index: 1),
-│     spawnSubagent(task3, index: 2),
-│   ])
-│
-└─ Depth limiting: maxSubagentDepth prevents infinite recursion
+└─ Parallel subagents: Future.wait([...spawnSubagent(...)])
 ```
 
-### Subagent tool approval
+### Subagent & interactive tool presets (`packages/glue_harness/lib/src/orchestrator/tool_permissions.dart`)
 
-| Policy           | Behavior                                                                      |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `autoApproveAll` | All tools run without checking                                                |
-| `denyAll`        | All tool calls are denied                                                     |
-| `allowlist`      | Only tools in `safeSubagentTools` run (`read_file`, `list_directory`, `grep`) |
+- **`ToolPermissions.subagentSafeTools` (8 tools):** `read_file`, `list_directory`, `grep`, `glob`, `web_fetch`, `web_search`, `web_browser`, `tool_search`. When deferred read-only tools are registered in `DeferredToolCatalog`, `AgentManager` also exposes a filtered `call_tool` (and `tool_search`) restricted to non-mutating allowlisted tools, plus depth-incremented `spawn_*` tools while below `maxSubagentDepth`.
+- **`ToolPermissions.defaultTrustedTools` (11 tools):** the 8 `subagentSafeTools` plus `spawn_subagent`, `spawn_parallel_subagents`, and `skill`.
+- **JSONL persistence:** Subagent activity is persisted onto the parent session's `conversation.jsonl` via `AgentManager.onPersistEvent` (with streaming text/thinking deltas coalesced per logical message), so subagent trees and token usage survive `/resume` and `/share`.
 
 ---
 
 ## 10. Tool Approval Flow
 
-When the agent requests a tool call, the App determines the approval path:
+When the agent requests a tool call, `App` evaluates it through `PermissionGate` (`packages/glue_harness/lib/src/orchestrator/permission_gate.dart`):
 
 ```
+AgentToolCallPending (optional early check; skipped for call_tool)
+└─ if needsEarlyConfirmation(name) → show early ConfirmModal ("arguments still streaming…")
+
 AgentToolCall received
 │
-├─ Tool in _autoApprovedTools?
-│   ├─ YES → _executeAndCompleteTool(call)
-│   │         └─ agent.executeTool(call) → ToolResult
-│   │             └─ agent.completeToolCall(result)
-│   │                 └─ Resumes AgentCore.run() generator
-│   │
-│   └─ NO → Show ConfirmModal
-│            │
-│            ├─ "Yes" (y) → execute tool, resume
-│            ├─ "No" (n) → ToolResult.denied → resume
-│            └─ "Always" (a) → add to _autoApprovedTools
-│                               + persist to config
-│                               → execute tool, resume
+├─ PermissionGate.resolve(call)
+│   ├─ allow → _executeAndCompleteTool(call) → agent.completeToolCall(result)
+│   ├─ deny  → ToolResult.denied(call.id)    → agent.completeToolCall(denied)
+│   └─ ask   → Show ConfirmModal (using effectiveToolName(call))
+│               ├─ "Yes" (y)    → execute tool, resume
+│               ├─ "No" (n)     → ToolResult.denied, resume
+│               └─ "Always" (a) → add effectiveToolName to trusted tools
+│                                 + persist to config, execute tool, resume
 ```
 
-### Auto-approved tools (default)
-
-- `read_file`, `list_directory`, `grep` — read-only operations
-- `spawn_subagent`, `spawn_parallel_subagents` — delegated execution
+Default trusted tools in interactive sessions are `ToolPermissions.defaultTrustedTools` (the 11 tools listed in Section 9). See Section 16 for `ApprovalMode`, `ToolTrust`, and `call_tool` target inspection.
 
 ---
 
 ## 11. Session Persistence
 
-The `SessionStore` logs conversation events to disk for session resume:
+`SessionStore` (`packages/glue_harness/lib/src/storage/session_store.dart`) persists session metadata, append-only transcripts, locks, image attachments, and spilled tool outputs:
 
 ```
 ~/.glue/sessions/<session-id>/
-├── meta.json           ← SessionMeta (id, cwd, model, provider, startTime)
-└── conversation.jsonl  ← Append-only event log
-      {"type": "user_message", "text": "..."}
-      {"type": "assistant_message", "text": "..."}
-      {"type": "tool_call", "name": "...", "arguments": {...}}
+├── .lock               ← Advisory PID lock (SessionLock, prevents concurrent writers)
+├── meta.json           ← SessionMeta (schema_version: 5, model_ref, reasoning_effort,
+│                         termination_status, forked_from, title_*, cache_*, message_count,
+│                         git metadata, cloud runtime_* fields)
+├── conversation.jsonl  ← Append-only event log (schema v1 rows: user_message,
+│                         assistant_message, assistant_thinking, tool_call, tool_result,
+│                         usage, agent_notice, subagent_*, compaction)
+├── attachments/        ← SHA-256 deduplicated image attachments (SessionAttachmentStore)
+└── tool-outputs/       ← Spilled raw outputs for oversized tool calls (ToolOutputSpiller)
 ```
 
-> **Note:** The `CommandExecutor` abstraction is now load-bearing — it
-> powers the host/docker/daytona/sprites/modal runtimes through
-> `RuntimeFactory`. Bash commands route through `RuntimeSession.executor`
-> selected per session (see `packages/glue_strategies/lib/src/runtime/runtime_factory.dart`).
+> **Note:** `CommandExecutor` + `Workspace` power host, Docker, Daytona, Sprites, and Modal runtimes through `RuntimeFactory` (`packages/glue_strategies/lib/src/runtime/runtime_factory.dart`). Cloud sessions also record `runtime_id`, `sandbox_id`, `runtime_bootstrap_sha`, `runtime_remote_url`, `runtime_patch_path`, and `runtime_closed_at` in `meta.json`.
 
-Resume flow: `/resume` → PanelModal listing → select session → `_resumeSession()` → replay events into `AgentCore._conversation` and `_blocks`.
+### Titles, recaps, `/resume`, and `/history` forking
 
-> **Pending:** `HelgeSverre/session-thread-titles` adds auto-generated session titles. On first user message, a fire-and-forget background call to a lightweight model (claude-haiku) generates a short title (max 7 words). Titles are persisted to `meta.json` and displayed in the resume panel instead of session IDs. Also backfills titles for resumed sessions that lack one. Adds `TitleGenerator` service (`llm/title_generator.dart`).
->
-> **Pending:** `HelgeSverre/history-dialog-panel` replaces the `/history` command (which listed input history) with an interactive history browser panel. Selecting a user message offers "Fork conversation" or "Copy to clipboard". Session forking creates a new session with conversation truncated at the selected message, replays into agent/UI, and tags the new session with `forkedFrom` in `SessionMeta`.
+- **Auto-generated titles & recaps:** `TitleGenerator` and `RecapGenerator` live in `packages/glue_harness/lib/src/agent/summary_generator.dart`. On the first user message (and re-evaluated as context evolves), `TitleGenerator` runs asynchronously via `LlmClientFactory.createSmall()` using the configured `small_model` (catalog default `openai/gpt-6-luna`, falling back to `activeModel`) with reasoning forced to `auto`, and persists title metadata (`title`, `title_source`, `title_state`, timestamps) into `meta.json`.
+- **Resume:** `/resume` (or `glue --resume` / `glue --continue`) replays `conversation.jsonl` via `SessionReplay` into `AgentCore`, restores the latest `compaction` checkpoint into `ContextManager`, and rehydrates persisted image attachments from `attachments/`.
+- **History & session forking:** `/history` opens an interactive browser over user messages in the current session, allowing you to copy a prompt or fork the conversation at that message. Forking creates a new session tagged with `forked_from`, copies the truncated event history and referenced image attachments (`copyForkedHistoryFrom`), resets `AgentCore` via `clearConversation()`, and replays the forked branch.
 
 ---
 
-## 12. Double-Buffer Rendering (ScreenBuffer)
+## 12. Synchronized Frames & Progressive Terminal Enhancements
 
-> **Note:** `ScreenBuffer` exists in `terminal/screen_buffer.dart` but is **not currently wired into the App**. The App renders directly via `Layout.paintOutputViewport()` / `paintStatus()` / `paintInput()` which write to terminal via ANSI escape sequences. `ScreenBuffer` is available as a utility for future use.
+Glue achieves flicker-free rendering through **DEC-2026 synchronized output** paired with `TerminalEnhancements` (`cli/lib/src/app/terminal_enhancements.dart`), rather than a virtual cell double-buffer:
 
-The `ScreenBuffer` provides flicker-free rendering through a double-buffered virtual terminal grid:
-
-```
-Frame N                          Frame N+1
-
-┌─────────────┐                 ┌─────────────┐
-│ H e l l o   │  ← _previous   │ H e l l o   │  ← _current
-│ W o r l d   │                 │ D a r t !   │
-└─────────────┘                 └─────────────┘
-
-flush():
-  Compare cell-by-cell:
-    Row 1: identical → skip
-    Row 2: differs → emit ANSI move + write "Dart! "
-
-  Swap buffers:
-    _previous = _current (becomes reference)
-    _current  = cleared  (ready for next frame)
-```
-
-Each `Cell` stores a character + optional `AnsiStyle`. Only changed cells produce ANSI output, eliminating flicker even at high refresh rates.
+- **DEC-2026 synchronized frames:** `Terminal.frame()` brackets every paint pass in `CSI ? 2026 h` (begin synchronized update) and `CSI ? 2026 l` (end synchronized update), buffering all ANSI writes into a single `StringBuffer` flushed atomically so supporting terminals present the entire frame without tearing or cursor flash.
+- **Startup capability probing (`TerminalCapabilities`):** On interactive TTY startup, `TerminalEnhancements.probeAndApply()` probes the host terminal (with an 80ms budget) and degrades cleanly on basic terminals or multiplexers.
+- **Progressive protocols supported when advertised:**
+  - **Kitty Unicode placeholders (`U+10EEEE` + `InlineImageStore`)** — renders inline PNG screenshots/attachments in the transcript and cached `6×2` thumbnails inside `PromptAttachmentStrip` without re-uploading on keystrokes.
+  - **OSC 5522** — Kitty clipboard paste events for both plain text and pasted images (`Osc5522PasteEvent` / `Osc5522DataEvent`).
+  - **OSC 99** — Desktop notifications when a tool approval modal opens or a ≥3s turn completes while the terminal is unfocused, with automatic `p=close` dismissal once answered.
+  - **OSC 22** — Deduplicated mouse pointer shapes (`pointer` over overlays/interactive rows, `text` over the input zone).
+  - **OSC 66** — Kitty text sizing width-locking for overlays (`Osc66TextSizing`).
+  - **OSC 7771** — Glyph coverage probing (used to check Nerd Font icon availability at runtime).
+  - **OSC 1337 (`File=`)** — Inline-0 terminal file downloads (`Osc1337Download`).
+  - **Terminal mode & theme integration** — Kitty keyboard protocol, focus reporting, in-band pixel resize (`CSI ? 2048`), color-scheme reporting (`CSI ? 2031` driving automatic dark/light `SurfacePalette` switching), styled underlines (`SGR 4:x`), and deduplicated DECSCUSR cursor shapes.
 
 ---
 
 ## 13. Web Tools Architecture
 
-The agent has three web-facing tools that share infrastructure in `lib/src/web/`:
+The three web-facing tool wrappers live in `packages/glue_harness/lib/src/tools/` (`web_fetch_tool.dart`, `web_search_tool.dart`, `web_browser_tool.dart`), backed by shared clients and provider implementations in `packages/glue_strategies/lib/src/web/`:
 
 ```
-┌───────────────────────────────────────────────────────────────────────┐
-│                          Tool Layer                                    │
-│   WebFetchTool          WebSearchTool          WebBrowserTool          │
-│   (web_fetch)           (web_search)           (web_browser)          │
-└──────┬──────────────────────┬────────────────────────┬────────────────┘
-       │                      │                        │
-       ▼                      ▼                        ▼
-┌──────────────┐    ┌────────────────┐    ┌──────────────────────┐
-│ WebFetchClient│    │ SearchRouter   │    │ BrowserManager       │
-│              │    │   │            │    │   │                  │
-│ HtmlExtractor│    │   ├─ Brave     │    │ BrowserEndpoint      │
-│ HtmlToMarkdown│   │   ├─ Tavily    │    │ Provider             │
-│ PdfTextExtract│   │   └─ Firecrawl │    │   ├─ Local           │
-│ OcrClient    │    │                │    │   ├─ Docker          │
-│ JinaReader   │    └────────────────┘    │   ├─ Browserbase     │
-│ Truncation   │                          │   ├─ Browserless     │
-└──────────────┘                          │   └─ Steel           │
-                                          └──────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│            Tool Layer (`packages/glue_harness/lib/src/tools/`)             │
+│   WebFetchTool            WebSearchTool             WebBrowserTool         │
+│   (web_fetch)             (web_search)              (web_browser)          │
+└────────┬────────────────────────┬─────────────────────────┬────────────────┘
+         │                        │                         │
+         ▼                        ▼                         ▼
+┌─────────────────┐    ┌─────────────────────┐   ┌──────────────────────────┐
+│  WebFetchClient │    │    SearchRouter     │   │      BrowserManager      │
+│ (`web/fetch/`)  │    │   (`web/search/`)   │   │     (`web/browser/`)     │
+│                 │    │                     │   │                          │
+│ HtmlExtractor   │    │ ├─ Brave            │   │ BrowserEndpointProvider  │
+│ HtmlToMarkdown  │    │ ├─ Tavily           │   │ ├─ Local                 │
+│ PdfTextExtract  │    │ ├─ Firecrawl        │   │ ├─ Docker                │
+│ OcrClient       │    │ └─ DuckDuckGo       │   │ ├─ Browserbase           │
+│ JinaReader      │    │    (keyless default │   │ ├─ Browserless           │
+│ Truncation      │    │     fallback)       │   │ ├─ Steel                 │
+│ SsrfGuard       │    └─────────────────────┘   │ ├─ Anchor                │
+└─────────────────┘                              │ └─ Hyperbrowser          │
+                                                 └──────────────────────────┘
 ```
 
 ### Fetch pipeline
 
-`WebFetchClient.fetch(url)` performs content-type detection:
+`WebFetchClient.fetch(url)` guards against SSRF (`ssrf_guard.dart`) and performs content-type detection:
 
-- **HTML** → `HtmlExtractor.extract()` strips nav/footer/ads → `HtmlToMarkdown.convert()` → `TokenTruncation.truncate()`
-- **PDF** → `PdfTextExtractor` shells out to `pdftotext`; if the result is empty (scanned PDF), falls back to `OcrClient` which sends page images to Mistral OCR Small or OpenAI vision
-- **Jina mode** → delegates entirely to `JinaReaderClient` (proxied through `reader.jina.ai`)
+- **HTML** → `HtmlExtractor.extract()` strips boilerplate → `HtmlToMarkdown.convert()` → `TokenTruncation.truncate()`
+- **PDF** → `PdfTextExtractor` shells out to `pdftotext`; if empty (scanned PDF), falls back to `OcrClient` (Mistral or OpenAI vision)
+- **Jina fallback** → optional `JinaReaderClient` via `reader.jina.ai`
 
-### Browser lifecycle
+### Search & Browser
 
-`BrowserManager` is session-scoped. On first use, it provisions a Chrome instance via the configured `BrowserEndpointProvider`. The CDP WebSocket connection persists across tool calls within the same session. `dispose()` tears down the browser when the session ends.
-
-Browser actions (`navigate`, `screenshot`, `click`, `type`, `extract_text`, `evaluate`) are dispatched inside `WebBrowserTool._dispatch()`. Screenshots return multimodal results (`ImagePart` + `TextPart`).
+- **`SearchRouter`** tries configured keyed providers (`Brave`, `Tavily`, `Firecrawl`) and falls back automatically to keyless **`DuckDuckGoSearchProvider`** when no API key is configured.
+- **`BrowserManager`** is session-scoped and provisions a Chrome CDP endpoint on first use via local Chrome, Docker, or a cloud provider (`Browserbase`, `Browserless`, `Steel`, `Anchor`, `Hyperbrowser`). Actions (`navigate`, `screenshot`, `click`, `type`, `extract_text`, `evaluate`) persist across calls; `screenshot` returns multimodal `[TextPart, ImagePart]` results.
 
 ---
 
 ## 14. Skills System
 
-Skills extend the agent's behavior with user-authored instructions following the [agentskills.io](https://agentskills.io/specification) standard.
+Skills extend the agent's behavior with user-authored instructions following the [agentskills.io](https://agentskills.io/specification) standard (`packages/glue_harness/lib/src/skills/`).
 
-```
-Startup
-│
-├─ SkillRegistry.discover(cwd, extraPaths)
-│   ├─ Scan .glue/skills/ (project-local)
-│   ├─ Scan ~/.glue/skills/ (global)
-│   └─ Scan extra paths from config/env
-│
-├─ Prompts.build(skills: registry.list())
-│   └─ Append <available_skills> XML block to system prompt
-│
-└─ Register SkillTool(registry)
-    └─ Tool: "skill"
-        ├─ No args → list available skills
-        └─ name arg → load SKILL.md body into conversation
-```
+### Discovery roots (8 roots, first match wins)
 
-Each skill directory contains a `SKILL.md` with YAML frontmatter (`name`, `description`, optional `license`, `compatibility`, `allowed-tools`, `metadata`). The body is loaded lazily on activation — only frontmatter is parsed at discovery time.
+`SkillRegistry.discover()` scans roots in strict precedence order:
 
-Name collisions: first match wins (project-local > global > extra paths).
+1. `<cwd>/.glue/skills/` (project native)
+2. `<cwd>/.agents/skills/` (project `.agents`)
+3. `<cwd>/.claude/skills/` (project `.claude`)
+4. Extra configured paths (`skills.paths` in `config.yaml` / `GLUE_SKILLS_PATHS`)
+5. `~/.glue/skills/` (user native)
+6. `~/.agents/skills/` (user `.agents`)
+7. `~/.claude/skills/` (user `.claude`)
+8. Bundled skills (`GLUE_BUNDLED_SKILLS_DIR` or CLI package `skills/`)
 
-The `/skills` slash command opens a `SplitPanelModal` with a two-pane browser (skill list on left, detail view on right). Pressing Enter activates the selected skill.
+Only YAML frontmatter (`name`, `description`, optional `license`, `compatibility`, `allowed-tools`, `argument-hint`, `metadata`) and resource inventories (`scripts/`, `references/`, `assets/`) are indexed at discovery time; `SKILL.md` bodies load lazily on activation.
+
+### Prompt injection & `skill` tool
+
+- `Prompts.buildDetailed()` injects either the full `<available_skills>` XML block or a tiered **compact prompt index** controlled by `context.skill_prompt_mode` (`auto` | `full` | `compact`, env `GLUE_SKILL_PROMPT_MODE`). In compact mode (used automatically once installed skills exceed `compact_skill_threshold`), project-local skills get 1-line summaries while global/bundled skills appear as a dense name index to save prompt tokens without mutating the prefix.
+- `SkillTool` (`skill`) supports three call forms: `skill(name: "...")` to activate a skill, `skill(query: "...")` to keyword-search across names/descriptions/metadata (`KeywordSearch`), or no arguments to list all discovered skills.
+- In the TUI, `/skills` opens **`SkillsDockedPanel`** (`cli/lib/src/ui/skills_docked_panel.dart`) — a floating bottom sheet with live search filtering, a detail pane on the right, and a `Tab` view for cause-grouped discovery diagnostics.
 
 ---
 
 ## 15. Observability & Tracing
 
-The observability subsystem wraps LLM calls and tool executions in spans for debugging and telemetry export.
+The observability subsystem (`packages/glue_harness/lib/src/observability/`) traces turns, LLM streams, tool executions, subagents, and debug HTTP calls through `Observability` (with Zone-scoped `activeSpan` isolation so parallel subagents never cross-contaminate parent spans):
 
 ```
-AgentCore.run()
+App / AgentCore / AgentManager / LoggingHttpClient
 │
-├─ ObservedLlmClient.stream()
-│   ├─ startSpan("llm.stream", kind: "llm")
-│   ├─ Delegate to inner LlmClient
-│   ├─ Capture token usage from UsageInfo chunks
-│   └─ endSpan() with token attributes
-│
-├─ Tool.execute()
-│   ├─ (optional wrapper span per tool call)
-│   ├─ Delegate to inner Tool
-│   └─ endSpan() with result_length
-│
-└─ Observability coordinator
-    ├─ Maintains trace context (traceId, parentSpanId)
-    └─ Routes completed spans to JsonlFileSink → append to ~/.glue/logs/spans-YYYY-MM-DD.jsonl
+├─ App._startAgent()      → `agent.turn` span
+├─ AgentCore.run()        → `agent.iteration`, `llm.stream` (token/cache attrs), `tool.<name>`, `agent.error`
+├─ AgentManager           → `subagent` span (run inside `obs.runWithSpan`)
+└─ LoggingHttpClient      → `http.<spanKind>` spans (only wired when debug is enabled)
+        │
+        ▼
+Observability coordinator
+  ├─ JsonlFileSink (`spans-YYYY-MM-DD.jsonl`)       — always enabled
+  ├─ JsonlFileSink (`http-YYYY-MM-DD.jsonl`)        — enabled when `observability.debug` / `--debug` / `GLUE_DEBUG=1`
+  └─ OtlpHttpTraceSink (OTLP/HTTP JSON, 5s flush)   — enabled when `observability.otel` / `OTEL_EXPORTER_OTLP_*` / `PHOENIX_*` is configured
 ```
 
-Configuration is via `ObservabilityConfig` in `~/.glue/config.yaml`:
+Configuration lives under `observability:` in `~/.glue/config.yaml` (`ObservabilityConfig` + `OtelConfig`):
 
 ```yaml
-debug: false
+observability:
+  debug: false
+  max_body_bytes: 65536
+  redact: true
+  otel:
+    enabled: false
+    endpoint: http://localhost:4318
+    service_name: glue
 ```
 
 ---
 
 ## 16. Tool Approval
 
-`ApprovalMode` controls whether untrusted mutating tools require confirmation. Shift+Tab toggles it; the active mode appears in the status bar.
+`ApprovalMode` (`packages/glue_harness/lib/src/config/approval_mode.dart`) controls whether untrusted mutating tools require confirmation. `Shift+Tab` toggles it in any mode, and the active mode appears in the status footer.
 
 ```
 ApprovalMode (enum)
@@ -611,12 +616,18 @@ ApprovalMode (enum)
 └─ auto       — auto-approve all tools
 ```
 
-Each `Tool` declares a `ToolTrust` level:
+Each `Tool` declares a `ToolTrust` level (`packages/glue_core/lib/src/tool.dart`):
 
-| ToolTrust  | Auto-approved when                    | Examples                                                |
-| ---------- | ------------------------------------- | ------------------------------------------------------- |
-| `safe`     | Always                                | `read_file`, `grep`, `skill`, `web_search`, `web_fetch` |
-| `fileEdit` | In `auto`, or in `confirm` if trusted | `write_file`, `edit_file`                               |
-| `command`  | In `auto`, or in `confirm` if trusted | `bash`                                                  |
+| `ToolTrust` | Auto-approved when                    | Examples                                                                                     |
+| ----------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `safe`      | Always                                | `read_file`, `list_directory`, `grep`, `glob`, `skill`, `web_search`, `web_fetch`, `web_browser`, `tool_search`, `spawn_subagent`, `spawn_parallel_subagents` |
+| `fileEdit`  | In `auto`, or in `confirm` if trusted | `write_file`, `edit_file`                                                                    |
+| `command`   | In `auto`, or in `confirm` if trusted | `bash`, fallback trust for `call_tool`                                                       |
 
-The approval flow (section 10) consults the active approval mode and the tool's trust level to decide whether to auto-approve, show a confirmation modal, or deny.
+### Deferred tool (`call_tool`) target resolution
+
+`PermissionGate` inspects `call_tool` arguments to resolve the underlying deferred tool (`CallTool.resolveTarget` and `effectiveToolName`):
+
+- Safe deferred targets auto-approve without prompting.
+- Mutating deferred targets (for example, mutating MCP tools) prompt under the **real target tool name** (and skip early confirmation at `AgentToolCallPending` until full arguments arrive).
+- Choosing **Always** persists the resolved target tool name — never `call_tool` itself — so trusting one deferred tool cannot grant a blanket bypass to other deferred tools.

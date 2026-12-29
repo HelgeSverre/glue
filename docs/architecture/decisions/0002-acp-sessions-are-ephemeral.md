@@ -28,17 +28,18 @@ Two facts settle it:
 
 ## Decision
 
-ACP sessions are **ephemeral**. They are not written to the session store, do
-not acquire the session lock, and do not appear in `glue session list` or
-`--resume`.
+ACP sessions are **ephemeral by default**. Unless explicitly opted in, they are
+not written to the session store, do not acquire the session lock, and do not
+appear in `glue session list`, `glue --resume`, or `glue web`.
 
-The delegate therefore keeps its own registry. That is not a bypass of
-`SessionManager`; it is the correct owner for sessions whose lifetime is the
-protocol connection.
+Operators who want editor sessions persisted alongside CLI/Web transcripts may
+opt in via `glue acp --persist` (`CliAcpDelegate(persistSessions: true)`),
+which lazily creates a `SessionManager` store on the first prompt (including
+image attachments) and releases its advisory lock on `session/close` / `dispose`.
 
-What the delegate *does* share with the TUI, so the two surfaces cannot drift:
+What the delegate shares with the TUI and Web UI so surfaces cannot drift:
 
-- `buildCoreTools` for the tool set (ADR-0003 note in the architecture map),
+- `buildCoreTools` plus per-session MCP servers (`params.mcpServers`),
 - `PermissionGate` with the same approval semantics,
 - `AppServices` (config, credentials, catalog, workspace, executor,
   observability, skills) from the single composition root,
@@ -46,12 +47,12 @@ What the delegate *does* share with the TUI, so the two surfaces cannot drift:
 
 ## Consequences
 
-- If durable editor sessions are wanted later, the right shape is an explicit
-  client-driven `session/save` extension that the delegate maps onto
-  `SessionManager` — not implicit persistence on `session/new`.
-- `glue doctor`/`glue session …` remain purely about human TUI sessions.
-- The invariant is documented in `cli_acp_delegate.dart` and pinned by a test
-  that asserts the delegate constructs no `SessionManager`.
+- Ephemeral remains the default so editor restarts never silently litter
+  `~/.glue/sessions/` or contend for advisory locks.
+- Passing `glue acp --persist` cleanly opts into full session persistence and
+  cross-surface visibility (`glue session list`, `glue --resume`, `glue web`).
+- Both modes are documented in `cli_acp_delegate.dart` and pinned in
+  `cli/test/acp/cli_acp_delegate_test.dart`.
 
 ## Alternatives rejected
 

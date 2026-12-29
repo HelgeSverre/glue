@@ -13,7 +13,7 @@
 #   planned       — described somewhere but not implemented yet.
 
 version: 2
-updated_at: 2026-05-18
+updated_at: 2026-12-29
 
 features:
   # Core agent
@@ -33,7 +33,7 @@ features:
 
   # Models / providers
   model-catalog-curated: { status: shipping, name: "Curated model catalog" }
-  provider-adapter: { status: planned, name: "Provider adapter contract" }
+  provider-adapter: { status: shipping, name: "Provider adapter contract" }
   model-catalog-remote:
     { status: shipping, name: "Remote model catalog refresh" }
 
@@ -41,8 +41,8 @@ features:
   sessions-jsonl: { status: shipping, name: "JSONL session logs" }
   sessions-resume: { status: shipping, name: "Session resume" }
   sessions-event-schema:
-    { status: planned, name: "Expanded session event schema" }
-  sessions-replay-ui: { status: planned, name: "Session replay UI" }
+    { status: shipping, name: "Expanded session event schema" }
+  sessions-replay-ui: { status: shipping, name: "Session replay UI" }
   sessions-prune: { status: planned, name: "Session auto-prune" }
 
   # Web
@@ -56,6 +56,14 @@ features:
   subagents: { status: shipping, name: "Subagents" }
   skills: { status: shipping, name: "Skills" }
   mcp-integration: { status: shipping, name: "MCP integration" }
+  context-compaction: { status: shipping, name: "Context compaction" }
+  turn-rewind: { status: shipping, name: "Turn file checkpoints (/rewind)" }
+  lazy-tool-lookup:
+    { status: shipping, name: "Lazy tool lookup (tool_search / call_tool)" }
+
+  # Surfaces
+  web-ui: { status: shipping, name: "Local Web UI (glue web)" }
+  acp-server: { status: shipping, name: "ACP editor server (glue acp)" }
 
   # Platform / contracts
   tui-behavior-contract: { status: planned, name: "TUI behavior contract" }

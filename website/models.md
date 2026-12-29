@@ -27,23 +27,37 @@ Canonical source: [`docs/reference/models.yaml`](https://github.com/helgesverre/
 ## Recommended coding models
 
 <ModelTable
-  caption="Anthropic, OpenAI, Gemini, Mistral, Groq, and other hosted providers."
+  caption="Anthropic, OpenAI, Gemini, OpenCode Go, Mistral, Groq, GitHub Copilot, and OpenRouter."
   :models="hosted"
 />
 
 ## Local models
 
 <ModelTable
-  caption="Ollama runs on localhost; capability depends on hardware."
+  caption="Ollama runs on localhost via its native adapter; capability depends on hardware."
   :models="local"
 />
 
-## OpenAI-compatible endpoints
+## Provider adapters
 
-Any endpoint that speaks the OpenAI wire format can be added with
-`adapter: openai`. That includes Groq, Ollama, vLLM, LM Studio, and
-OpenRouter — each listed separately in the catalog because their base URLs
-and auth differ, not because the wire format does.
+Glue ships five provider adapters, so each major backend speaks its native wire
+protocol rather than shoehorning everything through one layer:
+
+- `adapter: anthropic` — native Anthropic Messages API (prompt caching and
+  adaptive thinking).
+- `adapter: openai` — OpenAI Responses / Chat Completions wire format, also
+  used by OpenAI-compatible gateways including **OpenCode Go**
+  (`opencode-go`, `OPENCODE_API_KEY`), Mistral, Groq, OpenRouter, vLLM, and
+  LM Studio.
+- `adapter: gemini` — native Google Gemini API (`GEMINI_API_KEY`).
+- `adapter: ollama` — native Ollama API on `http://localhost:11434` (supports
+  local thinking controls and vision; no API key required).
+- `adapter: copilot` — GitHub Copilot via OAuth device-code flow
+  (`/provider add` or `glue web`).
+
+Any additional endpoint that speaks the OpenAI wire format (vLLM, LM Studio,
+or an internal gateway) can be added in `~/.glue/models.yaml` with
+`adapter: openai`:
 
 <ConfigSnippet title="~/.glue/models.yaml — OpenAI-compatible provider">
 
@@ -57,6 +71,14 @@ providers:
 ```
 
 </ConfigSnippet>
+
+## Reasoning controls
+
+Supported models expose explicit reasoning effort levels (`auto`, `off`,
+`minimal`, `low`, `medium`, `high`, `xhigh`, `max`, depending on the model).
+Set the default in `~/.glue/config.yaml` under `reasoning.effort`, override a
+single run with `glue --reasoning high`, or change it mid-session with
+`/reasoning`.
 
 ## Minimal config
 

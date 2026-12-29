@@ -15,12 +15,19 @@ export OPENAI_API_KEY=sk-...
 
 # Other supported providers
 export GEMINI_API_KEY=...
+export OPENCODE_API_KEY=...
 export MISTRAL_API_KEY=...
 export GROQ_API_KEY=...
 export OPENROUTER_API_KEY=sk-or-...
 ```
 
-For local Ollama no key is needed. See [Configuration](./configuration#credentials-json-api-keys) for the full list.
+Prefer guided setup or OAuth instead of shell exports?
+
+- Run `glue setup` for step-by-step terminal credential setup guidance.
+- Inside a session, run `/provider add` to save an API key to `~/.glue/credentials.json` or sign in to **GitHub Copilot** via its OAuth device-code flow.
+- Local **Ollama** requires no key.
+
+See [Configuration](./configuration#credentials-json-api-keys) for the full credential list.
 
 ::: tip
 Add the export to your shell profile (`~/.zshrc`, `~/.bashrc`, etc.) so the key persists across terminal sessions.
@@ -37,6 +44,14 @@ glue
 
 Glue opens a conversational interface where you can describe tasks in plain language. It reads your project files, suggests edits, and runs commands on your behalf.
 
+Prefer a browser workspace? Launch the local Web UI on the exact same harness and session store:
+
+```bash
+glue web
+```
+
+`glue web` starts a loopback server on port `4583` (`http://127.0.0.1:4583`) and opens it in your browser — you can also connect API-key or Copilot OAuth providers straight from the browser UI.
+
 ## Send Your First Prompt
 
 You can pass a prompt directly when launching:
@@ -51,21 +66,26 @@ Glue will analyze your project, propose changes, and ask for confirmation before
 
 Common flags to customize your session:
 
-| Flag             | Description                                 | Example                           |
-| ---------------- | ------------------------------------------- | --------------------------------- |
-| `glue "prompt"`  | Start with an initial prompt                | `glue "add auth endpoint"`        |
-| `--model`, `-m`  | Select a specific model                     | `glue -m gpt-5`                   |
-| `--resume`, `-r` | Open the picker, or resume by ID            | `glue --resume 1740654600000-abc` |
-| `--continue`     | Resume the most recent session              | `glue --continue`                 |
-| `--print`, `-p`  | Print response and exit (no interactive UI) | `glue -p "summarise this repo"`   |
-| `--json`         | Print conversation as JSON (implies `-p`)   | `glue --json "list TODOs"`        |
+| Flag             | Description                                        | Example                                    |
+| ---------------- | -------------------------------------------------- | ------------------------------------------ |
+| `glue "prompt"`  | Start with an initial prompt                       | `glue "add auth endpoint"`                 |
+| `--model`, `-m`  | Select a specific model (`provider/model`)         | `glue -m openai/gpt-6.2-sol`               |
+| `--reasoning`    | Set reasoning effort for supported models          | `glue --reasoning high "audit auth"`       |
+| `--resume`, `-r` | Open the picker, or resume by ID                   | `glue --resume 1740654600000-abc`          |
+| `--continue`     | Resume the most recent session                     | `glue --continue`                          |
+| `--print`, `-p`  | Print response and exit (no interactive UI)        | `glue -p "summarise this repo"`            |
+| `--json`         | Print conversation as JSON (implies `-p`)          | `glue --json "list TODOs"`                 |
+| `--where`        | Print `GLUE_HOME` and resolved config/data paths   | `glue --where`                             |
+| `--debug`, `-d`  | Enable verbose debug and HTTP observability logs   | `glue --debug`                             |
+| `--version`, `-v`| Print installed Glue version and build info        | `glue --version`                           |
 
 ### Examples
 
-Select a different model for a single session:
+Select a different model and reasoning effort for a single session:
 
 ```bash
-glue -m gpt-4.1 "refactor the database layer"
+glue -m openai/gpt-6.2-sol "refactor the database layer"
+glue -m anthropic/claude-sonnet-5-6 --reasoning high "audit the retry loop"
 ```
 
 Pick up a specific previous session by ID:

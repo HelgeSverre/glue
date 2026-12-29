@@ -1,48 +1,91 @@
 # Skills
 
-Skills are reusable prompt templates that guide the agent through specific workflows. They let you codify repeatable processes — code reviews, migrations, scaffolding — so the agent follows a consistent approach every time.
+Skills are reusable prompt templates following the [Agent Skills](https://agentskills.io) format that guide the agent through specific workflows. They let you codify repeatable processes — code reviews, migrations, scaffolding — so the agent follows a consistent approach every time.
 
-## Skill Types
+## Discovery Roots & Precedence
 
-Glue supports two types of skills:
+Glue discovers skills across **8 roots** in first-seen-wins precedence order (earlier roots shadow later ones with the same skill name, and symlinked directories across `.agents/skills` and `.claude/skills` are deduplicated automatically):
 
-- **Global skills** — stored in `~/.glue/skills/`, available in every session
-- **Project skills** — stored in `.glue/skills/`, scoped to the current project
+| Priority | Source label     | Location                                                                     |
+| -------- | ---------------- | ---------------------------------------------------------------------------- |
+| 1        | `project`        | `.glue/skills/`                                                              |
+| 2        | `project-agents` | `.agents/skills/`                                                            |
+| 3        | `project-claude` | `.claude/skills/`                                                            |
+| 4        | `custom`         | Extra directories from `skills.paths` in `config.yaml` and `GLUE_SKILLS_PATHS` |
+| 5        | `global`         | `~/.glue/skills/`                                                            |
+| 6        | `user-agents`    | `~/.agents/skills/`                                                          |
+| 7        | `user-claude`    | `~/.claude/skills/`                                                          |
+| 8        | `bundled`        | Bundled CLI skills (`GLUE_BUNDLED_SKILLS_DIR` or the CLI package's `skills/`) |
 
-Project skills take precedence over global skills with the same name.
+## Skill Structure & Resources
 
-## Skill Structure
+Each skill is a directory containing a `SKILL.md` file with YAML frontmatter and markdown instructions, plus optional resource subdirectories:
 
-Each skill is a directory containing a `SKILL.md` file with frontmatter metadata and body instructions:
-
-```
+```text
 .glue/skills/
   my-skill/
     SKILL.md
+    scripts/       # executable helpers or templates
+    references/    # supplementary documentation
+    assets/        # static files referenced by the skill
 ```
 
-## SKILL.md Format
+Glue automatically discovers files under `scripts/`, `references/`, and `assets/` (up to 100 files per skill). When a skill is activated, Glue lists its discovered resources and notes that relative paths resolve from the skill directory.
 
-The `SKILL.md` file uses YAML frontmatter for metadata, followed by markdown instructions:
+## `SKILL.md` Format
+
+`SKILL.md` uses YAML frontmatter for metadata followed by markdown instructions:
 
 ```markdown
 ---
 name: my-skill
-description: Describe what this skill does
+description: Describe what this skill does and when to trigger it
+argument-hint: "<target-module>"
+disable-model-invocation: false
+allowed-tools: read_file grep glob
+license: MIT
+compatibility: Requires git
+metadata:
+  owner: platform
 ---
 
 Instructions for the agent when this skill is activated...
 ```
 
-The frontmatter defines the skill's name and description (plus optional `license`, `compatibility`, and arbitrary `metadata`). The agent uses the `description` to decide when the skill is relevant. The body contains the actual prompt instructions the agent follows when the skill is activated.
+Supported frontmatter fields:
+
+- `name` — skill identifier (defaults to directory name with a warning if omitted; lowercase alphanumeric with single hyphens recommended)
+- `description` — required summary used by the model and keyword search to match tasks
+- `argument-hint` — optional usage hint displayed in skill listings and search results
+- `disable-model-invocation` — when `true`, hides the skill from the model's prompt index while keeping it manually invocable via `/skills`
+- `allowed-tools` — optional space/comma-separated string or YAML list of tools expected by the skill
+- `license`, `compatibility`, `metadata` — optional metadata (scalar ecosystem extension fields such as `version` or `author` are also preserved leniently)
+
+## Prompt Indexing (`skill_prompt_mode`)
+
+To keep Turn-1 prompt size low when many skills are installed, Glue supports a tiered compact skill index configured under `context:` in `~/.glue/config.yaml`:
+
+```yaml
+context:
+  skill_prompt_mode: auto       # auto | compact | full
+  compact_skill_threshold: 12   # switch to compact index when > N visible skills
+```
+
+- **`auto` (default):** Inlines full `<available_skills>` XML when there are `≤ 12` visible skills, and automatically switches to a compact tiered index (1-line project summaries + dense global name list) above the threshold so the agent can look up details on demand with `skill(query: ...)`.
+- **`compact`:** Always emit the compact tiered index.
+- **`full`:** Always emit full `<available_skills>` XML for every visible skill.
 
 ## Using Skills
 
-- Use the `/skills` command to browse available skills in the current session
-- The agent can activate skills via the `skill` tool when a task matches a skill's description
+- **Interactive TUI (`/skills`):**
+  - `/skills` opens a bottom floating obsidian sheet with live search, a detail pane (`Args`, `Tools`, `Resources`, `License`, `Metadata`), and an inline cause-grouped diagnostics toggle (`Tab` / `Ctrl+D`).
+  - `/skills <name>` activates a skill directly into the conversation.
+  - `/skills diagnostics` (alias `/skills diag`) prints grouped discovery warnings and errors.
+- **Agent tool (`skill`):** The agent can call `skill()` to list skills, `skill(query: "<keywords>", limit: 8)` to search across names, descriptions, argument hints, allowed tools, and metadata, or `skill(name: "<skill-name>")` to activate a skill.
+- **Web UI (`/skills` modal):** In [`glue web`](../using-glue/web-ui.md), open the Skills dialog (or type `/skills [name|diagnostics]`) to browse, filter, activate skills, and view cause-grouped diagnostics.
 
 ::: tip
-Start with project skills for repo-specific workflows. Move them to `~/.glue/skills/` once they prove useful across multiple projects.
+Start with project skills in `.glue/skills/` (or `.agents/skills/`) for repo-specific workflows. Move them to `~/.glue/skills/` once they prove useful across multiple projects.
 :::
 
 ## See also

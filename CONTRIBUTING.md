@@ -17,60 +17,62 @@ This repository is a Dart monorepo. Most code changes happen under `cli/` or `pa
 cli/                       User-facing binary (bin/glue.dart) + TUI, commands, doctor
 packages/
   glue_core/               Pure data types and contracts (AgentEvent, ContentPart, ...)
-  glue_strategies/         Strategy interfaces + built-in host/docker executors, workspaces
+  glue_jsonrpc/            JSON-RPC 2.0 codec and stdio / WebSocket transports
+  glue_strategies/         LLM clients, provider adapters, MCP client, shell/Docker executors, web tools
   glue_runtimes/           Cloud runtime adapters (daytona, sprites, modal)
-  glue_harness/            Agent loop, LLM clients, provider adapters, tools, MCP, observability
-  glue_server/             ACP server + event mapping
+  glue_harness/            Agent loop, ContextManager, TurnCheckpointTracker, PermissionGate, SessionStore, skills, observability
+  glue_server/             ACP server + local Web UI host (`glue web`) and embedded assets
+schemas/                   JSON Schemas for persisted sessions (`meta-v5`, `conversation-event-v1`)
 website/                   Unified marketing + docs site (VitePress), served at getglue.dev
-docs/                      Reference docs, plans, design notes, model catalog source
+docs/                      Reference docs, architecture notes, ADRs, and model catalog source
 ```
 
 See `CLAUDE.md` for a deeper architectural overview.
 
 ## Development Setup
 
-From the repository root:
+From the repository root (Dart pub workspace resolves `cli/` and all `packages/*` together):
 
 ```sh
-# CLI dependencies (also pulls in path-deps from packages/)
-cd cli
-dart pub get
-cd ..
+just deps          # dart pub get + npm ci --prefix website
 ```
 
-If you are working on the website, install its dependencies as well:
+Or individually:
 
 ```sh
-cd website
-npm install
-cd ..
+dart pub get
+npm ci --prefix website
 ```
 
 ## Common Commands
 
-From the repository root (uses `just` submodules):
+From the repository root (wraps `cli` and `website` `just` submodules):
 
 ```sh
 just              # list available recipes
 just build        # monorepo build (CLI binary + website)
-just test         # monorepo tests across all packages + cli
-just check        # monorepo quality gate (gen-check + analyze + test, per package)
-just format       # format every package + cli
+just test         # unit tests across all 7 workspace packages
+just analyze      # dart analyze --fatal-infos across the workspace
+just check        # full quality gate (deps, format-check, gen-check, analyze, test, layer/arch checks, website::check)
+just gen          # regenerate build_runner mappers, model catalog, version, web/share assets, site reference
+just gen-check    # verify generated files are up to date
+just format       # format every Dart package + generated site reference
 just clean        # clean build artifacts everywhere
 ```
 
-Per-package shortcuts:
+Module shortcuts (`cli` and `website`):
 
 ```sh
 just cli::build
-just cli::test
-just cli::check
-just cli::e2e            # Ollama-backed e2e suite (requires qwen3:1.7b)
-just cli::integration    # Network-backed integration suite
-just glue_harness::test
-just glue_strategies::test
-just glue_runtimes::test
-just website::build
+just cli::install
+just cli::test                # CLI package tests only (accepts path filters)
+just cli::e2e                 # Ollama-backed e2e suite (requires qwen3:1.7b)
+just cli::integration         # Network-backed integration suite
+just cli::check-layers        # Layer-import hygiene checker (--strict)
+just cli::check-architecture  # Architecture governance rules checker (--strict)
+just website::dev             # serve getglue.dev locally
+just website::build           # build the unified site
+just website::check           # consistency check + VitePress build
 ```
 
 Live cloud runtime suites (require credentials):
@@ -81,7 +83,7 @@ just sprites     # SPRITES_TOKEN
 just modal       # modal CLI + login
 ```
 
-For CLI-focused work, most commands are run from `cli/`:
+For CLI-focused work, you can also run commands inside `cli/`:
 
 ```sh
 cd cli
@@ -89,64 +91,51 @@ cd cli
 dart run bin/glue.dart                    # run from source
 just build                                # build AOT binary → ../dist/glue (with version metadata)
 
-# quality gate
-dart format --set-exit-if-changed .
+# quick inner-loop checks
+dart format --output=none --set-exit-if-changed .
 dart analyze --fatal-infos                # zero-warning bar
 dart test
 
 # single test file
 dart test test/llm/anthropic_client_test.dart
 
-# model catalog maintenance
-just gen          # regenerate bundled model catalog + version + share assets
-just gen-check    # verify generated files are up to date
+# CLI codegen snapshots (whole workspace: `just gen` / `just gen-check` at root)
+just gen          # regenerate bundled model catalog, version, share/web assets, schemas
 ```
 
 ## Before Opening a Pull Request
 
-Run the relevant validation for your change.
+Run the relevant validation for your change from the repository root:
 
 ### For most CLI changes
 
 ```sh
-cd cli
-dart format --set-exit-if-changed .
-dart analyze --fatal-infos
-dart test
-```
-
-Or simply:
-
-```sh
-just cli::check
+just format-check
+just analyze
+just cli::test
+just cli::check-layers
+just cli::check-architecture
 ```
 
 ### For changes inside `packages/`
 
-Run that package's quality gate (each package ships its own justfile):
+Run targeted package tests during iteration, then the workspace gate to catch cross-package regressions:
 
 ```sh
-just glue_harness::check
-just glue_strategies::check
-# etc.
+(cd packages/glue_harness && dart test)
+just check
 ```
 
-If your change touches contracts in `glue_core` or `glue_strategies` that ripple
-through other packages, prefer `just check` to catch cross-package regressions.
+### For generated model catalog, mapper, or web/share asset changes
 
-### For generated model catalog changes
-
-If you touch model catalog source in `docs/reference/models.yaml`, also run:
+If you touch `docs/reference/models.yaml`, `@MappableClass` models, `cli/lib/src/web/`, or `docs/reference/` sources used by the site:
 
 ```sh
-cd cli
 just gen
 just gen-check
 ```
 
-### For monorepo-wide changes
-
-If your change affects multiple packages or the website, run from the repo root:
+### For monorepo-wide or website changes
 
 ```sh
 just check

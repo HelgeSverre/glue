@@ -2,7 +2,7 @@
 
 Glue can run headless as an [Agent Client Protocol](https://agentclientprotocol.com) (ACP) agent, so editors and notebooks that speak ACP can drive a Glue session in-process. ACP is a JSON-RPC protocol from Zed Industries — the same one Zed uses for Claude Code, Gemini, Codex, and other agents.
 
-The entry point is `glue acp`. It exposes the full Glue harness (tool calls, runtimes, permission gating, MCP servers, models, sessions) over stdin/stdout or a WebSocket. Editors spawn it; you don't normally invoke it by hand.
+The entry point is `glue acp`. It exposes Glue's core harness (file & shell tools, runtimes, permission gating, per-session ACP MCP servers, models, and opt-in session persistence) over stdin/stdout or a WebSocket. Editors spawn it; you don't normally invoke it by hand.
 
 ## Quick start (Zed)
 
@@ -25,6 +25,11 @@ The entry point is `glue acp`. It exposes the full Glue harness (tool calls, run
 3. Open the agent panel and pick **Glue**. (Zed hot-reloads `settings.json` — no restart needed.)
 
 That's it — Zed spawns `glue acp` over stdio, opens an ACP session, and your prompts run through Glue's harness.
+
+## Tool surface & session persistence
+
+- **Tool surface (v1):** Each ACP session registers `buildCoreTools` — the core file and shell tools (`read_file`, `write_file`, `edit_file`, `bash`, `list_directory`, `grep`, `glob`) — plus any per-session MCP servers passed by the editor in ACP `session/new` `mcpServers` (`stdio`, `http`, `sse`, `ws`). Web (`web_fetch`, `web_search`, `web_browser`), `skill`, and subagent tools are intentionally omitted in v1.
+- **Sessions are ephemeral by default (ADR-0002):** Because the editor owns the transcript and lifecycle, `glue acp` does not write to `~/.glue/sessions/` unless you opt in. Pass `--persist` (`glue acp --persist`) to lazily persist each conversation on its first prompt so it appears in `glue session list`, `glue --resume`, and `glue web` (releasing the advisory lock cleanly on session close).
 
 ## Transports
 
@@ -75,35 +80,35 @@ Binding `--host` to anything other than `127.0.0.1` requires `--token <secret>`.
 
 ```
 glue acp [--stdio] [--port N] [--host H] [--ws-path P]
-           [--token T] [--protocol acp] [--debug]
+         [--token T] [--protocol acp] [--persist] [--debug]
 ```
 
-| Flag               | Default     | Purpose                                                                                       |
-| ------------------ | ----------- | --------------------------------------------------------------------------------------------- |
-| `--stdio`          | `true`      | Speak ACP over stdin/stdout. This is what editors expect.                                     |
-| `--port N`, `-p N` | —           | Bind a WebSocket server on the given port. `0` picks an ephemeral port. Implies `--no-stdio`. |
-| `--host H`         | `127.0.0.1` | Bind address for `--port`. Pass `0.0.0.0` to expose on all interfaces (requires `--token`).   |
-| `--ws-path P`      | `/acp`      | HTTP path that accepts the WebSocket upgrade. `*` accepts any path.                           |
-| `--token T`        | —           | Bearer token required on every WebSocket connection. Required when `--host` is non-loopback.  |
-| `--protocol`       | `acp`       | Protocol to serve. ACP only today; MCP-client support is on the roadmap.                      |
-| `--debug`, `-d`    | `false`     | Enable debug observability sinks for the agent loop.                                          |
+| Flag               | Default     | Purpose                                                                                                                               |
+| ------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `--stdio`          | `true`      | Speak ACP over stdin/stdout. This is what editors expect.                                                                             |
+| `--port N`, `-p N` | —           | Bind a WebSocket server on the given port. `0` picks an ephemeral port. Implies `--no-stdio`.                                         |
+| `--host H`         | `127.0.0.1` | Bind address for `--port`. Pass `0.0.0.0` to expose on all interfaces (requires `--token`).                                           |
+| `--ws-path P`      | `/acp`      | HTTP path that accepts the WebSocket upgrade. `*` accepts any path.                                                                   |
+| `--token T`        | —           | Bearer token required on every WebSocket connection. Required when `--host` is non-loopback.                                          |
+| `--protocol`       | `acp`       | Protocol to serve (`acp`). For connecting Glue to third-party MCP servers as a client, see [MCP Servers](./mcp.md).                   |
+| `--persist`        | `false`     | Persist ACP conversations lazily to `~/.glue/sessions/` on first prompt so they can be resumed in CLI or `glue web` (ephemeral by default). |
+| `--debug`, `-d`    | `false`     | Enable debug observability sinks for the agent loop.                                                                                  |
 
 ## Editor configuration
 
-Status as of 2026-05-21. Always check the upstream docs for the latest config shape.
+Always check upstream editor docs for the latest config shape.
 
-::: tip Passing provider, model, and credentials
-Every editor's `env` block is forwarded into the spawned `glue acp` process, so you can pin a provider per agent without touching `~/.glue/config.yaml`:
+::: tip Passing model and credentials
+Every editor's `env` block is forwarded into the spawned `glue acp` process, so you can pin a model per agent via `GLUE_MODEL=<provider>/<model>` without touching `~/.glue/config.yaml`:
 
 ```jsonc
 "env": {
-  "GLUE_PROVIDER": "ollama",
-  "GLUE_MODEL": "ollama/gemma3",
+  "GLUE_MODEL": "ollama/qwen3.8:27b",
   "OLLAMA_HOST": "http://localhost:11434"
 }
 ```
 
-API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) work the same way. Editors that don't support per-agent env (some Neovim plugins) inherit the launching shell's environment instead.
+(Other local Ollama models such as `ollama/gemma4:26b` work the same way.) API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, …) can also be passed in `env`. Editors that don't support per-agent env (some Neovim plugins) inherit the launching shell's environment instead.
 :::
 
 ### Zed (official)
@@ -123,7 +128,7 @@ API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) work the same way. Editors
 }
 ```
 
-Open the agent panel and pick **Glue**. Settings hot-reload — no restart needed. Debug via Command Palette → `dev: open acp logs`.
+Open the agent panel and pick **Glue**. Settings hot-reload — no restart needed. Debug via Command Palette → `dev: open acp logs`. Pass `"args": ["acp", "--persist"]` if you want Zed sessions saved to `~/.glue/sessions/`.
 
 If `glue` isn't on Zed's `$PATH` (common when installed via `~/.local/bin` or a version manager), use an absolute path: `"command": "/Users/you/.local/bin/glue"`.
 
@@ -144,8 +149,7 @@ JetBrains AI Assistant ships native ACP support starting with **2025.3** (AI plu
       "command": "/Users/you/.local/bin/glue",
       "args": ["acp"],
       "env": {
-        "GLUE_PROVIDER": "ollama",
-        "GLUE_MODEL": "ollama/gemma3",
+        "GLUE_MODEL": "ollama/qwen3.8:27b",
         "OLLAMA_HOST": "http://localhost:11434"
       }
     }
@@ -167,7 +171,7 @@ Multiple agents live side-by-side under `agent_servers`. A realistic config that
     "Glue": {
       "command": "/Users/you/.local/bin/glue",
       "args": ["acp"],
-      "env": { "GLUE_PROVIDER": "anthropic" }
+      "env": { "GLUE_MODEL": "anthropic/claude-sonnet-5-6" }
     },
     "opencode": {
       "command": "/opt/homebrew/bin/opencode",
@@ -210,7 +214,7 @@ JetBrains reference: [AI Assistant — ACP](https://www.jetbrains.com/help/ai-as
 
 ### VS Code
 
-No first-party ACP support — Microsoft has not adopted the protocol (see [microsoft/vscode#265496](https://github.com/microsoft/vscode/issues/265496)). The only community extension that reached a usable state, [`gayanper/vscode-acp-provider`](https://github.com/gayanper/vscode-acp-provider), was archived in April 2026 and never shipped on the Marketplace. If you use VS Code, drive Glue through the terminal (`glue` interactively, or `glue acp --port 3000` with a WebSocket client) until first-party or maintained third-party support exists.
+No first-party ACP support — Microsoft has not adopted the protocol (see [microsoft/vscode#265496](https://github.com/microsoft/vscode/issues/265496)). The only community extension that reached a usable state, [`gayanper/vscode-acp-provider`](https://github.com/gayanper/vscode-acp-provider), was archived in April 2026 and never shipped on the Marketplace. If you use VS Code, drive Glue through the terminal (`glue` interactively, [`glue web`](../using-glue/web-ui.md), or `glue acp --port 3000` with a WebSocket client) until first-party or maintained third-party support exists.
 
 ### Neovim (community)
 
@@ -226,9 +230,9 @@ Three actively-maintained plugins implement ACP. Pick one — they're mutually e
       glue = {
         name = "Glue",
         command = "glue",
-        args = { "acp" },
+        args = { "acp" }, -- add "--persist" to save sessions to ~/.glue/sessions/
         env = {
-          GLUE_PROVIDER = "anthropic",
+          GLUE_MODEL = "anthropic/claude-sonnet-5-6",
         },
       },
     },
@@ -236,7 +240,7 @@ Three actively-maintained plugins implement ACP. Pick one — they're mutually e
 }
 ```
 
-Only `command` is strictly required; `name` shows up in the provider picker. Sessions are interchangeable with terminal `glue` sessions (same session storage).
+Only `command` is strictly required; `name` shows up in the provider picker. Pass `"--persist"` in `args` if you want ACP sessions persisted and interchangeable with terminal `glue` and `glue web` sessions.
 
 #### `olimorris/codecompanion.nvim` — full-featured
 
@@ -312,7 +316,7 @@ Use **[`xenodium/acp.el`](https://github.com/xenodium/acp.el)** directly, or the
   (acp-make-client
     :command "glue"
     :command-params '("acp")
-    :environment-variables '("GLUE_PROVIDER=anthropic")))
+    :environment-variables '("GLUE_MODEL=anthropic/claude-sonnet-5-6")))
 ```
 
 Keyword names matter: `:command-params` (not `:args`) and `:environment-variables` is a list of `"KEY=value"` strings. The `*acp traffic*` buffer tees the JSON-RPC wire log — handy for debugging.
@@ -333,12 +337,12 @@ A canonical, community-maintained list of ACP clients lives at <https://agentcli
 
 ## Security
 
-`glue acp` exposes the full Glue harness, including the shell tool. Treat it like SSH access.
+`glue acp` exposes Glue's core file and shell tools. Treat it like SSH access.
 
 - **stdio is implicitly trusted** — only the parent process can talk to it.
 - **WebSocket on loopback (`127.0.0.1`)** is reachable only from the host. Still consider a token if other users share the machine.
 - **WebSocket on non-loopback hosts** requires `--token`. Glue refuses to start without one.
-- **Permission gating still applies.** Every tool call goes through the same approval gate as the interactive TUI. The mode (`confirm` or `auto`) is set in `~/.glue/config.yaml`. In `confirm` mode, read-only and trusted tools run automatically; mutating tools are routed to the editor as an ACP `session/request_permission` so the user clicks Approve/Deny in their IDE. In `auto` mode, every tool runs without prompting.
+- **Permission gating still applies.** Every tool call goes through `PermissionGate`. In v1, ACP sessions run in `confirm` mode: read-only and trusted tools run automatically, while mutating tools are routed to the editor as an ACP `session/request_permission` so you click Approve/Deny in your IDE.
 
 ## See also
 

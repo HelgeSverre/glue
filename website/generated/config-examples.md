@@ -10,19 +10,37 @@ the source file, not this one.
 
 ```yaml
 # Primary model for agent conversations. CLI --model and GLUE_MODEL override it.
-# active_model: anthropic/claude-sonnet-4-6
+# active_model: anthropic/claude-sonnet-5-6
 
 # Cheap/fast model for session titles and other background tasks.
-# small_model: anthropic/claude-haiku-4-5
+# small_model: openai/gpt-6-luna
 
 # Named model shortcuts.
 # profiles:
-#   fast: anthropic/claude-haiku-4-5
-#   reasoning: openai/gpt-5.4
+#   fast: anthropic/claude-haiku-5-5
+#   reasoning: openai/gpt-6.3-astra
+#   local: ollama/qwen3.8:27b
+
+# reasoning:
+#   effort: auto                 # auto | off | minimal | low | medium | high | xhigh | max
+#   show_thoughts: false
+
+# anthropic_prompt_cache: true   # overridden by GLUE_ANTHROPIC_PROMPT_CACHE
 
 # catalog:
 #   refresh: manual              # never | manual | daily | startup
-#   remote_url: https://example.com/models.yaml
+#   remote_url: https://getglue.dev/models.yaml
+
+# context:
+#   auto_compact: true           # overridden by GLUE_AUTO_COMPACT
+#   reserve_tokens: 16000
+#   keep_recent_tokens: 20000
+#   compaction_model: null
+#   tool_output_max_chars: 40000
+#   tool_output_max_lines: 1500
+#   lazy_tools: auto             # auto | always | never (GLUE_LAZY_TOOLS)
+#   skill_prompt_mode: auto      # auto | compact | full (GLUE_SKILL_PROMPT_MODE)
+#   compact_skill_threshold: 12
 
 # bash:
 #   max_lines: 200
@@ -113,13 +131,22 @@ the source file, not this one.
 #   max_body_bytes: 65536
 #   redact: true
 #   otel:
-#     enabled: true
-#     endpoint: https://app.phoenix.arize.com/s/helge-sverre
+#     enabled: false
+#     endpoint: https://app.phoenix.arize.com/s/your-org
+#     timeout_milliseconds: 5000
 #     headers:
 #       Authorization: Bearer <token>
 #     service_name: glue
 #     resource_attributes:
 #       openinference.project.name: glue
+
+# mcp:
+#   call_timeout_seconds: 60
+#   servers:
+#     docs:
+#       transport: stdio         # stdio | http | sse | ws
+#       command: npx
+#       args: ["-y", "@example/mcp-server"]
 
 # approval_mode: confirm         # confirm | auto
 
@@ -128,15 +155,4 @@ the source file, not this one.
 # skills:
 #   paths:
 #     - /opt/glue-skills
-```
-
-## Example 2
-
-```yaml
-web:
-  browser:
-    anchor:
-      api_key: your-anchor-key
-    hyperbrowser:
-      api_key: your-hyperbrowser-key
 ```

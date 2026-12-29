@@ -47,7 +47,7 @@ Everything else (sessions, logs, cache) moves with it.
 The main file you edit is `~/.glue/config.yaml`. Minimal example:
 
 ```yaml
-active_model: anthropic/claude-sonnet-4-6
+active_model: anthropic/claude-sonnet-5-6
 ```
 
 That's enough to start. Credentials come from the environment in this
@@ -76,13 +76,40 @@ provider setup is usable. `glue doctor` runs a broader read-only health check
 across `GLUE_HOME`; pass `--verbose` to include informational findings alongside
 warnings and errors.
 
-A fuller example with shell, Docker, and web tools:
+A fuller example covering models, reasoning, context budgets, shell, Docker,
+web tools, and MCP servers:
 
 ```yaml
-active_model: anthropic/claude-sonnet-4-6
+active_model: anthropic/claude-sonnet-5-6
 
-# Optional cheap/fast model used for things like session-title generation.
-small_model: anthropic/claude-haiku-4-5
+# Optional cheap/fast model used for session-title generation and background tasks.
+small_model: openai/gpt-6-luna
+
+# Named shortcuts for `/model @<name>` switching.
+profiles:
+  fast: anthropic/claude-haiku-5-5
+  reasoning: openai/gpt-6.3-astra
+  local: ollama/qwen3.8:27b
+
+reasoning:
+  effort: auto # auto | off | minimal | low | medium | high | xhigh | max
+  show_thoughts: false
+
+anthropic_prompt_cache: true
+
+catalog:
+  refresh: manual # never | manual | daily | startup
+  remote_url: https://getglue.dev/models.yaml
+
+context:
+  auto_compact: true
+  reserve_tokens: 16000
+  keep_recent_tokens: 20000
+  tool_output_max_chars: 40000
+  tool_output_max_lines: 1500
+  lazy_tools: auto # auto | always | never
+  skill_prompt_mode: auto # auto | compact | full
+  compact_skill_threshold: 12
 
 approval_mode: confirm # confirm | auto
 
@@ -103,12 +130,22 @@ web:
   browser:
     backend: local # local | docker | steel | browserbase | browserless | anchor | hyperbrowser
 
+mcp:
+  call_timeout_seconds: 60
+  servers:
+    docs:
+      transport: stdio # stdio | http | sse | ws
+      command: npx
+      args: ["-y", "@example/mcp-server"]
+
 skills:
   paths:
     - /opt/glue-skills
 ```
 
-The full schema is tracked in the canonical reference at
+For local span logs and optional OTLP trace export settings under
+`observability:`, see [Observability](/docs/advanced/observability). The full
+schema is tracked in the canonical reference at
 [`docs/reference/config-yaml.md`](https://github.com/helgesverre/glue/blob/main/docs/reference/config-yaml.md).
 
 ::: warning Keep secrets out of `config.yaml`
@@ -119,18 +156,23 @@ as part of your dotfiles, scrub it for keys first.
 
 ## `credentials.json` — API keys
 
-Credentials live in their own file so they stay out of any config you
-version-control:
+Credentials live in their own file (created or updated by `/provider add` or
+`glue web`) so they stay out of any config you version-control:
 
 ```json
 {
-  "anthropic": { "api_key": "sk-ant-..." },
-  "openai": { "api_key": "sk-..." },
-  "openrouter": { "api_key": "sk-or-..." }
+  "version": 1,
+  "providers": {
+    "anthropic": { "api_key": "sk-ant-..." },
+    "openai": { "api_key": "sk-..." },
+    "openrouter": { "api_key": "sk-or-..." }
+  }
 }
 ```
 
-Permissions are set to `0600` (owner read/write only) on write.
+Permissions are set to `0600` (owner read/write only) on write. OAuth
+providers such as GitHub Copilot store their token fields under the same
+`providers` map.
 
 Alternative: environment variables. Glue reads the standard names without
 any config:
@@ -140,6 +182,7 @@ any config:
 | `ANTHROPIC_API_KEY`  | Anthropic     |
 | `OPENAI_API_KEY`     | OpenAI        |
 | `GEMINI_API_KEY`     | Google Gemini |
+| `OPENCODE_API_KEY`   | OpenCode Go   |
 | `MISTRAL_API_KEY`    | Mistral       |
 | `GROQ_API_KEY`       | Groq          |
 | `OPENROUTER_API_KEY` | OpenRouter    |
@@ -148,9 +191,12 @@ any config:
 
 ```
 ~/.glue/sessions/<session-id>/
-├── meta.json          # identity: model, cwd, git context, timestamps
-├── conversation.jsonl # append-only event log (what the agent did)
-└── state.json         # mutable per-session state (docker mounts, etc.)
+├── .lock                      # advisory PID lock while a live session owns the directory
+├── meta.json                  # identity: model_ref, cwd, git context, totals (meta-v5)
+├── conversation.jsonl         # append-only event log (conversation-event-v1)
+├── state.json                 # optional mutable per-session state (Docker mounts, etc.)
+├── attachments/<sha256>.<ext> # optional content-addressed raster image attachments
+└── tool-outputs/<callId>.txt  # optional spilled oversized tool outputs
 ```
 
 Safe to read, grep, and `tail -f`. See [Sessions](/sessions) for the event
@@ -164,6 +210,7 @@ Most config keys can be overridden by an env var prefixed with `GLUE_`:
 | -------------------------------- | ----------------------------------------------------------------- |
 | `GLUE_HOME`                      | Root config directory                                             |
 | `GLUE_MODEL`                     | Active model (`provider/model`)                                   |
+| `GLUE_REASONING`                 | Reasoning effort (`auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
 | `GLUE_RUNTIME`                   | Active runtime adapter (`host`, `docker`, `daytona`, …)           |
 | `GLUE_SHELL` / `GLUE_SHELL_MODE` | Shell binary and mode                                             |
 | `GLUE_DOCKER_ENABLED` etc.       | Docker runtime toggles (`GLUE_DOCKER_IMAGE`, `_SHELL`, `_MOUNTS`) |
@@ -171,11 +218,15 @@ Most config keys can be overridden by an env var prefixed with `GLUE_`:
 | `GLUE_BROWSER_BACKEND`           | Browser automation backend                                        |
 | `GLUE_OCR_PROVIDER`              | OCR provider used for PDF extraction                              |
 | `GLUE_APPROVAL_MODE`             | `confirm` or `auto`                                               |
+| `GLUE_AUTO_COMPACT`              | Toggle automatic context compaction (`1`/`0`)                     |
+| `GLUE_LAZY_TOOLS`                | Deferred tool catalog mode (`auto`, `always`, `never`)            |
+| `GLUE_SKILL_PROMPT_MODE`         | Skill prompt layout (`auto`, `compact`, `full`)                   |
 | `GLUE_TITLE_GENERATION_ENABLED`  | Toggle automatic session-title generation (`1`/`0`)               |
 | `GLUE_ANTHROPIC_PROMPT_CACHE`    | Toggle Anthropic prompt caching (`1`/`0`)                         |
 | `GLUE_CATALOG_CACHE`             | Override path to the cached model catalog                         |
 | `GLUE_DEBUG=1`                   | Enables verbose debug logging                                     |
 | `GLUE_SKILLS_PATHS`              | Extra skill discovery roots                                       |
+| `GLUE_BUNDLED_SKILLS_DIR`        | Override path to bundled Agent Skills                             |
 
 Full list in the [canonical config reference](https://github.com/helgesverre/glue/blob/main/docs/reference/config-yaml.md).
 

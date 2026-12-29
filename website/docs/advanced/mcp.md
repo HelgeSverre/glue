@@ -12,7 +12,7 @@ Use MCP servers when you want a capability that isn't built into Glue and that s
 - **Repo / issue tracker bindings** (GitHub, GitLab, Linear)
 - **Org-internal tools** exposed as MCP servers behind OAuth
 
-Glue speaks MCP `2025-03-26`. Tools advertised by the server become first-class entries in the agent's tool registry; everything else (permission gating, observability, session log, recap) just works.
+Glue speaks MCP `2025-03-26`. Tools advertised by the server become first-class entries in the agent's tool surface; permission gating, observability, session logs, and recap all work seamlessly.
 
 ## Configuration
 
@@ -62,8 +62,8 @@ mcp:
       command: /usr/local/bin/mcp-postgres
       enabled: false
 
-  # Optional per-tool policy applied across all servers. Glob patterns
-  # match against the namespaced name (`<server>__<tool>`).
+  # Parsed and preserved in config.yaml (not yet enforced at runtime in
+  # PermissionGate — see Permissions below).
   tool_policy:
     auto_approve:
       - "filesystem__read_file"
@@ -113,20 +113,16 @@ Resolved in priority order:
 1. Literal `auth.token` in config (use `${ENV}` interpolation for secrets — don't commit them)
 2. CredentialStore key `mcp:<server-id>:bearer`
 
-Store a bearer token securely:
+Store a bearer token in `~/.glue/credentials.json` (written atomically with owner-only `0600` file permissions inside a `0700` directory):
 
 ```sh
 glue mcp auth set <server> --bearer
-# Prompts for the token (input hidden); stores it encrypted at rest.
+# Prompts for the token (input hidden); writes ~/.glue/credentials.json (0600).
 ```
 
 ### OAuth 2.1 with PKCE and DCR
 
-The fastest path is to do nothing extra: add the server with just a `url`,
-start Glue, and the first 401 from the server kicks off the OAuth flow
-automatically. After you sign in, Glue persists tokens and writes
-`auth: {kind: oauth}` (plus the discovered metadata URLs) back into your
-`config.yaml`.
+The fastest path is to do nothing extra: add the server with just a `url`, start Glue, and the first 401 from the server kicks off the OAuth flow automatically. After you sign in, Glue persists tokens and writes `auth: {kind: oauth}` (plus the discovered metadata URLs) back into your `config.yaml`.
 
 If you'd rather start the flow on demand:
 
@@ -137,38 +133,16 @@ glue mcp auth login <server>          # CLI
 
 Either way, Glue follows the current MCP authorization spec:
 
-1. **Discover protected resource metadata** (RFC 9728) — parses
-   `WWW-Authenticate: Bearer resource_metadata="…"` on the 401, or
-   falls back to `/.well-known/oauth-protected-resource{path}` and the
-   root form. The document tells Glue which authorization server to
-   talk to.
-2. **Discover authorization server metadata** (RFC 8414) — fetches
-   `/.well-known/oauth-authorization-server` on the auth server, with
-   OIDC discovery (`/.well-known/openid-configuration`) as a fallback.
-   Validates that the `issuer` field matches the URL the document was
-   fetched from.
-3. **Bind a loopback HTTP server on `127.0.0.1`** with a random port —
-   this becomes the exact `redirect_uri` used for the rest of the flow.
-4. **Register a client** via Dynamic Client Registration (RFC 7591)
-   when the auth server advertises a registration endpoint, using the
-   bound loopback URL so strict servers that require an exact
-   `redirect_uri` match are happy.
-5. **Open your browser** with a PKCE challenge + fresh `state` to the
-   authorization endpoint, capture the redirect on the loopback, and
-   exchange the code at the token endpoint.
-6. **Persist tokens** to your credential store under `mcp:<server-id>:oauth_*`
-   and reconnect the parked server immediately.
+1. **Discover protected resource metadata** (RFC 9728) — parses `WWW-Authenticate: Bearer resource_metadata="…"` on the 401, or falls back to `/.well-known/oauth-protected-resource{path}` and the root form. The document tells Glue which authorization server to talk to.
+2. **Discover authorization server metadata** (RFC 8414) — fetches `/.well-known/oauth-authorization-server` on the auth server, with OIDC discovery (`/.well-known/openid-configuration`) as a fallback. Validates that the `issuer` field matches the URL the document was fetched from.
+3. **Bind a loopback HTTP server on `127.0.0.1`** with a random port — this becomes the exact `redirect_uri` used for the rest of the flow.
+4. **Register a client** via Dynamic Client Registration (RFC 7591) when the auth server advertises a registration endpoint, using the bound loopback URL so strict servers that require an exact `redirect_uri` match are happy.
+5. **Open your browser** with a PKCE challenge + fresh `state` to the authorization endpoint, capture the redirect on the loopback, and exchange the code at the token endpoint.
+6. **Persist tokens** to `~/.glue/credentials.json` (`0600` owner-only permissions) under `mcp:<server-id>:oauth_*` and reconnect the parked server immediately.
 
-If the access token expires mid-session, Glue runs the refresh-token
-grant silently and retries — you only see the OAuth flow again when the
-refresh token itself has expired or been revoked. Servers that 401 and
-are awaiting sign-in show up as `MCP:1🔑` in the status bar; the
-`/mcp` panel surfaces `Authenticate` / `Re-authenticate` / `Sign out`
-actions per server depending on credential state.
+Servers that 401 and are awaiting sign-in show up as `MCP:1🔑` in the status footer; the `/mcp` panel surfaces `Authenticate` / `Re-authenticate` / `Sign out` actions per server depending on credential state. When an access token expires mid-session, re-run `/mcp auth login <server>` (or `glue mcp auth login <server>`) — automatic silent refresh on 401 is planned.
 
-To force a clean re-auth (e.g. if the server changed its DCR policy and
-your cached client got rejected), run `glue mcp auth logout <server>`
-followed by `glue mcp auth login <server>`.
+To force a clean re-auth (e.g. if the server changed its DCR policy and your cached client got rejected), run `glue mcp auth logout <server>` followed by `glue mcp auth login <server>`.
 
 ## CLI commands
 
@@ -187,9 +161,7 @@ glue mcp auth status                   # per-server credential summary
 
 ### Adding servers from the shell
 
-`glue mcp add` writes to `~/.glue/config.yaml` using `yaml_edit`, so your
-existing comments and key order survive untouched. Transport is explicit
-via `--transport stdio|http|ws`:
+`glue mcp add` writes to `~/.glue/config.yaml` using `yaml_edit`, so your existing comments and key order survive untouched. Transport is explicit via `--transport stdio|http|ws`:
 
 ```sh
 # stdio — everything after `--` is the command + args
@@ -231,9 +203,7 @@ Flags:
 | `--disabled`          | any        | Add the entry parked. Use `glue mcp enable <id>` to turn on.                                    |
 | `--force`             | any        | Overwrite an existing entry with the same id.                                                   |
 
-`glue mcp remove <id>` deletes the YAML entry **and** clears any stored
-bearer / OAuth credentials. Pass `--keep-credentials` if you plan to
-re-add the same id later and want the stored token reused.
+`glue mcp remove <id>` deletes the YAML entry **and** clears any stored bearer / OAuth credentials. Pass `--keep-credentials` if you plan to re-add the same id later and want the stored token reused.
 
 ## Slash commands
 
@@ -257,25 +227,30 @@ All subcommands tab-complete. `/mcp <TAB>` lists subcommands; `/mcp reconnect|to
 
 Inside the status panel (`/mcp` with no args) press `Enter` on a row to open an action submenu: **Reconnect**, **Enable/Disable for this session** (label tracks current state), **View tools**, **Copy server ID**, and **Show last error** (only when a failure is recorded). The submenu reuses the pool's `reconnect()`/`toggle()` methods, so panel actions and the slash subcommands are interchangeable.
 
-The status bar shows a `MCP:N⚠` badge when one or more servers are in `reconnecting` or `dead` state, so you notice flaky servers without opening the panel.
+The status footer shows an `MCP:N⚠` badge when one or more servers are in `reconnecting` or `dead` state, so you notice flaky servers without opening the panel.
 
 ## How tools are exposed
 
-When a server completes its handshake, its tools are registered with the agent under a namespaced name:
+When a server completes its handshake, its tools are namespaced as:
 
 ```
 <server-id>__<tool-name>
 ```
 
-For example, with the `playwright` server configured, the agent gains `playwright__browser_navigate`, `playwright__browser_snapshot`, and so on. The double-underscore separator avoids collisions with both hyphenated server ids and snake_case tool names, and stays within OpenAI's stricter function-name pattern.
+For example, with the `playwright` server configured, its tools are named `playwright__browser_navigate`, `playwright__browser_snapshot`, and so on. The double-underscore separator avoids collisions with both hyphenated server ids and `snake_case` tool names, and stays within OpenAI's stricter function-name pattern.
+
+- **Default lazy discovery (`context.lazy_tools: auto`):** Connected MCP tools are placed in `DeferredToolCatalog` rather than injected into every request's top-level `tools[]` array. The agent discovers schemas on demand via `tool_search` and invokes them via `call_tool`. This keeps Turn-1 schema overhead near zero and ensures connecting, disconnecting, or refreshing MCP servers never invalidates cloud prompt caches or local KV caches.
+- **Direct registration (`context.lazy_tools: never`):** Registers every MCP tool directly in the top-level `tools[]` array (legacy behavior).
 
 **Native tool names always win.** If a server advertises a tool that collides with a Glue built-in (`read_file`, `bash`, etc.), the built-in keeps the name and the server's version is dropped with a log entry. Use the server-namespaced form if you specifically want the MCP version.
 
 ## Permissions
 
-MCP-sourced tools route through the **same** permission gate as native ones — the same approval modal, the same per-tool trust persistence, the same `tool_policy` allow/deny lists. See [Tool Approval](../using-glue/tool-approval.md).
+MCP-sourced tools route through the **same** `PermissionGate` as built-in tools — including when invoked via `call_tool`, which resolves the real `<server-id>__<tool-name>` target so approval modals show the true tool identity and **Always** trusts only that specific tool in `~/.glue/preferences.json`. See [Tool Approval](../using-glue/tool-approval.md).
 
-The `mcp.tool_policy.auto_approve` and `mcp.tool_policy.deny` globs match against the namespaced name, so `*__delete_file` denies every server's `delete_file` tool, and `filesystem__read_file` auto-approves only the filesystem server's read.
+::: info `mcp.tool_policy` status
+`mcp.tool_policy` (`auto_approve` and `deny` glob lists) is currently parsed by the config schema and preserved by `glue mcp` config edits, but it is **not yet enforced at runtime in `PermissionGate`**. Until runtime policy enforcement ships, control MCP approvals with `approval_mode` (`confirm` / `auto`) and per-tool trust in `~/.glue/preferences.json`.
+:::
 
 ## Connection lifecycle
 
@@ -284,7 +259,7 @@ Each server runs an independent state machine: `disconnected → connecting → 
 - **Drop detection**: stdio EOF, HTTP 5xx / SSE close, WebSocket non-1000 close.
 - **Backoff**: exponential with jitter, defaults to `500ms → 30s` over 10 attempts. The attempt counter resets on every successful connect, and on manual `/mcp reconnect <id>` or `/mcp toggle <id>`. After `max_attempts` consecutive failures the server is marked `dead` for the session; clear with `/mcp reconnect <id>`. Tunable via `mcp.reconnect.{enabled, initial_delay_ms, max_delay_ms, max_attempts}` in `config.yaml`.
 - **In-flight calls** at drop time resolve as `ToolResult(success: false, metadata: {retryable: true, ...})`. We never auto-retry — the agent loop decides whether to try again or change tack.
-- **`tools/list_changed`** notifications are honoured: when a server tells us its tool list changed, Glue refreshes, diffs against the previous set, and posts a system message naming what came and went.
+- **`tools/list_changed`** notifications are honoured: when a server tells us its tool list changed, Glue refreshes `DeferredToolCatalog` (or direct tools under `lazy_tools: never`), diffs against the previous set, and posts a system message naming what came and went.
 
 Use `/mcp reconnect <server>` to clear a `dead` state and retry immediately.
 
@@ -294,9 +269,9 @@ Use `/mcp reconnect <server>` to clear a `dead` state and retry immediately.
 
 **OpenAI rejects tool names** — If you see `Invalid 'tools[N].function.name'`, you're on an older Glue release that used `.` as the namespace separator. Upgrade to the current release, which uses `__`.
 
-**Tokens expire mid-session** — Currently you re-run `glue mcp auth login <server>` and start a new session. Auto-refresh-on-401 is a planned improvement.
+**Tokens expire mid-session** — Re-run `/mcp auth login <server>` (or `glue mcp auth login <server>`). Automatic silent refresh on 401 is a planned improvement.
 
-**Subprocess leaked after Glue crashed** — Stdio orphan prevention (PR_SET_PDEATHSIG on Linux, kqueue watchdog on macOS) is planned. Kill the leaked subprocess manually for now.
+**Subprocess leaked after Glue crashed** — Stdio orphan prevention (`PR_SET_PDEATHSIG` on Linux, kqueue watchdog on macOS) is planned. Kill the leaked subprocess manually for now.
 
 ## Worked example: Playwright headed browser
 
@@ -319,11 +294,11 @@ Start a session and ask the agent to do something browser-y:
   then playwright__browser_snapshot. Tell me what's on the page.
 ```
 
-The agent will hit the Playwright MCP server's tools, drive a real browser window (headed by default), and report back via the accessibility snapshot.
+The agent searches/resolves the Playwright MCP server's tools, drives a real browser window (headed by default), and reports back via the accessibility snapshot.
 
 ## See also
 
-- [Tools](../using-glue/tools.md) — built-in tools + how MCP tools fit alongside them
-- [Tool Approval](../using-glue/tool-approval.md) — the permission gate also covers MCP tools
+- [Tools](../using-glue/tools.md) — built-in tools + `tool_search` / `call_tool` deferred discovery
+- [Tool Approval](../using-glue/tool-approval.md) — how `PermissionGate` handles MCP and `call_tool` calls
 - [Observability](./observability.md) — MCP tool calls emit spans like any other tool
 - [MCP specification](https://modelcontextprotocol.io/specification) — upstream protocol

@@ -28,16 +28,17 @@ Glue manages long multi-turn sessions using a **cache-preserving, durable checkp
 
 | Window | Default `reserve_tokens` | Auto-compact trigger (`compactAt`) | Default `keep_recent_tokens` |
 |---|---:|---:|---:|
-| **64K** (`65,536`, e.g. Malm Qwen4) | `16,000` | `49,536` (~75.6%) | `16,384` |
-| **128K** (`128,000`, e.g. OpenAI) | `19,200` (15%) | `108,800` (85%) | `20,000` |
-| **200K** (`200,000`, e.g. Claude) | `30,000` (15%) | `170,000` (85%) | `20,000` |
+| **64K** (`65,536`, e.g. local MoE) | `16,000` | `49,536` (~75.6%) | `16,384` |
+| **128K** (`128,000`, e.g. Groq / compact local) | `19,200` (15%) | `108,800` (85%) | `20,000` |
+| **200K** (`200,000`) | `30,000` (15%) | `170,000` (85%) | `20,000` |
+| **1M** (`1,000,000`, e.g. Claude 5.x / GPT-6.x / Gemini 4) | `150,000` (15%) | `850,000` (85%) | `20,000` |
 | **8K** (`8,192`, small local) | `2,730` | `5,462` (66.7%) | `2,048` |
 
 ---
 
 ## Configuration
 
-All knobs are optional in `~/.glue/config.yaml` (`GLUE_AUTO_COMPACT` env var overrides `auto_compact`):
+All knobs are optional in `~/.glue/config.yaml` (`GLUE_AUTO_COMPACT`, `GLUE_LAZY_TOOLS`, and `GLUE_SKILL_PROMPT_MODE` override their matching keys):
 
 ```yaml
 context:
@@ -47,14 +48,15 @@ context:
   compaction_model: null         # omit for cache-safe in-place active model
   tool_output_max_chars: 40000   # execution-time spill-to-disk char cap (0 disables)
   tool_output_max_lines: 1500    # execution-time spill-to-disk line cap (0 disables)
+  lazy_tools: auto               # auto | always | never (routes MCP + heavy web tools via tool_search/call_tool)
+  skill_prompt_mode: auto        # auto | compact | full
+  compact_skill_threshold: 12    # switch to compact name-only skill index above this count
 ```
 
 ---
 
-## Manual compaction
+## Live inspection & manual compaction
 
-```
-/compact [optional focus instructions]
-```
-
-Forces compaction immediately (only when idle), persists the checkpoint to `conversation.jsonl`, records compaction token usage under role `compaction`, resets the thrashing breaker, and prints the token reduction and tracked file count.
+- `/context` — displays live context-window occupancy segmented by System, Guidance, Skills, Tools, and Chat, plus tokens saved by compact skill indexing and deferred tool lookup (also surfaced in the `glue web` Context & Stats panel).
+- `/compact [optional focus instructions]` — forces compaction immediately (when idle), persists the checkpoint to `conversation.jsonl`, records compaction token usage under role `compaction`, resets the thrashing breaker, and prints the token reduction and tracked file count.
+- `/rewind [checkpoint]` — restores workspace files modified during earlier turns via `TurnCheckpointTracker`.
