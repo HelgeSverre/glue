@@ -46,6 +46,7 @@ generate: deps-if-needed
     cd ../cli && dart run tool/generate_website_api.dart
     cd ../cli && dart run tool/generate_site_reference.dart
     cp ../cli/CHANGELOG.md generated/cli-changelog.md
+    npm run badges
     npm run og
     npx prettier --write ./generated/*.md
 
@@ -60,6 +61,11 @@ generate-reference:
 [group('gen')]
 og: deps-if-needed
     npm run og
+
+# Static SVG + PNG badges → public/badges/
+[group('gen')]
+badges: deps-if-needed
+    npm run badges
 
 # Consistency check + build (generated/ drift: just gen-check)
 [group('check')]

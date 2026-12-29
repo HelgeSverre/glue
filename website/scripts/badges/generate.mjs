@@ -4,6 +4,7 @@
  * @module badges/generate
  */
 
+import { existsSync } from "node:fs";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,11 +76,52 @@ const FALLBACK_ADVANCE = {
 };
 
 /**
+ * Resolve a single fast local sans-serif font for Resvg so we don't rescan the
+ * entire OS font catalog (hundreds of fonts) on every badge render. Falls back
+ * to `loadSystemFonts: true` if none of the standard system fonts are present.
+ */
+const CANDIDATE_FONTS = [
+  { path: "/System/Library/Fonts/HelveticaNeue.ttc", family: "Helvetica Neue" },
+  { path: "/System/Library/Fonts/Helvetica.ttc", family: "Helvetica" },
+  {
+    path: "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
+    family: "Inter",
+  },
+  {
+    path: "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    family: "Liberation Sans",
+  },
+  {
+    path: "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    family: "DejaVu Sans",
+  },
+  {
+    path: "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+    family: "DejaVu Sans",
+  },
+];
+
+function resolveResvgFontOptions() {
+  for (const candidate of CANDIDATE_FONTS) {
+    if (existsSync(candidate.path)) {
+      return {
+        fontFiles: [candidate.path],
+        loadSystemFonts: false,
+        defaultFontFamily: candidate.family,
+      };
+    }
+  }
+  return { loadSystemFonts: true };
+}
+
+const RESVG_FONT = resolveResvgFontOptions();
+
+/**
  * Scale factor aligning Resvg's tight ink bbox with real browser advance width
  * (Inter / SF Pro / Segoe UI sidebearings). Calibrated across all badge labels
  * to stay within ±1px of Chromium `getComputedTextLength()`.
  */
-const BROWSER_ADVANCE_SCALE = 1.055;
+const BROWSER_ADVANCE_SCALE = 1.04;
 
 /** @type {Map<string, number>} */
 const widthCache = new Map();
@@ -100,8 +142,9 @@ function measureTextWidth(text, layout) {
 
   let width;
   try {
-    const probe = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="80"><text x="10" y="50" font-family="${FONT_FAMILY}" font-size="${layout.fontSize}" font-weight="${layout.fontWeight}">${esc(text)}</text></svg>`;
-    const bbox = new Resvg(probe).getBBox();
+    const probeFamily = RESVG_FONT.defaultFontFamily || FONT_FAMILY;
+    const probe = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="80"><text x="10" y="50" font-family="${probeFamily}" font-size="${layout.fontSize}" font-weight="${layout.fontWeight}">${esc(text)}</text></svg>`;
+    const bbox = new Resvg(probe, { font: RESVG_FONT }).getBBox();
     if (bbox && bbox.width > 0) {
       width = bbox.width * BROWSER_ADVANCE_SCALE;
     }
@@ -244,7 +287,7 @@ function generateSvg(
  * @returns {Promise<Buffer>}
  */
 async function renderPng(svg) {
-  const resvg = new Resvg(svg);
+  const resvg = new Resvg(svg, { font: RESVG_FONT });
   return resvg.render().asPng();
 }
 

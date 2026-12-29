@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vitepress dev",
-    "build": "vitepress build",
+    "build": "npm run badges && vitepress build",
     "preview": "vitepress preview",
     "format": "npm exec prettier -- --write \"**/*.{js,ts,jsx,mjs,md,vue,json,yml,yaml}\"",
     "og": "node scripts/og/generate.mjs",
