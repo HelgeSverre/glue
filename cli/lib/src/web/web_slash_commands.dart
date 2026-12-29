@@ -1,6 +1,6 @@
-/// Slash command dispatch (`/model`, `/reasoning`, `/skills`, `/compact`,
-/// `/rename`, `/provider`) and background session title generation for the
-/// Glue Web UI.
+/// Slash command dispatch (`/model`, `/reasoning`, `/skills`, `/context`,
+/// `/compact`, `/rename`, `/provider`) and background session title generation
+/// for the Glue Web UI.
 library;
 
 import 'package:glue/src/services/conversation_settings_controller.dart';
@@ -22,6 +22,7 @@ class WebSlashCommandHandler {
     required this.providerAuth,
     required this.usageStatsGetter,
     required this.usagePayloadBuilder,
+    this.contextBreakdownBuilder,
     required this.isBusyGetter,
     required this.ensureSessionStore,
     required this.listSkills,
@@ -36,6 +37,7 @@ class WebSlashCommandHandler {
   final WebProviderAuthController providerAuth;
   final UsageStats Function() usageStatsGetter;
   final Map<String, Object?> Function() usagePayloadBuilder;
+  final Map<String, Object?> Function()? contextBreakdownBuilder;
   final bool Function() isBusyGetter;
   final void Function() ensureSessionStore;
   final Map<String, Object?> Function() listSkills;
@@ -59,6 +61,8 @@ class WebSlashCommandHandler {
         return _runModel(args);
       case 'reasoning':
         return _runReasoning(args);
+      case 'context':
+        return _runContext();
       case 'compact':
         return _runCompact(args);
       case 'provider':
@@ -71,9 +75,31 @@ class WebSlashCommandHandler {
         return {
           'ok': false,
           'message':
-              'Unknown command "/$cmd". Try /model, /reasoning, /skills, /compact, /rename, or /provider.',
+              'Unknown command "/$cmd". Try /model, /reasoning, /skills, /context, /compact, /rename, or /provider.',
         };
     }
+  }
+
+  Map<String, Object?> _contextBreakdownPayload() =>
+      contextBreakdownBuilder?.call() ??
+      serializeContextBreakdown(services: services, config: configGetter());
+
+  Map<String, Object?> _runContext() {
+    final config = configGetter();
+    final breakdown = buildWebContextBreakdown(
+      services: services,
+      config: config,
+    );
+    final message = formatContextBreakdown(
+      breakdown,
+      modelLabel: config.activeModel.toString(),
+    );
+    return {
+      'ok': true,
+      'message': message,
+      'contextBreakdown': breakdown.toJson(),
+      'usage': usagePayloadBuilder(),
+    };
   }
 
   Future<Map<String, Object?>> _runSkills(List<String> args) async {
@@ -262,12 +288,17 @@ class WebSlashCommandHandler {
 
     if (result.compacted) {
       services.agent.lastTurnInputTokens = 0;
-      return {'ok': true, 'usage': usagePayloadBuilder()};
+      return {
+        'ok': true,
+        'usage': usagePayloadBuilder(),
+        'contextBreakdown': _contextBreakdownPayload(),
+      };
     }
     return {
       'ok': true,
       'message': result.skippedReason ?? 'Conversation already fits cleanly.',
       'usage': usagePayloadBuilder(),
+      'contextBreakdown': _contextBreakdownPayload(),
     };
   }
 
@@ -293,6 +324,7 @@ class WebSlashCommandHandler {
 
   Map<String, Object?> _settingsResponse(SettingsChangeResult res) {
     final config = configGetter();
+    final contextBreakdown = _contextBreakdownPayload();
     final payload = <String, Object?>{
       'ok': res.applied,
       'message': res.message,
@@ -301,6 +333,7 @@ class WebSlashCommandHandler {
       'supportedEfforts': serializeSupportedEfforts(config),
       'providerConnected': providerAuth.isActiveProviderConnected(),
       'usage': usagePayloadBuilder(),
+      'contextBreakdown': contextBreakdown,
     };
     if (res.applied) {
       broadcast(WebNotification.sessionUpdated, {
@@ -309,6 +342,7 @@ class WebSlashCommandHandler {
         'supportedEfforts': payload['supportedEfforts'],
         'providerConnected': payload['providerConnected'],
         'usage': payload['usage'],
+        'contextBreakdown': contextBreakdown,
       });
     }
     return payload;

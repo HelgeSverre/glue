@@ -16,6 +16,7 @@ class ToolPermissions {
     'web_fetch',
     'web_search',
     'web_browser',
+    'tool_search',
   };
 
   /// Interactive session defaults for trusted tools.

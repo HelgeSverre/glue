@@ -9,6 +9,7 @@ library;
 
 import 'package:glue/src/rendering/block_renderer.dart';
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
 
 /// Lifecycle of one tool call as the user sees it.
 enum ToolPhase {
@@ -147,4 +148,61 @@ class ToolCallUiRegistry {
 
   /// Drops all tracked calls (transcript reset).
   void clear() => _calls.clear();
+}
+
+/// Resolved display identity and argument lines for a tool confirmation modal.
+///
+/// Unwraps `call_tool` invocations to the real deferred target tool name and
+/// its inner `arguments` map so the user reviews — and optionally trusts —
+/// the concrete target tool rather than blanket-trusting `call_tool`.
+({String toolName, List<String> bodyLines}) describeToolApproval(
+  ToolCall call,
+  PermissionGate gate,
+) {
+  final effectiveName = gate.effectiveToolName(call);
+  final rawTool = gate.tools[call.name];
+  final Map<String, dynamic> displayArgs;
+  if (rawTool is CallTool) {
+    final inner = call.arguments['arguments'];
+    if (inner is Map<String, dynamic>) {
+      displayArgs = inner;
+    } else if (inner is Map) {
+      displayArgs = inner.map((k, v) => MapEntry(k.toString(), v));
+    } else {
+      displayArgs = const <String, dynamic>{};
+    }
+  } else {
+    displayArgs = call.arguments;
+  }
+  final bodyLines = displayArgs.entries
+      .map((e) => '${e.key}: ${e.value}')
+      .toList();
+  if (bodyLines.isEmpty) bodyLines.add('(no arguments)');
+  return (toolName: effectiveName, bodyLines: bodyLines);
+}
+
+/// Appends [name] to `trusted_tools` in the user's config file at [configPath].
+/// Returns a user-facing warning message if persistence fails, or `null` on
+/// success.
+String? persistTrustedToolToConfig({
+  required String configPath,
+  required String name,
+}) {
+  try {
+    final store = ConfigStore(configPath);
+    store.update((c) {
+      final tools = (c['trusted_tools'] as List?)?.cast<String>() ?? [];
+      if (!tools.contains(name)) {
+        tools.add(name);
+        c['trusted_tools'] = tools;
+      }
+    });
+    return null;
+  } catch (e) {
+    // Persistence failed (read-only config, disk full, malformed yaml). The
+    // tool stays trusted for this session; tell the user it won't survive a
+    // restart rather than swallowing it silently (L15).
+    return "Couldn't persist '$name' to trusted tools: $e "
+        '(it stays trusted for this session only).';
+  }
 }

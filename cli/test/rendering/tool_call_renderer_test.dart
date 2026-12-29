@@ -260,5 +260,185 @@ void main() {
       expect(out, isNot(contains('\x1b[2J')));
       expect(out, isNot(contains('\x1b[6n')));
     });
+
+    test(
+      'tool_search renders query, list all, server filter, and match count',
+      () {
+        final queried = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'tool_search',
+              args: const {'query': 'pull request', 'server': 'github'},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {'query': 'pull request', 'match_count': 3},
+            ),
+          ),
+        );
+        expect(queried, contains('tool search'));
+        expect(queried, contains('"pull request" server:github'));
+        expect(queried, contains('3 matches'));
+
+        final listed = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'tool_search',
+              args: const {},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {'match_count': 1},
+            ),
+          ),
+        );
+        expect(listed, contains('tool search'));
+        expect(listed, contains('list all'));
+        expect(listed, contains('1 match'));
+      },
+    );
+
+    test(
+      'call_tool unwraps built-in and MCP targets, primary args, and details',
+      () {
+        final searchOut = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'call_tool',
+              args: const {
+                'name': 'web_search',
+                'arguments': {'query': 'dart 3.14'},
+              },
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              duration: const Duration(milliseconds: 450),
+              resultMetadata: const {
+                'deferred.target': 'web_search',
+                'provider': 'brave',
+              },
+            ),
+          ),
+        );
+        expect(searchOut, contains('call'));
+        expect(searchOut, contains('web_search "dart 3.14"'));
+        expect(searchOut, contains('brave'));
+
+        final fetchRaw = renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'call_tool',
+            args: const {
+              'name': 'web_fetch',
+              'arguments': {'url': 'https://example.com/guide'},
+            },
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'deferred.target': 'web_fetch',
+              'title': 'Guide',
+              'bytes': 2048,
+            },
+          ),
+        );
+        expect(fetchRaw, contains('\x1b]8;;https://example.com/guide\x07'));
+        expect(
+          stripAnsi(fetchRaw),
+          contains('web_fetch https://example.com/guide'),
+        );
+        expect(stripAnsi(fetchRaw), contains('"Guide"'));
+        expect(stripAnsi(fetchRaw), contains('2.0 KB'));
+
+        final editOut = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'call_tool',
+              args: const {
+                'name': 'edit_file',
+                'arguments': {'path': 'lib/x.dart'},
+              },
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {
+                'deferred.target': 'edit_file',
+                'is_new_file': false,
+                'diff': {
+                  'path': 'lib/x.dart',
+                  'old_text': 'old\n',
+                  'new_text': 'new\n',
+                },
+              },
+            ),
+          ),
+        );
+        expect(editOut, contains('edit_file lib/x.dart'));
+        expect(editOut, contains('+1 -1'));
+        expect(editOut, contains('-old'));
+        expect(editOut, contains('+new'));
+
+        final mcpOut = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'call_tool',
+              args: const {
+                'name': 'linear__list_issues',
+                'arguments': {'query': 'memory leak'},
+              },
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultContent: 'x' * 512,
+              resultMetadata: const {
+                'deferred.target': 'linear__list_issues',
+                'mcp.server': 'linear',
+                'mcp.server_id': 'linear',
+                'mcp.tool': 'list_issues',
+              },
+            ),
+          ),
+        );
+        expect(mcpOut, contains('call'));
+        expect(mcpOut, contains('linear:list_issues "memory leak"'));
+        expect(mcpOut, contains('512 B'));
+        expect(mcpOut, isNot(contains('call_tool')));
+
+        final mcpAuthOut = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'call_tool',
+              args: const {'name': 'linear__list_issues'},
+              phase: ToolCallPhase.error,
+              resultSuccess: false,
+              resultContent: 'Error: unauthorized',
+              resultMetadata: const {
+                'deferred.target': 'linear__list_issues',
+                'mcp.server': 'linear',
+                'mcp.tool': 'list_issues',
+                'mcp.failure_reason': 'auth_expired',
+              },
+            ),
+          ),
+        );
+        expect(mcpAuthOut, contains('linear:list_issues'));
+        expect(mcpAuthOut, contains('auth expired (/mcp auth)'));
+        expect(mcpAuthOut, contains('Error: unauthorized'));
+      },
+    );
+
+    test('skill renders query mode as skill search with match count', () {
+      final out = stripAnsi(
+        renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'skill',
+            args: const {'query': 'rust clippy'},
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {
+              'query': 'rust clippy',
+              'match_count': 2,
+              'skill_count': 40,
+            },
+          ),
+        ),
+      );
+      expect(out, contains('skill search'));
+      expect(out, contains('"rust clippy"'));
+      expect(out, contains('2 matches'));
+    });
   });
 }

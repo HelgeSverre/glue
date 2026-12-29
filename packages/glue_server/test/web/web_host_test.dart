@@ -288,5 +288,39 @@ void main() {
         expect(yellowLeftBorder.hasMatch(css), isFalse);
       },
     );
+
+    test('includes Context Breakdown section, /context slash command, and tool_search/call_tool formatting', () {
+      const assets = WebAssets.embedded;
+
+      // Embedded HTML: Context Breakdown mini-section with tabular numerals.
+      expect(assets.indexHtml, contains('id="ctxBreakdownSection"'));
+      expect(assets.indexHtml, contains('id="quickContextBtn"'));
+      expect(assets.indexHtml, contains('id="statBdSystem"'));
+      expect(assets.indexHtml, contains('id="statBdGuidance"'));
+      expect(assets.indexHtml, contains('id="statBdSkills"'));
+      expect(assets.indexHtml, contains('id="statBdTools"'));
+      expect(assets.indexHtml, contains('id="statBdChat"'));
+      expect(assets.indexHtml, contains('id="statBdSaved"'));
+
+      // Embedded JS: /context slash command, breakdown renderer, tool formatting.
+      expect(assets.appJs, contains("'/context'"));
+      expect(assets.appJs, contains('Show live context token breakdown'));
+      expect(assets.appJs, contains('renderContextBreakdown'));
+      expect(assets.appJs, contains('formatToolDisplay'));
+      expect(assets.appJs, contains("'tool_search'"));
+      expect(assets.appJs, contains("'call_tool'"));
+
+      // Embedded CSS: breakdown and tool badge styling, still zero yellow left-accent stripes.
+      expect(assets.appCss, contains('.ctx-breakdown-section'));
+      expect(assets.appCss, contains('.ctx-breakdown-grid'));
+      expect(assets.appCss, contains('.ctx-breakdown-note'));
+      expect(assets.appCss, contains('.tool-badge'));
+
+      final yellowLeftBorder = RegExp(
+        r'border-(?:left|inline-start)\s*:[^;]*(?:--accent|#facc15)',
+        caseSensitive: false,
+      );
+      expect(yellowLeftBorder.hasMatch(assets.appCss), isFalse);
+    });
   });
 }

@@ -39,10 +39,14 @@ void main() {
       expect(tool.name, 'skill');
     });
 
-    test('has optional name parameter', () {
-      expect(tool.parameters.length, 1);
-      expect(tool.parameters.first.name, 'name');
-      expect(tool.parameters.first.required, false);
+    test('has optional name, query, and limit parameters', () {
+      expect(tool.parameters.length, 3);
+      expect(tool.parameters.map((p) => p.name).toList(), [
+        'name',
+        'query',
+        'limit',
+      ]);
+      expect(tool.parameters.every((p) => !p.required), isTrue);
     });
 
     test('list skills when no name provided', () async {
@@ -146,6 +150,74 @@ void main() {
       final result = (await tool.execute({})).content;
       expect(result, contains('Diagnostics:'));
       expect(result, contains('invalid-skill'));
+    });
+
+    test(
+      'query searches skills by keyword and ranks best match first',
+      () async {
+        final skillsDir = p.join(tempDir.path, '.glue', 'skills');
+        final rustDir = Directory(p.join(skillsDir, 'idiomatic-rust'))
+          ..createSync(recursive: true);
+        File(p.join(rustDir.path, 'SKILL.md')).writeAsStringSync(
+          '---\nname: idiomatic-rust\ndescription: Ownership-clean Rust patterns and clippy baseline.\n---\nBody.\n',
+        );
+        final sqlDir = Directory(p.join(skillsDir, 'sql-tuning'))
+          ..createSync(recursive: true);
+        File(p.join(sqlDir.path, 'SKILL.md')).writeAsStringSync(
+          '---\nname: sql-tuning\ndescription: Optimize Postgres indexes and queries.\n---\nBody.\n',
+        );
+
+        final result = await tool.execute({'query': 'rust ownership'});
+        expect(result.success, isTrue);
+        expect(
+          result.content,
+          contains('Matched 1 skill for "rust ownership"'),
+        );
+        expect(result.content, contains('idiomatic-rust'));
+        expect(result.content, isNot(contains('sql-tuning')));
+        expect(result.metadata['query'], 'rust ownership');
+        expect(result.metadata['match_count'], 1);
+        expect(result.metadata['matches'], ['idiomatic-rust']);
+      },
+    );
+
+    test('query respects limit parameter', () async {
+      final result = await tool.execute({'query': 'skill', 'limit': 1});
+      expect(result.success, isTrue);
+      expect(result.metadata['match_count'], 1);
+      expect((result.metadata['matches'] as List).length, 1);
+    });
+
+    test(
+      'query returns available skills fallback when nothing matches',
+      () async {
+        final result = await tool.execute({'query': 'nonexistent-topic'});
+        expect(result.success, isTrue);
+        expect(
+          result.content,
+          contains('No skills matched "nonexistent-topic"'),
+        );
+        expect(result.content, contains('Available skills'));
+        expect(result.content, contains('code-review'));
+        expect(result.content, contains('tdd'));
+        expect(result.metadata['match_count'], 0);
+      },
+    );
+
+    test('query on empty registry returns helpful no-skills message', () async {
+      final emptyDir = Directory.systemTemp.createTempSync('skill_q_empty_');
+      addTearDown(() => emptyDir.deleteSync(recursive: true));
+      final emptyTool = SkillTool(
+        SkillRuntime(
+          cwd: emptyDir.path,
+          home: emptyDir.path,
+          extraPathsProvider: () => const [],
+        ),
+      );
+      final result = await emptyTool.execute({'query': 'rust'});
+      expect(result.success, isTrue);
+      expect(result.content, contains('No skills available'));
+      expect(result.metadata['match_count'], 0);
     });
   });
 }

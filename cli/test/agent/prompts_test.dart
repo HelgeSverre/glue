@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:glue/glue.dart';
+import 'package:glue_core/glue_core.dart';
 import 'package:test/test.dart';
 
 SkillMeta _skill({
@@ -10,6 +11,7 @@ SkillMeta _skill({
   bool disableModelInvocation = false,
   List<String> allowedTools = const [],
   List<SkillResource> resources = const [],
+  SkillSource source = SkillSource.global,
 }) {
   return SkillMeta(
     name: name,
@@ -19,7 +21,7 @@ SkillMeta _skill({
     resources: resources,
     skillDir: path.replaceAll('/SKILL.md', ''),
     skillMdPath: path,
-    source: SkillSource.global,
+    source: source,
   );
 }
 
@@ -227,4 +229,146 @@ void main() {
       expect(prompt, isNot(contains('<name>manual-only</name>')));
     },
   );
+
+  test(
+    'SkillPromptMode.compact renders project 1-line summaries and global names',
+    () {
+      final prompt = Prompts.build(
+        cwd: tmpDir.path,
+        skillPromptMode: SkillPromptMode.compact,
+        skills: [
+          _skill(
+            name: 'proj-review',
+            description: 'First crisp sentence for this project. Extra verbose detail that should not be repeated inline.',
+            path: '/repo/.glue/skills/proj-review/SKILL.md',
+            source: SkillSource.project,
+          ),
+          _skill(
+            name: 'proj-long',
+            description: 'x' * 140,
+            path: '/repo/.agents/skills/proj-long/SKILL.md',
+            source: SkillSource.projectAgents,
+          ),
+          _skill(
+            name: 'global-alpha',
+            description: 'Very verbose global description that stays deferred.',
+            path: '/home/.glue/skills/global-alpha/SKILL.md',
+            source: SkillSource.global,
+          ),
+          _skill(
+            name: 'bundled-beta',
+            description: 'Bundled helper description.',
+            path: '/bundled/bundled-beta/SKILL.md',
+            source: SkillSource.bundled,
+          ),
+        ],
+      );
+
+      expect(prompt, isNot(contains('<available_skills>')));
+      expect(prompt, contains('## Skills (4 available)'));
+      expect(prompt, contains('skill(query: "<keywords>")'));
+      expect(prompt, contains('Project skills:\n'));
+      expect(
+        prompt,
+        contains('- proj-review: First crisp sentence for this project.'),
+      );
+      expect(
+        prompt,
+        isNot(contains('Extra verbose detail that should not be repeated')),
+      );
+      expect(prompt, contains('- proj-long: ${'x' * 89}…'));
+      expect(prompt, contains('Installed skills: global-alpha, bundled-beta'));
+      expect(
+        prompt,
+        isNot(contains('Very verbose global description that stays deferred')),
+      );
+    },
+  );
+
+  test(
+    'SkillPromptMode.auto switches to compact above compactSkillThreshold',
+    () {
+      final skills = [
+        for (var i = 0; i < 4; i++)
+          _skill(
+            name: 'skill-$i',
+            description: 'Description for skill $i with useful context.',
+            path: '/skills/skill-$i/SKILL.md',
+          ),
+      ];
+
+      final atThreshold = Prompts.buildDetailed(
+        cwd: tmpDir.path,
+        skills: skills,
+        skillPromptMode: SkillPromptMode.auto,
+        compactSkillThreshold: 4,
+      );
+      expect(atThreshold.skillsIndexMode, 'full');
+      expect(atThreshold.prompt, contains('<available_skills>'));
+      expect(atThreshold.skillsSavedChars, 0);
+
+      final aboveThreshold = Prompts.buildDetailed(
+        cwd: tmpDir.path,
+        skills: skills,
+        skillPromptMode: SkillPromptMode.auto,
+        compactSkillThreshold: 3,
+      );
+      expect(aboveThreshold.skillsIndexMode, 'compact');
+      expect(aboveThreshold.prompt, isNot(contains('<available_skills>')));
+      expect(aboveThreshold.skillsSavedChars, greaterThan(0));
+      expect(
+        aboveThreshold.fullSkillsXmlChars - aboveThreshold.skillsChars,
+        aboveThreshold.skillsSavedChars,
+      );
+
+      final forcedFull = Prompts.buildDetailed(
+        cwd: tmpDir.path,
+        skills: skills,
+        skillPromptMode: SkillPromptMode.full,
+        compactSkillThreshold: 1,
+      );
+      expect(forcedFull.skillsIndexMode, 'full');
+      expect(forcedFull.prompt, contains('<available_skills>'));
+    },
+  );
+
+  test('buildDetailed reports guidance, deferredToolHints, and projectContext metrics', () {
+    File('${tmpDir.path}/AGENTS.md').writeAsStringSync('Follow strict TDD.');
+    final result = Prompts.buildDetailed(
+      cwd: tmpDir.path,
+      projectContext: 'Stack: Dart 3.14',
+      skillPromptMode: SkillPromptMode.compact,
+      skills: [
+        _skill(
+          name: 'local-skill',
+          description: 'Project workflow.',
+          path: '/repo/.claude/skills/local-skill/SKILL.md',
+          source: SkillSource.projectClaude,
+        ),
+        _skill(
+          name: 'global-skill',
+          description: 'Global helper with lots of guidance text.',
+          path: '/home/.glue/skills/global-skill/SKILL.md',
+          source: SkillSource.global,
+        ),
+      ],
+      deferredToolHints: const ['web_search', 'web_fetch', 'mcp:github'],
+    );
+
+    expect(result.baseSystemChars, Prompts.system.length);
+    expect(result.guidanceFiles, hasLength(1));
+    expect(result.guidanceFiles.first.label, 'AGENTS.md');
+    expect(result.guidanceChars, result.guidanceFiles.first.chars);
+    expect(result.visibleSkillCount, 2);
+    expect(result.projectSkillCount, 1);
+    expect(result.skillsIndexMode, 'compact');
+    expect(result.skillsChars, greaterThan(0));
+    expect(result.fullSkillsXmlChars, greaterThan(result.skillsChars));
+    expect(result.deferredHintChars, greaterThan(0));
+    expect(result.projectContextChars, greaterThan(0));
+    expect(result.prompt, contains('## Deferred Tools'));
+    expect(result.prompt, contains('web_search, web_fetch, mcp:github'));
+    expect(result.prompt, contains('tool_search'));
+    expect(result.prompt, contains('call_tool'));
+  });
 }

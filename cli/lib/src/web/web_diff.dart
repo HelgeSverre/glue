@@ -15,8 +15,56 @@ const int maxWebDiffLines = 120;
 /// Argument keys commonly used across tools to identify the target file.
 const List<String> _filePathKeys = ['path', 'file_path', 'filePath', 'file'];
 
+/// Extracts the target deferred tool name from raw `call_tool` arguments, or
+/// returns `null` when missing/blank.
+String? extractCallToolTargetName(Map<String, dynamic> args) {
+  final raw = args['name'];
+  if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+  return null;
+}
+
+/// Extracts the inner `arguments` object from a `call_tool` invocation, or an
+/// empty map when omitted or not a map.
+Map<String, dynamic> extractCallToolArguments(Map<String, dynamic> args) {
+  final raw = args['arguments'];
+  if (raw is Map<String, dynamic>) return raw;
+  if (raw is Map) {
+    return raw.map((k, v) => MapEntry('$k', v));
+  }
+  return const <String, dynamic>{};
+}
+
 /// Builds a concise single-line argument summary for a tool disclosure header.
 String formatToolSummary(String toolName, Map<String, dynamic> args) {
+  if (toolName == 'tool_search') {
+    final query = (args['query'] as String?)?.trim() ?? '';
+    final server = (args['server'] as String?)?.trim() ?? '';
+    if (query.isNotEmpty && server.isNotEmpty) {
+      return _truncateLine('"$query" · mcp:$server', 96);
+    }
+    if (query.isNotEmpty) {
+      return _truncateLine('"$query"', 96);
+    }
+    if (server.isNotEmpty) {
+      return _truncateLine('mcp:$server', 96);
+    }
+    return 'list deferred tools';
+  }
+
+  if (toolName == 'call_tool') {
+    final target = extractCallToolTargetName(args);
+    if (target != null) {
+      final innerArgs = extractCallToolArguments(args);
+      final innerSummary = innerArgs.isEmpty
+          ? ''
+          : formatToolSummary(target, innerArgs);
+      if (innerSummary.isEmpty) {
+        return _truncateLine(target, 96);
+      }
+      return _truncateLine('$target · $innerSummary', 96);
+    }
+  }
+
   if (args.isEmpty) return '';
 
   for (final key in const [
@@ -46,6 +94,12 @@ String? extractToolFilePath(
   Map<String, dynamic>? metadata,
   String? cwd,
 }) {
+  if (toolName == 'call_tool') {
+    final target = extractCallToolTargetName(args) ?? toolName;
+    final innerArgs = extractCallToolArguments(args);
+    return extractToolFilePath(target, innerArgs, metadata: metadata, cwd: cwd);
+  }
+
   String? raw;
   if (metadata != null && metadata['path'] is String) {
     raw = metadata['path'] as String;

@@ -253,6 +253,22 @@ ContextConfig resolveContextConfig(
   final autoCompact = autoCompactEnv != null
       ? (envBool(autoCompactEnv) ?? true)
       : (section?.autoCompact ?? true);
+  final lazyTools = enumFromName(
+    LazyToolsMode.values,
+    (env['GLUE_LAZY_TOOLS'] ?? section?.lazyTools)?.trim().toLowerCase(),
+    fallback: LazyToolsMode.auto,
+  );
+  final skillPromptMode = enumFromName(
+    SkillPromptMode.values,
+    (env['GLUE_SKILL_PROMPT_MODE'] ?? section?.skillPromptMode)
+        ?.trim()
+        .toLowerCase(),
+    fallback: SkillPromptMode.auto,
+  );
+  final rawThreshold = section?.compactSkillThreshold;
+  final compactSkillThreshold = (rawThreshold != null && rawThreshold >= 0)
+      ? rawThreshold
+      : ContextConfig.defaultCompactSkillThreshold;
 
   return ContextConfig(
     autoCompact: autoCompact,
@@ -263,6 +279,9 @@ ContextConfig resolveContextConfig(
         section?.toolOutputMaxChars ?? ContextConfig.defaultToolOutputMaxChars,
     toolOutputMaxLines:
         section?.toolOutputMaxLines ?? ContextConfig.defaultToolOutputMaxLines,
+    lazyTools: lazyTools,
+    skillPromptMode: skillPromptMode,
+    compactSkillThreshold: compactSkillThreshold,
   );
 }
 

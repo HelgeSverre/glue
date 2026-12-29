@@ -197,6 +197,36 @@
             </div>
           </div>
 
+          <div id="ctxBreakdownSection" class="stats-section ctx-breakdown-section">
+            <div class="stats-subhead">
+              <span class="stats-subhead-title">Context breakdown</span>
+              <button id="quickContextBtn" class="mono link-btn" type="button" title="Show full context breakdown (/context)">/context</button>
+            </div>
+            <dl class="ctx-breakdown-grid">
+              <div class="ctx-bd-row">
+                <dt>System</dt>
+                <dd id="statBdSystem" class="stats-val dim num">—</dd>
+              </div>
+              <div class="ctx-bd-row">
+                <dt>Guidance</dt>
+                <dd id="statBdGuidance" class="stats-val dim num">—</dd>
+              </div>
+              <div class="ctx-bd-row">
+                <dt>Skills</dt>
+                <dd id="statBdSkills" class="stats-val dim num">—</dd>
+              </div>
+              <div class="ctx-bd-row">
+                <dt>Tools</dt>
+                <dd id="statBdTools" class="stats-val dim num">—</dd>
+              </div>
+              <div class="ctx-bd-row">
+                <dt>Chat</dt>
+                <dd id="statBdChat" class="stats-val num">—</dd>
+              </div>
+            </dl>
+            <div id="statBdSaved" class="ctx-breakdown-note num hidden"></div>
+          </div>
+
           <div class="stats-section">
             <div class="stats-row"><span class="stats-key">Input / Out</span><span id="statTok" class="stats-val num">0 · 0</span></div>
             <div class="stats-row"><span class="stats-key">Cache read</span><span id="statCache" class="stats-val ok num">0</span></div>

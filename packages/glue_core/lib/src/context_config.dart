@@ -7,6 +7,27 @@ library;
 
 import 'package:glue_core/src/message.dart';
 
+/// Controls how optional/MCP tool schemas are exposed to the LLM.
+///
+/// - [auto] (default): MCP tools are always routed through the cache-safe
+///   `tool_search` + `call_tool` catalog (so async MCP connections never mutate
+///   `tools[]` or bloat context); heavy optional built-ins (`web_browser`,
+///   `web_search`, `web_fetch`) are deferred automatically on models with
+///   context windows ≤ 64K tokens (e.g. local Malm/Ollama models).
+/// - [always]: defer both MCP tools and optional web built-ins on all models.
+/// - [never]: register all built-in and MCP tool schemas eagerly (legacy mode).
+enum LazyToolsMode { auto, always, never }
+
+/// Controls how discovered Agent Skills are indexed into the system prompt.
+///
+/// - [auto] (default): inline full `<available_skills>` XML when there are
+///   `<= compactSkillThreshold` visible skills (12 by default), and switch to
+///   a compact tiered index (1-line project summaries + dense global name list
+///   backed by `skill(query: ...)`) above that threshold.
+/// - [compact]: always use the compact tiered index.
+/// - [full]: always emit full `<available_skills>` XML for every skill.
+enum SkillPromptMode { auto, compact, full }
+
 /// User-facing configuration for Glue's context-window management and
 /// compaction pipeline.
 ///
@@ -29,6 +50,9 @@ class ContextConfig {
     this.compactionModel,
     this.toolOutputMaxChars = defaultToolOutputMaxChars,
     this.toolOutputMaxLines = defaultToolOutputMaxLines,
+    this.lazyTools = LazyToolsMode.auto,
+    this.skillPromptMode = SkillPromptMode.auto,
+    this.compactSkillThreshold = defaultCompactSkillThreshold,
   });
 
   /// Default character cap before spilling a single tool result to disk
@@ -37,6 +61,14 @@ class ContextConfig {
 
   /// Default line cap before spilling a single tool result to disk.
   static const int defaultToolOutputMaxLines = 1500;
+
+  /// Skill count threshold above which [SkillPromptMode.auto] switches from
+  /// full XML entries to the compact tiered index backed by `skill(query: ...)`.
+  static const int defaultCompactSkillThreshold = 12;
+
+  /// Context-window ceiling (in tokens) at or below which [LazyToolsMode.auto]
+  /// also defers optional web built-ins (`web_browser`, `web_search`, `web_fetch`).
+  static const int defaultSmallWindowLazyCeiling = 65536;
 
   /// Whether automatic compaction fires when context approaches the reserve
   /// threshold. Manual `/compact` always works even when `false`.
@@ -63,6 +95,15 @@ class ContextConfig {
   /// output to disk. Set `0` to disable line-based spill.
   final int toolOutputMaxLines;
 
+  /// How optional/MCP tools are exposed (`auto` | `always` | `never`).
+  final LazyToolsMode lazyTools;
+
+  /// How discovered skills are indexed into the system prompt (`auto` | `compact` | `full`).
+  final SkillPromptMode skillPromptMode;
+
+  /// Maximum visible skills inlined in full XML under [SkillPromptMode.auto].
+  final int compactSkillThreshold;
+
   ContextConfig copyWith({
     bool? autoCompact,
     int? reserveTokens,
@@ -70,6 +111,9 @@ class ContextConfig {
     String? compactionModel,
     int? toolOutputMaxChars,
     int? toolOutputMaxLines,
+    LazyToolsMode? lazyTools,
+    SkillPromptMode? skillPromptMode,
+    int? compactSkillThreshold,
   }) => ContextConfig(
     autoCompact: autoCompact ?? this.autoCompact,
     reserveTokens: reserveTokens ?? this.reserveTokens,
@@ -77,6 +121,9 @@ class ContextConfig {
     compactionModel: compactionModel ?? this.compactionModel,
     toolOutputMaxChars: toolOutputMaxChars ?? this.toolOutputMaxChars,
     toolOutputMaxLines: toolOutputMaxLines ?? this.toolOutputMaxLines,
+    lazyTools: lazyTools ?? this.lazyTools,
+    skillPromptMode: skillPromptMode ?? this.skillPromptMode,
+    compactSkillThreshold: compactSkillThreshold ?? this.compactSkillThreshold,
   );
 }
 

@@ -3197,6 +3197,29 @@ class ContextSectionConfigMapper extends ClassMapperBase<ContextSectionConfig> {
     key: r'tool_output_max_lines',
     opt: true,
   );
+  static String? _$lazyTools(ContextSectionConfig v) => v.lazyTools;
+  static const Field<ContextSectionConfig, String> _f$lazyTools = Field(
+    'lazyTools',
+    _$lazyTools,
+    key: r'lazy_tools',
+    opt: true,
+  );
+  static String? _$skillPromptMode(ContextSectionConfig v) => v.skillPromptMode;
+  static const Field<ContextSectionConfig, String> _f$skillPromptMode = Field(
+    'skillPromptMode',
+    _$skillPromptMode,
+    key: r'skill_prompt_mode',
+    opt: true,
+  );
+  static int? _$compactSkillThreshold(ContextSectionConfig v) =>
+      v.compactSkillThreshold;
+  static const Field<ContextSectionConfig, int> _f$compactSkillThreshold =
+      Field(
+        'compactSkillThreshold',
+        _$compactSkillThreshold,
+        key: r'compact_skill_threshold',
+        opt: true,
+      );
 
   @override
   final MappableFields<ContextSectionConfig> fields = const {
@@ -3206,6 +3229,9 @@ class ContextSectionConfigMapper extends ClassMapperBase<ContextSectionConfig> {
     #compactionModel: _f$compactionModel,
     #toolOutputMaxChars: _f$toolOutputMaxChars,
     #toolOutputMaxLines: _f$toolOutputMaxLines,
+    #lazyTools: _f$lazyTools,
+    #skillPromptMode: _f$skillPromptMode,
+    #compactSkillThreshold: _f$compactSkillThreshold,
   };
 
   static ContextSectionConfig _instantiate(DecodingData data) {
@@ -3216,6 +3242,9 @@ class ContextSectionConfigMapper extends ClassMapperBase<ContextSectionConfig> {
       compactionModel: data.dec(_f$compactionModel),
       toolOutputMaxChars: data.dec(_f$toolOutputMaxChars),
       toolOutputMaxLines: data.dec(_f$toolOutputMaxLines),
+      lazyTools: data.dec(_f$lazyTools),
+      skillPromptMode: data.dec(_f$skillPromptMode),
+      compactSkillThreshold: data.dec(_f$compactSkillThreshold),
     );
   }
 
@@ -3296,6 +3325,9 @@ abstract class ContextSectionConfigCopyWith<
     String? compactionModel,
     int? toolOutputMaxChars,
     int? toolOutputMaxLines,
+    String? lazyTools,
+    String? skillPromptMode,
+    int? compactSkillThreshold,
   });
   ContextSectionConfigCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -3318,6 +3350,9 @@ class _ContextSectionConfigCopyWithImpl<$R, $Out>
     Object? compactionModel = $none,
     Object? toolOutputMaxChars = $none,
     Object? toolOutputMaxLines = $none,
+    Object? lazyTools = $none,
+    Object? skillPromptMode = $none,
+    Object? compactSkillThreshold = $none,
   }) => $apply(
     FieldCopyWithData({
       if (autoCompact != $none) #autoCompact: autoCompact,
@@ -3326,6 +3361,10 @@ class _ContextSectionConfigCopyWithImpl<$R, $Out>
       if (compactionModel != $none) #compactionModel: compactionModel,
       if (toolOutputMaxChars != $none) #toolOutputMaxChars: toolOutputMaxChars,
       if (toolOutputMaxLines != $none) #toolOutputMaxLines: toolOutputMaxLines,
+      if (lazyTools != $none) #lazyTools: lazyTools,
+      if (skillPromptMode != $none) #skillPromptMode: skillPromptMode,
+      if (compactSkillThreshold != $none)
+        #compactSkillThreshold: compactSkillThreshold,
     }),
   );
   @override
@@ -3341,6 +3380,12 @@ class _ContextSectionConfigCopyWithImpl<$R, $Out>
     toolOutputMaxLines: data.get(
       #toolOutputMaxLines,
       or: $value.toolOutputMaxLines,
+    ),
+    lazyTools: data.get(#lazyTools, or: $value.lazyTools),
+    skillPromptMode: data.get(#skillPromptMode, or: $value.skillPromptMode),
+    compactSkillThreshold: data.get(
+      #compactSkillThreshold,
+      or: $value.compactSkillThreshold,
     ),
   );
 

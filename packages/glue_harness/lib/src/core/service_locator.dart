@@ -20,6 +20,7 @@ import 'package:glue_harness/src/skills/skill_runtime.dart';
 import 'package:glue_harness/src/skills/skill_tool.dart';
 import 'package:glue_harness/src/storage/config_store.dart';
 import 'package:glue_harness/src/storage/session_store.dart';
+import 'package:glue_harness/src/tools/deferred_tool_catalog.dart';
 import 'package:glue_harness/src/tools/subagent_tools.dart';
 import 'package:glue_harness/src/tools/web_browser_tool.dart';
 import 'package:glue_harness/src/tools/web_fetch_tool.dart';
@@ -54,10 +55,52 @@ class ServiceLocator {
       environment: resolvedEnv,
     );
 
-    final systemPrompt = Prompts.build(
+    final activeModelDef = config
+        .catalogData
+        .providers[config.activeModel.providerId]
+        ?.models[config.activeModel.modelId];
+
+    final lazyToolsMode = config.contextConfig.lazyTools;
+    final useDeferredCatalog = lazyToolsMode != LazyToolsMode.never;
+    final catalogWindow = activeModelDef?.contextWindow;
+    final deferHeavyBuiltins =
+        lazyToolsMode == LazyToolsMode.always ||
+        (lazyToolsMode == LazyToolsMode.auto &&
+            catalogWindow != null &&
+            catalogWindow <= ContextConfig.defaultSmallWindowLazyCeiling);
+
+    final enabledMcpServerIds =
+        config.mcp.servers
+            .where((s) => s.enabled)
+            .map((s) => s.id)
+            .toList(growable: false)
+          ..sort();
+
+    final deferredToolHints = <String>[
+      if (deferHeavyBuiltins) ...['web_search', 'web_fetch', 'web_browser'],
+      if (useDeferredCatalog)
+        for (final id in enabledMcpServerIds) 'mcp:$id',
+    ];
+
+    final promptResult = Prompts.buildDetailed(
       cwd: resolvedEnv.cwd,
       homeDir: resolvedEnv.home,
       skills: skillRuntime.list(),
+      skillPromptMode: config.contextConfig.skillPromptMode,
+      compactSkillThreshold: config.contextConfig.compactSkillThreshold,
+      deferredToolHints: deferredToolHints,
+    );
+    final systemPrompt = promptResult.prompt;
+
+    // Slimmer prompt for subagents: omits `<available_skills>` so spawned
+    // read-only subagents don't pay the parent's skill index overhead.
+    final subagentSystemPrompt = Prompts.build(
+      cwd: resolvedEnv.cwd,
+      homeDir: resolvedEnv.home,
+      skills: const [],
+      deferredToolHints: deferHeavyBuiltins
+          ? const ['web_search', 'web_fetch', 'web_browser']
+          : const [],
     );
 
     final debugController = DebugController(
@@ -181,17 +224,35 @@ class ServiceLocator {
       },
     );
 
+    final deferredTools = DeferredToolCatalog();
+    final webFetchTool = WebFetchTool(
+      config.webConfig.fetch,
+      pdfConfig: config.webConfig.pdf,
+      httpClient: mkHttp('fetch.web'),
+    );
+    final webSearchTool = WebSearchTool.lazy(getSearchRouter);
+    final webBrowserTool = WebBrowserTool.lazy(getBrowserManager);
+
     final tools = <String, Tool>{
       ...buildCoreTools(workspace: workspace, executor: executor),
-      'web_fetch': WebFetchTool(
-        config.webConfig.fetch,
-        pdfConfig: config.webConfig.pdf,
-        httpClient: mkHttp('fetch.web'),
-      ),
-      'web_search': WebSearchTool.lazy(getSearchRouter),
-      'web_browser': WebBrowserTool.lazy(getBrowserManager),
+      if (!deferHeavyBuiltins) ...{
+        'web_fetch': webFetchTool,
+        'web_search': webSearchTool,
+        'web_browser': webBrowserTool,
+      },
       'skill': SkillTool(skillRuntime),
     };
+
+    if (deferHeavyBuiltins) {
+      deferredTools.registerAll([webFetchTool, webSearchTool, webBrowserTool]);
+    }
+    if (useDeferredCatalog &&
+        (deferHeavyBuiltins ||
+            enabledMcpServerIds.isNotEmpty ||
+            lazyToolsMode == LazyToolsMode.always)) {
+      tools['tool_search'] = ToolSearchTool(deferredTools);
+      tools['call_tool'] = CallTool(deferredTools);
+    }
 
     final agent = AgentCore(
       llm: llm,
@@ -214,10 +275,6 @@ class ServiceLocator {
     // chat-only mode and queue a one-shot notice so the user knows.
     // Uncatalogued models fall through to the runtime catch in
     // AgentCore (ToolsNotSupportedException → same end state).
-    final activeModelDef = config
-        .catalogData
-        .providers[config.activeModel.providerId]
-        ?.models[config.activeModel.modelId];
 
     // Wire durable context-window management onto the agent. Uses cache-safe
     // in-place compaction on the active model by default, with an optional
@@ -284,17 +341,24 @@ class ServiceLocator {
       tools: tools,
       configProvider: () => config,
       systemPrompt: systemPrompt,
+      subagentSystemPrompt: subagentSystemPrompt,
+      deferredTools: deferredTools,
       obs: obs,
     );
     tools['spawn_subagent'] = SpawnSubagentTool(manager);
     tools['spawn_parallel_subagents'] = SpawnParallelSubagentsTool(manager);
 
-    // MCP pool — eager non-blocking connect. As each server completes
-    // its handshake the pool emits a connected event; we mutate the
-    // agent's tools map so subsequent turns see the new entries.
-    // Native names are reserved (the snapshot is taken now, before the
-    // pool subscribes, so MCP tools never overwrite a built-in).
-    final reservedNames = tools.keys.toSet();
+    // MCP pool — eager non-blocking connect. When `useDeferredCatalog` is on
+    // (default), connected MCP tools populate [deferredTools] instead of
+    // mutating `agent.tools` so top-level `tools[]` stays static and prefix
+    // caches remain warm. Under `lazy_tools: never`, preserves legacy eager
+    // registration directly into `agent.tools`.
+    final reservedNames = {
+      ...tools.keys,
+      ...deferredTools.all.map((t) => t.name),
+      'tool_search',
+      'call_tool',
+    };
     final mcpPool = McpClientPool(
       config: config.mcp,
       credentials: config.credentials,
@@ -305,23 +369,56 @@ class ServiceLocator {
         case McpPoolServerConnectedEvent(:final serverId):
           final server = mcpPool.server(serverId);
           if (server == null) return;
-          for (final tool in server.tools) {
-            tools[tool.name] = tool;
-          }
-        case McpPoolServerDisconnectedEvent(:final serverId):
-          tools.removeWhere((_, t) => t is McpTool && t.serverId == serverId);
-        case McpPoolToolListChangedEvent(:final serverId):
-          final server = mcpPool.server(serverId);
-          tools.removeWhere((_, t) => t is McpTool && t.serverId == serverId);
-          if (server != null) {
+          if (useDeferredCatalog) {
+            deferredTools.registerAll(server.tools);
+            if (server.tools.isNotEmpty) {
+              tools.putIfAbsent(
+                'tool_search',
+                () => ToolSearchTool(deferredTools),
+              );
+              tools.putIfAbsent('call_tool', () => CallTool(deferredTools));
+            }
+          } else {
             for (final tool in server.tools) {
               tools[tool.name] = tool;
+            }
+          }
+        case McpPoolServerDisconnectedEvent(:final serverId):
+          if (useDeferredCatalog) {
+            deferredTools.removeWhere(
+              (_, t) => t is McpTool && t.serverId == serverId,
+            );
+          } else {
+            tools.removeWhere((_, t) => t is McpTool && t.serverId == serverId);
+          }
+        case McpPoolToolListChangedEvent(:final serverId):
+          final server = mcpPool.server(serverId);
+          if (useDeferredCatalog) {
+            deferredTools.removeWhere(
+              (_, t) => t is McpTool && t.serverId == serverId,
+            );
+            if (server != null) {
+              deferredTools.registerAll(server.tools);
+              if (server.tools.isNotEmpty) {
+                tools.putIfAbsent(
+                  'tool_search',
+                  () => ToolSearchTool(deferredTools),
+                );
+                tools.putIfAbsent('call_tool', () => CallTool(deferredTools));
+              }
+            }
+          } else {
+            tools.removeWhere((_, t) => t is McpTool && t.serverId == serverId);
+            if (server != null) {
+              for (final tool in server.tools) {
+                tools[tool.name] = tool;
+              }
             }
           }
         case McpPoolServerErrorEvent():
         case McpPoolServerAuthRequiredEvent():
           // Surface concerns — App listens to the same stream to render
-          // system messages. The harness side just keeps the tools map
+          // system messages. The harness side just keeps the tool registries
           // honest.
           break;
       }
@@ -337,6 +434,8 @@ class ServiceLocator {
       manager: manager,
       llmFactory: llmFactory,
       systemPrompt: systemPrompt,
+      promptBreakdown: promptResult,
+      deferredTools: deferredTools,
       trustedTools: configStore.trustedTools.toSet(),
       executor: executor,
       workspace: workspace,
@@ -363,6 +462,8 @@ class AppServices {
   final AgentManager manager;
   final LlmClientFactory llmFactory;
   final String systemPrompt;
+  final PromptBuildResult? promptBreakdown;
+  final DeferredToolCatalog? deferredTools;
   final Set<String> trustedTools;
 
   /// Null on startup. SessionManager creates the concrete store lazily —
@@ -398,6 +499,8 @@ class AppServices {
     required this.manager,
     required this.llmFactory,
     required this.systemPrompt,
+    this.promptBreakdown,
+    this.deferredTools,
     required this.trustedTools,
     this.sessionStore,
     required this.executor,

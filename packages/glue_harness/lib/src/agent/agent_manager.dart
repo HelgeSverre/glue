@@ -8,6 +8,7 @@ import 'package:glue_harness/src/config/glue_config.dart';
 import 'package:glue_harness/src/agent/llm_factory.dart';
 import 'package:glue_harness/src/observability/observability.dart';
 import 'package:glue_harness/src/orchestrator/tool_permissions.dart';
+import 'package:glue_harness/src/tools/deferred_tool_catalog.dart';
 import 'package:glue_harness/src/tools/subagent_tools.dart';
 
 /// Signature for persisting subagent activity onto the parent session log.
@@ -57,6 +58,16 @@ class AgentManager {
   GlueConfig Function() configProvider;
   final LlmClientFactory Function(GlueConfig)? llmFactoryProvider;
   final String systemPrompt;
+
+  /// Optional slimmed system prompt for subagents (e.g. omitting the parent's
+  /// `<available_skills>` index). Falls back to [systemPrompt] when null.
+  final String? subagentSystemPrompt;
+
+  /// Optional shared deferred tool catalog so subagents can still discover
+  /// and invoke read-only allowlisted tools (like `web_search`/`web_fetch`)
+  /// when those built-ins are deferred on smaller context windows.
+  final DeferredToolCatalog? deferredTools;
+
   final Set<String> allowedSubagentTools;
   final Observability? obs;
 
@@ -92,6 +103,8 @@ class AgentManager {
     required this.configProvider,
     this.llmFactoryProvider,
     required this.systemPrompt,
+    this.subagentSystemPrompt,
+    this.deferredTools,
     Set<String>? allowedSubagentTools,
     this.obs,
     this.onPersistEvent,
@@ -133,11 +146,38 @@ class AgentManager {
     final ref = modelOverride ?? config.activeModel;
     final llmFactory =
         llmFactoryProvider?.call(config) ?? LlmClientFactory(config);
-    final llm = llmFactory.createFor(ref, systemPrompt: systemPrompt);
+    final llm = llmFactory.createFor(
+      ref,
+      systemPrompt: subagentSystemPrompt ?? systemPrompt,
+    );
 
     final subagentId = _mintSubagentId();
 
-    final subagentTools = Map<String, Tool>.from(tools);
+    // Only serialize tool schemas that this subagent is actually allowed to
+    // call — prevents leaking mutating/MCP schemas into every subagent turn.
+    final subagentTools = <String, Tool>{
+      for (final entry in tools.entries)
+        if (allowedSubagentTools.contains(entry.key) &&
+            entry.key != 'tool_search' &&
+            entry.key != 'call_tool')
+          entry.key: entry.value,
+    };
+
+    bool isSafeDeferred(Tool tool) =>
+        !tool.isMutating && allowedSubagentTools.contains(tool.name);
+
+    final catalog = deferredTools;
+    final hasSafeDeferred = catalog != null && catalog.all.any(isSafeDeferred);
+    if (hasSafeDeferred) {
+      subagentTools['tool_search'] = ToolSearchTool(
+        catalog,
+        visibilityFilter: isSafeDeferred,
+      );
+      subagentTools['call_tool'] = CallTool(
+        catalog,
+        allowFilter: isSafeDeferred,
+      );
+    }
 
     // Give subagents depth-incremented spawning tools if they haven't
     // reached the maximum depth yet. The spawn tools carry this subagent's
@@ -238,10 +278,16 @@ class AgentManager {
       }
     }
 
+    final effectiveAllowlist = <String>{
+      ...allowedSubagentTools,
+      if (hasSafeDeferred) 'tool_search',
+      if (hasSafeDeferred) 'call_tool',
+    };
+
     final runner = AgentRunner(
       core: core,
       policy: ToolApprovalPolicy.allowlist,
-      allowedTools: allowedSubagentTools,
+      allowedTools: effectiveAllowlist,
       onEvent: (event) {
         _updateController.add(
           SubagentUpdate(task: task, index: index, total: total, event: event),

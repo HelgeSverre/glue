@@ -10,10 +10,11 @@ library;
 
 import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/rendering/block_renderer.dart';
+import 'package:glue/src/rendering/tool_call_display.dart';
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/web/web_diff.dart';
 
-const int _kindWidth = 9;
+const int _kindWidth = 12;
 const int _maxDiffPreviewLines = 10;
 const int _maxErrorPreviewLines = 4;
 
@@ -29,7 +30,7 @@ String renderToolCallRow(
     return '$indent${'◌'.styled.fg256(240)} ${'tool'.padRight(_kindWidth).styled.fg256(252)} ${'???'.styled.fg256(240)}';
   }
 
-  final (kind, rawArg, linkKind, linkTarget) = _extractToolDisplay(state);
+  final (kind, rawArg, linkKind, linkTarget) = extractToolDisplay(state);
   final cleanArg = stripControlChars(rawArg)
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
@@ -144,179 +145,6 @@ String renderToolCallGroupBlock(
 }
 
 // ---------------------------------------------------------------------------
-// Per-tool display extraction (covers all 12 built-in + MCP tools)
-// ---------------------------------------------------------------------------
-
-enum _LinkKind { none, file, url }
-
-(String kind, String arg, _LinkKind linkKind, String? linkTarget)
-_extractToolDisplay(ToolCallRenderState state) {
-  final args = state.args ?? const <String, dynamic>{};
-  final meta = state.resultMetadata;
-
-  if (state.phase == ToolCallPhase.preparing && args.isEmpty) {
-    return (
-      _shortKindName(state.name, meta),
-      '(preparing…)',
-      _LinkKind.none,
-      null,
-    );
-  }
-
-  // MCP tools (`<serverId>__<bareName>` or `mcp.server_id` metadata).
-  final mcpServer = meta['mcp.server_id'] as String?;
-  final mcpTool = meta['mcp.tool'] as String?;
-  if (mcpServer != null && mcpTool != null) {
-    final argSnippet = _compactArgs(args);
-    final label = argSnippet.isEmpty
-        ? '$mcpServer · $mcpTool'
-        : '$mcpServer · $mcpTool  $argSnippet';
-    return ('mcp', label, _LinkKind.none, null);
-  }
-  final splitIdx = state.name.indexOf('__');
-  if (splitIdx > 0 && splitIdx < state.name.length - 2) {
-    final server = state.name.substring(0, splitIdx);
-    final tool = state.name.substring(splitIdx + 2);
-    final argSnippet = _compactArgs(args);
-    final label = argSnippet.isEmpty
-        ? '$server · $tool'
-        : '$server · $tool  $argSnippet';
-    return ('mcp', label, _LinkKind.none, null);
-  }
-
-  switch (state.name) {
-    case 'read_file':
-      final path = (args['path'] ?? meta['path'] ?? '').toString();
-      return (
-        'read',
-        path,
-        path.isNotEmpty ? _LinkKind.file : _LinkKind.none,
-        path,
-      );
-
-    case 'list_directory':
-      final path = (args['path'] ?? meta['path'] ?? '.').toString();
-      return (
-        'list',
-        path,
-        path.isNotEmpty ? _LinkKind.file : _LinkKind.none,
-        path,
-      );
-
-    case 'edit_file':
-      final path = (args['path'] ?? meta['path'] ?? '').toString();
-      return (
-        'edit',
-        path,
-        path.isNotEmpty ? _LinkKind.file : _LinkKind.none,
-        path,
-      );
-
-    case 'write_file':
-      final path = (args['path'] ?? meta['path'] ?? '').toString();
-      return (
-        'write',
-        path,
-        path.isNotEmpty ? _LinkKind.file : _LinkKind.none,
-        path,
-      );
-
-    case 'bash':
-      final cmd = (args['command'] ?? meta['command'] ?? '').toString();
-      return ('bash', cmd, _LinkKind.none, null);
-
-    case 'grep':
-      final pattern = (args['pattern'] ?? meta['pattern'] ?? '').toString();
-      final dir = (args['path'] ?? meta['path'] ?? '').toString();
-      final display = dir.isNotEmpty && dir != '.'
-          ? '"$pattern" in $dir'
-          : '"$pattern"';
-      return ('grep', display, _LinkKind.none, null);
-
-    case 'web_search':
-      final query = (args['query'] ?? meta['query'] ?? '').toString();
-      return ('search', '"$query"', _LinkKind.none, null);
-
-    case 'web_fetch':
-      final url = (args['url'] ?? meta['url'] ?? '').toString();
-      return (
-        'fetch',
-        url,
-        url.isNotEmpty ? _LinkKind.url : _LinkKind.none,
-        url,
-      );
-
-    case 'web_browser':
-      final action = (args['action'] ?? meta['action'] ?? '').toString();
-      final target = (args['url'] ?? args['selector'] ?? args['text'] ?? '')
-          .toString();
-      final display = target.isEmpty ? action : '$action  $target';
-      final isUrl = args['url'] is String && (args['url'] as String).isNotEmpty;
-      return (
-        'browser',
-        display,
-        isUrl ? _LinkKind.url : _LinkKind.none,
-        isUrl ? target : null,
-      );
-
-    case 'skill':
-      final name = (args['name'] ?? meta['skill_name'] ?? '').toString();
-      return ('skill', name.isEmpty ? '(list)' : name, _LinkKind.none, null);
-
-    case 'spawn_subagent':
-      final task = (args['task'] ?? meta['task'] ?? '').toString();
-      return ('subagent', task, _LinkKind.none, null);
-
-    case 'spawn_parallel_subagents':
-      final tasks = args['tasks'];
-      final label = tasks is List && tasks.isNotEmpty
-          ? '${tasks.first}'
-          : '${meta['task_count'] ?? ''} tasks'.trim();
-      return ('subagent', label, _LinkKind.none, null);
-
-    default:
-      final path = args['path']?.toString();
-      if (path != null && path.isNotEmpty && args.length == 1) {
-        return (state.name, path, _LinkKind.file, path);
-      }
-      final url = args['url']?.toString();
-      if (url != null && url.isNotEmpty && args.length == 1) {
-        return (state.name, url, _LinkKind.url, url);
-      }
-      return (state.name, _compactArgs(args), _LinkKind.none, null);
-  }
-}
-
-String _shortKindName(String name, Map<String, dynamic> meta) {
-  if (meta.containsKey('mcp.server_id') || name.contains('__')) return 'mcp';
-  return switch (name) {
-    'read_file' => 'read',
-    'list_directory' => 'list',
-    'edit_file' => 'edit',
-    'write_file' => 'write',
-    'web_search' => 'search',
-    'web_fetch' => 'fetch',
-    'web_browser' => 'browser',
-    'spawn_subagent' || 'spawn_parallel_subagents' => 'subagent',
-    _ => name,
-  };
-}
-
-String _compactArgs(Map<String, dynamic> args) {
-  if (args.isEmpty) return '';
-  return args.entries
-      .take(3)
-      .map((e) {
-        final v = stripControlChars('${e.value}')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim();
-        final clipped = v.length > 48 ? '${v.substring(0, 47)}…' : v;
-        return '${e.key}=$clipped';
-      })
-      .join(', ');
-}
-
-// ---------------------------------------------------------------------------
 // Phase icon & right-hand metadata formatting
 // ---------------------------------------------------------------------------
 
@@ -363,7 +191,8 @@ _formatPhaseAndMeta(
 }
 
 (String icon, String meta, bool isError, bool isWarn, bool isActive)
-_formatSettledMeta(ToolCallRenderState state, {required bool ok}) {
+_formatSettledMeta(ToolCallRenderState rawState, {required bool ok}) {
+  final state = unwrapCallToolState(rawState);
   final icon = ok
       ? '✓'.styled.fg256(78).toString()
       : '✗'.styled.fg256(203).toString();
@@ -509,11 +338,24 @@ _formatSettledMeta(ToolCallRenderState state, {required bool ok}) {
         }
       }
 
+    case 'tool_search':
+      if (!ok) {
+        parts.add(_shortErrorReason(state.resultContent) ?? 'failed');
+      } else {
+        final count = meta['match_count'] as int?;
+        if (count != null) {
+          parts.add('$count ${count == 1 ? 'match' : 'matches'}');
+        }
+      }
+
     case 'skill':
       if (!ok) {
         parts.add('not found');
       } else if (meta['skill_name'] != null) {
         parts.add('activated');
+      } else if (meta['match_count'] is int) {
+        final c = meta['match_count'] as int;
+        parts.add('$c ${c == 1 ? 'match' : 'matches'}');
       } else if (meta['skill_count'] is int) {
         final c = meta['skill_count'] as int;
         parts.add('$c ${c == 1 ? 'skill' : 'skills'}');
@@ -532,7 +374,8 @@ _formatSettledMeta(ToolCallRenderState state, {required bool ok}) {
         parts.add(_shortErrorReason(state.resultContent) ?? 'failed');
       } else {
         final content = state.resultContent;
-        if (meta.containsKey('mcp.server_id') &&
+        if ((meta.containsKey('mcp.server_id') ||
+                meta.containsKey('mcp.server')) &&
             content != null &&
             content.isNotEmpty) {
           parts.add(_fmtBytes(content.length));
@@ -572,10 +415,11 @@ _formatSettledMeta(ToolCallRenderState state, {required bool ok}) {
 // ---------------------------------------------------------------------------
 
 List<String> _renderDetailLines(
-  ToolCallRenderState state, {
+  ToolCallRenderState rawState, {
   required int innerWidth,
   required String detailIndent,
 }) {
+  final state = unwrapCallToolState(rawState);
   final maxW = (innerWidth - visibleLength(detailIndent)).clamp(12, innerWidth);
   final ok = state.phase == ToolCallPhase.done && (state.resultSuccess ?? true);
 
@@ -685,12 +529,12 @@ String? _shortErrorReason(String? content) {
   return stripped.length <= 28 ? stripped : '${stripped.substring(0, 27)}…';
 }
 
-String _applyLink(String display, _LinkKind kind, String? target) {
+String _applyLink(String display, ToolLinkKind kind, String? target) {
   if (target == null || target.isEmpty) return display;
   return switch (kind) {
-    _LinkKind.file => osc8FileLink(target, display),
-    _LinkKind.url => osc8Link(target, display),
-    _LinkKind.none => display,
+    ToolLinkKind.file => osc8FileLink(target, display),
+    ToolLinkKind.url => osc8Link(target, display),
+    ToolLinkKind.none => display,
   };
 }
 

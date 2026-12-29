@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/glue.dart';
 import 'package:glue/src/commands/slash_command_context.dart';
@@ -83,6 +84,26 @@ class _NoopLlm implements LlmClient {
   Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) async* {}
 }
 
+class _SimpleTestTool extends Tool {
+  _SimpleTestTool(this._name, this._description);
+
+  final String _name;
+  final String _description;
+
+  @override
+  String get name => _name;
+
+  @override
+  String get description => _description;
+
+  @override
+  List<ToolParameter> get parameters => const [];
+
+  @override
+  Future<ToolResult> execute(Map<String, dynamic> args) async =>
+      ToolResult(content: 'ok');
+}
+
 Environment _isolatedEnv() {
   final dir = Directory.systemTemp.createTempSync('cmdfx_');
   addTearDown(() {
@@ -99,11 +120,15 @@ class _CommandTestFixture {
     SessionManager? session,
     SkillRuntime? skills,
     AgentCore? agent,
+    PromptBuildResult? promptBreakdown,
+    DeferredToolCatalog? deferredTools,
   }) : this._resolved(
          environment: environment ?? _isolatedEnv(),
          session: session,
          skills: skills,
          agent: agent,
+         promptBreakdown: promptBreakdown,
+         deferredTools: deferredTools,
        );
 
   _CommandTestFixture._resolved({
@@ -111,6 +136,8 @@ class _CommandTestFixture {
     SessionManager? session,
     SkillRuntime? skills,
     AgentCore? agent,
+    this.promptBreakdown,
+    this.deferredTools,
   }) : session = session ?? SessionManager(environment: environment),
        skills =
            skills ??
@@ -169,6 +196,8 @@ class _CommandTestFixture {
   ApprovalMode approvalMode = ApprovalMode.confirm;
   GlueConfig? config;
   LlmClientFactory? llmFactory;
+  PromptBuildResult? promptBreakdown;
+  DeferredToolCatalog? deferredTools;
 
   SlashCommandContext build({
     Iterable<SlashCommand> Function()? commandsGetter,
@@ -187,6 +216,8 @@ class _CommandTestFixture {
     editor: editor,
     mcpPool: mcpPool,
     autoApprovedTools: const <String>{},
+    promptBreakdown: promptBreakdown,
+    deferredTools: deferredTools,
     ensureSession: () {},
     backfillTitle: (_) {},
     switchModel: (_) => '',
@@ -593,6 +624,101 @@ void main() {
       final registry = createRegistry(fixture: fx);
       final result = registry.execute('/runtime')!;
       expect(result, contains('Sprite name: auto'));
+    });
+
+    test('/context reports token breakdown including lazy-context savings', () {
+      final deferred = DeferredToolCatalog()
+        ..register(
+          _SimpleTestTool('web_search', 'Search the web for documentation.'),
+        );
+      final fx = _CommandTestFixture(
+        agent: AgentCore(
+          llm: _NoopLlm(),
+          tools: {
+            'read_file': _SimpleTestTool('read_file', 'Read a file.'),
+            'tool_search': ToolSearchTool(deferred),
+            'call_tool': CallTool(deferred),
+          },
+        ),
+        promptBreakdown: const PromptBuildResult(
+          prompt: 'system',
+          baseSystemChars: 1600,
+          guidanceFiles: [GuidanceFileMetrics(label: 'AGENTS.md', chars: 800)],
+          skillsChars: 400,
+          fullSkillsXmlChars: 4400,
+          skillsIndexMode: 'compact',
+          visibleSkillCount: 25,
+          projectSkillCount: 2,
+          deferredHintChars: 160,
+          projectContextChars: 0,
+        ),
+        deferredTools: deferred,
+      );
+      final registry = createRegistry(fixture: fx);
+
+      final cmd = registry.commands.firstWhere((c) => c.name == 'context');
+      expect(
+        cmd.description,
+        'Show token breakdown across system, guidance, skills, tools, and chat',
+      );
+
+      final result = registry.execute('/context')!;
+      expect(result, contains('Context breakdown · test/model'));
+      expect(result, contains('System'));
+      expect(result, contains('Guidance'));
+      expect(result, contains('AGENTS.md'));
+      expect(result, contains('25 skills · compact index'));
+      expect(result, contains('3 eager · 1 deferred'));
+      expect(result, contains('Conversation'));
+      expect(result, contains('Lazy context saved'));
+    });
+
+    test('/tools preserves exact output format when deferredTools is null or empty', () {
+      final tools = {
+        'bash': _SimpleTestTool('bash', 'Run shell commands.'),
+        'read_file': _SimpleTestTool('read_file', 'Read a file.'),
+      };
+      final fxNull = _CommandTestFixture(
+        agent: AgentCore(llm: _NoopLlm(), tools: tools),
+      );
+      final fxEmpty = _CommandTestFixture(
+        agent: AgentCore(llm: _NoopLlm(), tools: tools),
+        deferredTools: DeferredToolCatalog(),
+      );
+
+      const expected =
+          'Registered tools (2):\n'
+          '  bash — Run shell commands.\n'
+          '  read_file — Read a file.';
+
+      expect(createRegistry(fixture: fxNull).execute('/tools'), expected);
+      expect(createRegistry(fixture: fxEmpty).execute('/tools'), expected);
+    });
+
+    test('/tools lists deferred tools grouped under Deferred tools (via tool_search)', () {
+      final deferred = DeferredToolCatalog()
+        ..registerAll([
+          _SimpleTestTool('web_search', 'Search the web.'),
+          _SimpleTestTool('github__list_issues', 'List GitHub issues.'),
+        ]);
+      final fx = _CommandTestFixture(
+        agent: AgentCore(
+          llm: _NoopLlm(),
+          tools: {'read_file': _SimpleTestTool('read_file', 'Read a file.')},
+        ),
+        deferredTools: deferred,
+      );
+
+      final result = createRegistry(fixture: fx).execute('/tools')!;
+      expect(
+        result,
+        'Registered tools (1):\n'
+        '  read_file — Read a file.\n'
+        '\n'
+        'Deferred tools (via tool_search) (2):\n'
+        '  github__list_issues — List GitHub issues.\n'
+        '  web_search — Search the web.',
+      );
     });
   });
 

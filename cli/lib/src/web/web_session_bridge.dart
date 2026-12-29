@@ -73,6 +73,7 @@ class WebSessionBridge implements WebServerDelegate {
       touchedFiles: _touchedFiles,
       usageStatsGetter: () => _sessionUsage,
       usagePayloadBuilder: _usagePayload,
+      contextBreakdownBuilder: _contextBreakdownPayload,
       ensureSessionStore: _ensureSessionStore,
       onInitialPrompt: (text) {
         if (!_sessionManager.titleInitialRequested &&
@@ -92,6 +93,7 @@ class WebSessionBridge implements WebServerDelegate {
       providerAuth: _providerAuth,
       usageStatsGetter: () => _sessionUsage,
       usagePayloadBuilder: _usagePayload,
+      contextBreakdownBuilder: _contextBreakdownPayload,
       isBusyGetter: () => _turnRunner.isBusy,
       ensureSessionStore: _ensureSessionStore,
       listSkills: listSkills,
@@ -153,6 +155,7 @@ class WebSessionBridge implements WebServerDelegate {
         _broadcast(WebNotification.turnCompacted, {
           'summary': summary,
           'usage': _usagePayload(),
+          'contextBreakdown': _contextBreakdownPayload(),
         });
       };
     }
@@ -257,6 +260,7 @@ class WebSessionBridge implements WebServerDelegate {
       },
       'sessions': _serializedSessions(),
       'usage': _usagePayload(),
+      'contextBreakdown': _contextBreakdownPayload(),
       'activeSessionId': _sessionManager.currentSessionId?.value,
       'messages': List<Map<String, Object?>>.from(_liveMessages),
       'touchedFiles': List<String>.from(_touchedFiles),
@@ -329,6 +333,7 @@ class WebSessionBridge implements WebServerDelegate {
 
     final sessions = _serializedSessions();
     final usage = _usagePayload();
+    final contextBreakdown = _contextBreakdownPayload();
     final sessionId = _sessionManager.currentSessionId?.value;
     _broadcast(WebNotification.turnNotice, {
       'message': message,
@@ -338,6 +343,7 @@ class WebSessionBridge implements WebServerDelegate {
       'sessionId': sessionId,
       'sessions': sessions,
       'usage': usage,
+      'contextBreakdown': contextBreakdown,
     });
 
     return {
@@ -349,6 +355,7 @@ class WebSessionBridge implements WebServerDelegate {
       'sessionId': sessionId,
       'sessions': sessions,
       'usage': usage,
+      'contextBreakdown': contextBreakdown,
     };
   }
 
@@ -372,12 +379,19 @@ class WebSessionBridge implements WebServerDelegate {
 
     final sessions = _serializedSessions();
     final usage = _usagePayload();
+    final contextBreakdown = _contextBreakdownPayload();
     _broadcast(WebNotification.sessionUpdated, {
       'sessionId': null,
       'sessions': sessions,
       'usage': usage,
+      'contextBreakdown': contextBreakdown,
     });
-    return {'sessionId': null, 'usage': usage, 'sessions': sessions};
+    return {
+      'sessionId': null,
+      'usage': usage,
+      'contextBreakdown': contextBreakdown,
+      'sessions': sessions,
+    };
   }
 
   Map<String, Object?> _handleSessionLoad(Map<String, Object?> params) {
@@ -458,6 +472,7 @@ class WebSessionBridge implements WebServerDelegate {
       'providerConnected': _providerAuth.isActiveProviderConnected(),
       'messages': List<Map<String, Object?>>.from(_liveMessages),
       'usage': _usagePayload(),
+      'contextBreakdown': _contextBreakdownPayload(),
       'touchedFiles': List<String>.from(_touchedFiles),
     };
   }
@@ -492,8 +507,17 @@ class WebSessionBridge implements WebServerDelegate {
       dir.deleteSync(recursive: true);
     }
     final sessions = _serializedSessions();
-    _broadcast(WebNotification.sessionUpdated, {'sessions': sessions});
-    return {'deleted': true, 'sessions': sessions};
+    final contextBreakdown = _contextBreakdownPayload();
+    _broadcast(WebNotification.sessionUpdated, {
+      'sessions': sessions,
+      'usage': _usagePayload(),
+      'contextBreakdown': contextBreakdown,
+    });
+    return {
+      'deleted': true,
+      'sessions': sessions,
+      'contextBreakdown': contextBreakdown,
+    };
   }
 
   Future<Map<String, Object?>> _handleSessionRename(
@@ -579,6 +603,9 @@ class WebSessionBridge implements WebServerDelegate {
     agent: services.agent,
     config: _config,
   );
+
+  Map<String, Object?> _contextBreakdownPayload() =>
+      serializeContextBreakdown(services: services, config: _config);
 }
 
 /// Thin per-WebSocket adapter that attaches and detaches one client notifier

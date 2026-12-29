@@ -1,6 +1,7 @@
 import 'package:glue/src/app/tool_call_ui.dart';
 import 'package:glue/src/rendering/block_renderer.dart';
 import 'package:glue_core/glue_core.dart';
+import 'package:glue_harness/glue_harness.dart';
 import 'package:test/test.dart';
 
 const _id = ToolCallId('tc-1');
@@ -166,4 +167,81 @@ void main() {
       expect(rendered.resultMetadata['exit_code'], 1);
     });
   });
+
+  group('describeToolApproval', () {
+    test('unwraps call_tool to effective target name and inner arguments', () {
+      final catalog = DeferredToolCatalog()
+        ..register(
+          _ApprovalStubTool('github__create_issue', ToolTrust.command),
+        );
+      final gate = PermissionGate(
+        approvalMode: ApprovalMode.confirm,
+        trustedTools: const {},
+        tools: {
+          'bash': _ApprovalStubTool('bash', ToolTrust.command),
+          'call_tool': CallTool(catalog),
+        },
+        cwd: '/tmp/project',
+      );
+
+      final deferredPrompt = describeToolApproval(
+        ToolCall(
+          id: const ToolCallId('tc-1'),
+          name: 'call_tool',
+          arguments: const {
+            'name': 'github__create_issue',
+            'arguments': {'title': 'Fix bug', 'repo': 'glue'},
+          },
+        ),
+        gate,
+      );
+      expect(deferredPrompt.toolName, 'github__create_issue');
+      expect(deferredPrompt.bodyLines, ['title: Fix bug', 'repo: glue']);
+
+      final emptyDeferred = describeToolApproval(
+        ToolCall(
+          id: const ToolCallId('tc-2'),
+          name: 'call_tool',
+          arguments: const {'name': 'github__create_issue'},
+        ),
+        gate,
+      );
+      expect(emptyDeferred.toolName, 'github__create_issue');
+      expect(emptyDeferred.bodyLines, ['(no arguments)']);
+
+      final directPrompt = describeToolApproval(
+        ToolCall(
+          id: const ToolCallId('tc-3'),
+          name: 'bash',
+          arguments: const {'command': 'dart test'},
+        ),
+        gate,
+      );
+      expect(directPrompt.toolName, 'bash');
+      expect(directPrompt.bodyLines, ['command: dart test']);
+    });
+  });
+}
+
+class _ApprovalStubTool extends Tool {
+  _ApprovalStubTool(this._name, this._trust);
+
+  final String _name;
+  final ToolTrust _trust;
+
+  @override
+  String get name => _name;
+
+  @override
+  String get description => 'stub';
+
+  @override
+  ToolTrust get trust => _trust;
+
+  @override
+  List<ToolParameter> get parameters => const [];
+
+  @override
+  Future<ToolResult> execute(Map<String, dynamic> args) async =>
+      ToolResult(content: 'ok');
 }

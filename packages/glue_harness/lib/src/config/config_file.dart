@@ -266,6 +266,9 @@ class ContextSectionConfig with ContextSectionConfigMappable {
   final String? compactionModel;
   final int? toolOutputMaxChars;
   final int? toolOutputMaxLines;
+  final String? lazyTools;
+  final String? skillPromptMode;
+  final int? compactSkillThreshold;
 
   const ContextSectionConfig({
     this.autoCompact,
@@ -274,5 +277,8 @@ class ContextSectionConfig with ContextSectionConfigMappable {
     this.compactionModel,
     this.toolOutputMaxChars,
     this.toolOutputMaxLines,
+    this.lazyTools,
+    this.skillPromptMode,
+    this.compactSkillThreshold,
   });
 }

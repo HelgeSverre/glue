@@ -36,6 +36,8 @@ class SlashCommandContext {
     required this.editor,
     required this.mcpPool,
     required this.autoApprovedTools,
+    this.promptBreakdown,
+    this.deferredTools,
     required this.ensureSession,
     required this.backfillTitle,
     ConversationSessionResumeResult Function(SessionMeta meta)? resumeSession,
@@ -106,6 +108,14 @@ class SlashCommandContext {
   /// Live reference to the auto-approved tool name set. Contents may be
   /// mutated by approval flows; readers see the current set on each access.
   final Set<String> autoApprovedTools;
+
+  /// Per-section prompt breakdown metrics from [Prompts.buildDetailed], used
+  /// by `/context` to attribute system prompt, guidance, and skill overhead.
+  final PromptBuildResult? promptBreakdown;
+
+  /// Live catalog of deferred built-in and MCP tools behind `tool_search` /
+  /// `call_tool`, used by `/tools` and `/context`.
+  final DeferredToolCatalog? deferredTools;
 
   /// Ensures the current session has a backing store (creates one if needed).
   /// Commands that log events or persist state should call this before

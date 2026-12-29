@@ -62,6 +62,35 @@ class _FakeDeviceAuthAdapter extends ProviderAdapter {
   );
 }
 
+class _FakeMutatingDeferredTool extends Tool {
+  _FakeMutatingDeferredTool(this.name);
+
+  @override
+  final String name;
+
+  @override
+  String get description => 'Fake mutating deferred tool for permission tests.';
+
+  @override
+  ToolTrust get trust => ToolTrust.command;
+
+  @override
+  List<ToolParameter> get parameters => const [
+    ToolParameter(name: 'command', type: 'string', description: 'Command'),
+  ];
+
+  Map<String, dynamic>? lastArgs;
+
+  @override
+  Future<ToolResult> execute(Map<String, dynamic> args) async {
+    lastArgs = args;
+    return ToolResult(
+      content: 'ran ${args['command'] ?? ''}',
+      summary: 'deployed',
+    );
+  }
+}
+
 Future<(AppServices, Directory)> _createTestServices({
   Map<String, String> envVars = const {},
 }) async {
@@ -96,6 +125,43 @@ void main() {
       expect(diff.any((l) => l['t'] == 'del' && l['s'] == '-old line'), isTrue);
       expect(diff.any((l) => l['t'] == 'add' && l['s'] == '+new line'), isTrue);
       expect(diff.any((l) => l['t'] == 'ctx' && l['s'] == ' line1'), isTrue);
+    });
+
+    test('formatToolSummary formats tool_search and unwraps call_tool', () {
+      expect(
+        formatToolSummary('tool_search', {'query': 'github issue'}),
+        '"github issue"',
+      );
+      expect(
+        formatToolSummary('tool_search', {
+          'query': 'issue',
+          'server': 'github',
+        }),
+        '"issue" · mcp:github',
+      );
+      expect(
+        formatToolSummary('tool_search', {'server': 'linear'}),
+        'mcp:linear',
+      );
+      expect(formatToolSummary('tool_search', const {}), 'list deferred tools');
+      expect(
+        formatToolSummary('call_tool', {
+          'name': 'web_fetch',
+          'arguments': {'url': 'https://dart.dev'},
+        }),
+        'web_fetch · https://dart.dev',
+      );
+      expect(
+        formatToolSummary('call_tool', {'name': 'github__list_repos'}),
+        'github__list_repos',
+      );
+      expect(
+        extractToolFilePath('call_tool', {
+          'name': 'edit_file',
+          'arguments': {'path': '/repo/lib/main.dart'},
+        }, cwd: '/repo'),
+        'lib/main.dart',
+      );
     });
   });
 
@@ -622,6 +688,200 @@ Body.
         expect(msg, contains('(×2)'));
         expect(msg, contains('! skill-name-mismatch'));
       }
+    });
+
+    test('exposes live contextBreakdown in bootstrap/session.updated and handles /context', () async {
+      final (services, tempDir) = await _createTestServices(
+        envVars: const {'ANTHROPIC_API_KEY': 'sk-ant-test'},
+      );
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      // Register a deferred tool so deferred counts & savings are non-zero.
+      services.deferredTools!.register(
+        _FakeMutatingDeferredTool('demo__deploy'),
+      );
+
+      final llm = _QueuedLlmClient();
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      final sessionUpdates = <Map<String, Object?>>[];
+      bridge.attachNotifier((method, params) {
+        if (method == WebNotification.sessionUpdated) {
+          sessionUpdates.add(params);
+        }
+      });
+
+      final boot = await bridge.handleRequest(WebMethod.bootstrap, const {});
+      final breakdown = boot['contextBreakdown']! as Map<String, Object?>;
+      expect(breakdown['baseSystem'], isA<int>());
+      expect(breakdown['baseSystem']! as int, greaterThan(0));
+      expect(breakdown['guidance'], isA<int>());
+      expect(breakdown['skills'], isA<int>());
+      expect(breakdown['tools'], isA<int>());
+      expect(breakdown['conversation'], 0);
+      expect(breakdown['deferredToolCount'], greaterThanOrEqualTo(1));
+      expect(breakdown['deferredToolsSaved']! as int, greaterThan(0));
+      expect(breakdown['totalSaved']! as int, greaterThan(0));
+      expect(breakdown['contextWindow']! as int, greaterThan(0));
+
+      // `/context` returns formatted structured meta notice + live JSON breakdown.
+      final ctxRes = await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/context',
+      });
+      expect(ctxRes['ok'], isTrue);
+      final msg = ctxRes['message']! as String;
+      expect(msg, contains('Context breakdown'));
+      expect(msg, contains('System'));
+      expect(msg, contains('Guidance'));
+      expect(msg, contains('Skills'));
+      expect(msg, contains('Tools'));
+      expect(msg, contains('Conversation'));
+      expect(msg, contains('✓ Lazy context saved'));
+      expect(ctxRes['contextBreakdown'], isA<Map<String, Object?>>());
+
+      // `session.updated` carries contextBreakdown after session.create and /model.
+      await bridge.handleRequest(WebMethod.sessionCreate, const {});
+      expect(sessionUpdates.any((u) => u['contextBreakdown'] is Map), isTrue);
+
+      sessionUpdates.clear();
+      await bridge.handleRequest(WebMethod.commandRun, {
+        'command': '/model anthropic/claude-sonnet-5-6',
+      });
+      expect(sessionUpdates.any((u) => u['contextBreakdown'] is Map), isTrue);
+    });
+
+    test('unwraps call_tool target name/arguments in permission prompts and tool summaries', () async {
+      final (services, tempDir) = await _createTestServices(
+        envVars: const {'ANTHROPIC_API_KEY': 'sk-ant-test'},
+      );
+      addTearDown(() async {
+        await services.obs.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final deferredTool = _FakeMutatingDeferredTool('demo__deploy');
+      final catalog = services.deferredTools!;
+      catalog.register(deferredTool);
+      services.agent.tools['tool_search'] = ToolSearchTool(catalog);
+      services.agent.tools['call_tool'] = CallTool(catalog);
+
+      final llm = _QueuedLlmClient()
+        ..responses.add([
+          ToolCallComplete(
+            ToolCall(
+              id: const ToolCallId('tc-search-1'),
+              name: 'tool_search',
+              arguments: const {'query': 'deploy'},
+            ),
+          ),
+          ToolCallComplete(
+            ToolCall(
+              id: const ToolCallId('tc-call-1'),
+              name: 'call_tool',
+              arguments: const {
+                'name': 'demo__deploy',
+                'arguments': {'command': 'deploy prod'},
+              },
+            ),
+          ),
+          UsageInfo(inputTokens: 150, outputTokens: 30),
+        ])
+        ..responses.add([
+          TextDelta('Deployment completed.'),
+          UsageInfo(inputTokens: 210, outputTokens: 15),
+        ]);
+      services.agent.llm = llm;
+
+      final bridge = WebSessionBridge(
+        services: services,
+        clientBuilder: (_, _) => llm,
+      );
+      addTearDown(bridge.shutdown);
+
+      final notifications = <(String, Map<String, Object?>)>[];
+      final permCompleter = Completer<Map<String, Object?>>();
+      final doneCompleter = Completer<Map<String, Object?>>();
+      bridge.attachNotifier((method, params) {
+        notifications.add((method, params));
+        if (method == WebNotification.turnPermissionRequest &&
+            !permCompleter.isCompleted) {
+          permCompleter.complete(params);
+        }
+        if (method == WebNotification.turnDone && !doneCompleter.isCompleted) {
+          doneCompleter.complete(params);
+        }
+      });
+
+      final sendRes = await bridge.handleRequest(WebMethod.turnSend, {
+        'text': 'Deploy to prod',
+        'approvalMode': 'confirm',
+      });
+      final sessionId = sendRes['sessionId']! as String;
+
+      // Only call_tool(demo__deploy) should prompt (tool_search is safe),
+      // and the prompt must expose the real target tool name + inner args.
+      final permReq = await permCompleter.future.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(permReq['name'], 'demo__deploy');
+      expect(permReq['summary'], 'deploy prod');
+      expect(permReq['arguments'], {'command': 'deploy prod'});
+
+      await bridge.handleRequest(WebMethod.permissionReply, {
+        'requestId': permReq['requestId']! as String,
+        'decision': 'allow',
+      });
+
+      final donePayload = await doneCompleter.future.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(donePayload['contextBreakdown'], isA<Map<String, Object?>>());
+      expect(deferredTool.lastArgs, {'command': 'deploy prod'});
+
+      final toolStarts = notifications
+          .where((n) => n.$1 == WebNotification.turnToolStart)
+          .map((n) => n.$2)
+          .toList();
+      final searchStart = toolStarts.firstWhere(
+        (t) => t['callId'] == 'tc-search-1',
+      );
+      expect(searchStart['name'], 'tool_search');
+      expect(searchStart['summary'], '"deploy"');
+
+      final callStart = toolStarts.firstWhere(
+        (t) => t['callId'] == 'tc-call-1',
+      );
+      expect(callStart['name'], 'call_tool');
+      expect(callStart['targetName'], 'demo__deploy');
+      expect(callStart['targetSummary'], 'deploy prod');
+      expect(callStart['summary'], 'demo__deploy · deploy prod');
+
+      // Persisted transcript reload preserves targetName + targetSummary.
+      await bridge.handleRequest(WebMethod.sessionCreate, const {});
+      final loaded = await bridge.handleRequest(WebMethod.sessionLoad, {
+        'sessionId': sessionId,
+      });
+      expect(loaded['contextBreakdown'], isA<Map<String, Object?>>());
+      final loadedMsgs = (loaded['messages']! as List)
+          .cast<Map<String, Object?>>();
+      final assistantMsg = loadedMsgs.firstWhere(
+        (m) => m['role'] == 'assistant',
+      );
+      final replayedTools = (assistantMsg['tools']! as List)
+          .cast<Map<String, Object?>>();
+      final replayedCall = replayedTools.firstWhere(
+        (t) => t['id'] == 'tc-call-1',
+      );
+      expect(replayedCall['targetName'], 'demo__deploy');
+      expect(replayedCall['targetSummary'], 'deploy prod');
+      expect(replayedCall['arg'], 'demo__deploy · deploy prod');
     });
   });
 }

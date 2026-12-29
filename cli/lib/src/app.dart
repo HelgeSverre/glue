@@ -153,6 +153,8 @@ class App {
   final LlmClientFactory? _llmFactory;
   GlueConfig? _config;
   final String? _systemPrompt;
+  final PromptBuildResult? _promptBreakdown;
+  final DeferredToolCatalog? _deferredTools;
   final CommandExecutor _executor;
   final Future<void> Function()? _runtimeClose;
   final Future<RuntimeDiffOutcome> Function()? _runtimeDiff;
@@ -216,6 +218,8 @@ class App {
     this._llmFactory,
     GlueConfig? config,
     this._systemPrompt,
+    this._promptBreakdown,
+    this._deferredTools,
     ConversationClientBuilder? settingsClientBuilder,
     Set<String>? extraTrustedTools,
     SessionStore? sessionStore,
@@ -358,6 +362,8 @@ class App {
       llmFactory: services.llmFactory,
       config: services.config,
       systemPrompt: services.systemPrompt,
+      promptBreakdown: services.promptBreakdown,
+      deferredTools: services.deferredTools,
       extraTrustedTools: services.trustedTools,
       sessionStore: services.sessionStore,
       executor: services.executor,
@@ -554,6 +560,8 @@ class App {
       editor: editor,
       mcpPool: _mcpPool,
       autoApprovedTools: _autoApprovedTools,
+      promptBreakdown: _promptBreakdown,
+      deferredTools: _deferredTools,
       ensureSession: _ensureSessionStore,
       backfillTitle: _generateTitle,
       resumeSession: _resumeWithSettings,
@@ -1283,7 +1291,10 @@ class App {
         _blocks.add(ConversationEntry.toolCallRef(id));
 
         // Early confirmation — ask before arguments finish streaming.
-        if (_permissionGate.needsEarlyConfirmation(name)) {
+        // Skip for CallTool: we must wait for arguments to inspect the real
+        // deferred target tool before prompting or trusting.
+        if (agent.tools[name] is! CallTool &&
+            _permissionGate.needsEarlyConfirmation(name)) {
           _toolCalls.setPhase(id, ToolPhase.awaitingApproval);
           _stopSpinner();
           _mode = AppMode.confirming;
@@ -1486,23 +1497,12 @@ class App {
 
   void _persistTrustedTool(String name) {
     _autoApprovedTools.add(name);
-    try {
-      final store = ConfigStore(_environment.configPath);
-      store.update((c) {
-        final tools = (c['trusted_tools'] as List?)?.cast<String>() ?? [];
-        if (!tools.contains(name)) {
-          tools.add(name);
-          c['trusted_tools'] = tools;
-        }
-      });
-    } catch (e) {
-      // Persistence failed (read-only config, disk full, malformed yaml). The
-      // tool stays trusted for this session; tell the user it won't survive a
-      // restart rather than swallowing it silently (L15).
-      _addSystemMessage(
-        "Couldn't persist '$name' to trusted tools: $e "
-        '(it stays trusted for this session only).',
-      );
+    final warning = persistTrustedToolToConfig(
+      configPath: _environment.configPath,
+      name: name,
+    );
+    if (warning != null) {
+      _addSystemMessage(warning);
       _render();
     }
   }
@@ -1527,13 +1527,10 @@ class App {
     _toolCalls.setPhase(call.id, ToolPhase.awaitingApproval);
     _stopSpinner();
     _mode = AppMode.confirming;
-    final bodyLines = call.arguments.entries
-        .map((e) => '${e.key}: ${e.value}')
-        .toList();
-    if (bodyLines.isEmpty) bodyLines.add('(no arguments)');
+    final approval = describeToolApproval(call, _permissionGate);
     _activeModal = ConfirmModal(
-      title: 'Approve tool: ${call.name}',
-      bodyLines: bodyLines,
+      title: 'Approve tool: ${approval.toolName}',
+      bodyLines: approval.bodyLines,
       choices: [
         const ModalChoice('Yes', 'y'),
         const ModalChoice('No', 'n'),
@@ -1549,7 +1546,7 @@ class App {
           _traceToolApproval(call, 'allow');
           _approveTool(call);
         case 2: // Always
-          _persistTrustedTool(call.name);
+          _persistTrustedTool(approval.toolName);
           _traceToolApproval(call, 'always');
           _approveTool(call);
         default: // No
@@ -1566,7 +1563,7 @@ class App {
       attributes: {
         'openinference.span.kind': 'TOOL',
         'tool_call.id': call.id,
-        'tool.name': call.name,
+        'tool.name': _permissionGate.effectiveToolName(call),
         'tool.approval.decision': decision,
       },
     );

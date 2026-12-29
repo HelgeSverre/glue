@@ -227,6 +227,188 @@ void main() {
       expect(persisted.first['type'], 'subagent_spawned');
       expect(persisted.last['type'], 'subagent_completed');
     });
+
+    test(
+      'uses subagentSystemPrompt instead of parent systemPrompt when provided',
+      () async {
+        final receivedPrompts = <String>[];
+        final promptManager = AgentManager(
+          tools: {'read_file': ReadFileTool(testWorkspace())},
+          configProvider: () =>
+              testConfig(env: {'ANTHROPIC_API_KEY': 'sk-test'}),
+          llmFactoryProvider: (_) => _InspectingFactory(
+            onCreate: receivedPrompts.add,
+            llm: _EchoLlm(),
+          ),
+          systemPrompt: 'PARENT PROMPT WITH HUGE SKILLS XML',
+          subagentSystemPrompt: 'SLIM SUBAGENT PROMPT',
+        );
+
+        await promptManager.spawnSubagent(task: 'inspect prompt');
+
+        expect(receivedPrompts, ['SLIM SUBAGENT PROMPT']);
+      },
+    );
+
+    test('filters disallowed and mutating tools out of schemas sent to subagent LLM', () async {
+      final seenToolNames = <List<String>>[];
+      final recordingLlm = _InspectingLlm(
+        onStream: (_, tools, turn) async* {
+          seenToolNames.add(
+            (tools ?? const <Tool>[]).map((t) => t.name).toList()..sort(),
+          );
+          yield TextDelta('done');
+          yield UsageInfo(inputTokens: 4, outputTokens: 2);
+        },
+      );
+      final ws = testWorkspace();
+      final filteredManager = AgentManager(
+        tools: {
+          'read_file': ReadFileTool(ws),
+          'write_file': WriteFileTool(ws),
+          'bash': _StubNamedTool('bash', ToolTrust.command),
+          'tool_search': ToolSearchTool(DeferredToolCatalog()),
+          'call_tool': CallTool(DeferredToolCatalog()),
+        },
+        configProvider: () => testConfig(env: {'ANTHROPIC_API_KEY': 'sk-test'}),
+        llmFactoryProvider: (_) => _InspectingFactory(llm: recordingLlm),
+        systemPrompt: 'parent',
+      );
+
+      await filteredManager.spawnSubagent(task: 'check tool schemas');
+
+      expect(seenToolNames, hasLength(1));
+      expect(seenToolNames.single, contains('read_file'));
+      expect(seenToolNames.single, isNot(contains('write_file')));
+      expect(seenToolNames.single, isNot(contains('bash')));
+      // No safe deferred tools exist -> tool_search/call_tool omitted.
+      expect(seenToolNames.single, isNot(contains('tool_search')));
+      expect(seenToolNames.single, isNot(contains('call_tool')));
+    });
+
+    test('exposes scoped tool_search/call_tool for safe deferred tools while hiding and blocking mutating deferred tools', () async {
+      final safeExecuted = <Map<String, dynamic>>[];
+      var mutatingExecutions = 0;
+
+      final deferred = DeferredToolCatalog()
+        ..registerAll([
+          _StubNamedTool(
+            'web_search',
+            ToolTrust.safe,
+            description: 'Search public docs on the web.',
+            onExecute: (args) async {
+              safeExecuted.add(args);
+              return ToolResult(content: 'docs hit: ${args['query']}');
+            },
+          ),
+          _StubNamedTool(
+            'web_browser',
+            ToolTrust.command,
+            description: 'Control an interactive browser.',
+            onExecute: (args) async {
+              mutatingExecutions++;
+              return ToolResult(content: 'mutated');
+            },
+          ),
+          _StubNamedTool(
+            'custom_secret_safe',
+            ToolTrust.safe,
+            description: 'Not in subagent allowlist.',
+            onExecute: (args) async {
+              mutatingExecutions++;
+              return ToolResult(content: 'secret');
+            },
+          ),
+        ]);
+
+      final seenToolNames = <List<String>>[];
+      final toolResults = <ToolResult>[];
+      final scriptedLlm = _InspectingLlm(
+        onStream: (messages, tools, turn) async* {
+          if (turn == 0) {
+            seenToolNames.add(
+              (tools ?? const <Tool>[]).map((t) => t.name).toList()..sort(),
+            );
+            yield ToolCallComplete(
+              ToolCall(
+                id: const ToolCallId('tc-search'),
+                name: 'tool_search',
+                arguments: const {},
+              ),
+            );
+            yield ToolCallComplete(
+              ToolCall(
+                id: const ToolCallId('tc-safe'),
+                name: 'call_tool',
+                arguments: const {
+                  'name': 'web_search',
+                  'arguments': {'query': 'dart'},
+                },
+              ),
+            );
+            yield ToolCallComplete(
+              ToolCall(
+                id: const ToolCallId('tc-blocked'),
+                name: 'call_tool',
+                arguments: const {
+                  'name': 'web_browser',
+                  'arguments': {'action': 'click'},
+                },
+              ),
+            );
+          } else {
+            yield TextDelta('completed');
+          }
+          yield UsageInfo(inputTokens: 5, outputTokens: 3);
+        },
+      );
+
+      final deferredManager = AgentManager(
+        tools: {'read_file': ReadFileTool(testWorkspace())},
+        configProvider: () => testConfig(env: {'ANTHROPIC_API_KEY': 'sk-test'}),
+        llmFactoryProvider: (_) => _InspectingFactory(llm: scriptedLlm),
+        systemPrompt: 'parent',
+        deferredTools: deferred,
+      );
+
+      final sub = deferredManager.updates.listen((u) {
+        if (u.event case AgentToolResult(:final result)) {
+          toolResults.add(result);
+        }
+      });
+      addTearDown(sub.cancel);
+
+      final output = await deferredManager.spawnSubagent(
+        task: 'research with deferred tools',
+      );
+
+      expect(output, 'completed');
+      expect(seenToolNames.single, containsAll(['tool_search', 'call_tool']));
+
+      final searchRes = toolResults.firstWhere(
+        (r) => r.callId == const ToolCallId('tc-search'),
+      );
+      expect(searchRes.success, isTrue);
+      expect(searchRes.content, contains('web_search'));
+      expect(searchRes.content, isNot(contains('web_browser')));
+      expect(searchRes.content, isNot(contains('custom_secret_safe')));
+
+      final safeRes = toolResults.firstWhere(
+        (r) => r.callId == const ToolCallId('tc-safe'),
+      );
+      expect(safeRes.success, isTrue);
+      expect(safeRes.content, 'docs hit: dart');
+      expect(safeExecuted, [
+        {'query': 'dart'},
+      ]);
+
+      final blockedRes = toolResults.firstWhere(
+        (r) => r.callId == const ToolCallId('tc-blocked'),
+      );
+      expect(blockedRes.success, isFalse);
+      expect(blockedRes.content, contains('not allowed'));
+      expect(mutatingExecutions, 0);
+    });
   });
 }
 
@@ -270,4 +452,75 @@ class _MultiDeltaLlm implements LlmClient {
     yield TextDelta('world.');
     yield UsageInfo(inputTokens: 5, outputTokens: 5);
   }
+}
+
+class _InspectingFactory implements LlmClientFactory {
+  _InspectingFactory({required this.llm, this.onCreate});
+
+  final LlmClient llm;
+  final void Function(String systemPrompt)? onCreate;
+
+  @override
+  LlmClient createFor(ModelRef ref, {required String systemPrompt}) {
+    onCreate?.call(systemPrompt);
+    return llm;
+  }
+
+  @override
+  LlmClient createFromConfig({required String systemPrompt}) {
+    onCreate?.call(systemPrompt);
+    return llm;
+  }
+
+  @override
+  LlmClient createSmall({required String systemPrompt}) {
+    onCreate?.call(systemPrompt);
+    return llm;
+  }
+}
+
+class _InspectingLlm implements LlmClient {
+  _InspectingLlm({required this.onStream});
+
+  final Stream<LlmChunk> Function(
+    List<Message> messages,
+    List<Tool>? tools,
+    int turn,
+  )
+  onStream;
+  int _turn = 0;
+
+  @override
+  Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) =>
+      onStream(messages, tools, _turn++);
+}
+
+class _StubNamedTool extends Tool {
+  _StubNamedTool(
+    this._name,
+    this._trust, {
+    String? description,
+    this._onExecute,
+  }) : _description = description ?? 'Stub $_name';
+
+  final String _name;
+  final ToolTrust _trust;
+  final String _description;
+  final Future<ToolResult> Function(Map<String, dynamic> args)? _onExecute;
+
+  @override
+  String get name => _name;
+
+  @override
+  String get description => _description;
+
+  @override
+  ToolTrust get trust => _trust;
+
+  @override
+  List<ToolParameter> get parameters => const [];
+
+  @override
+  Future<ToolResult> execute(Map<String, dynamic> args) async =>
+      _onExecute != null ? _onExecute(args) : ToolResult(content: 'ok');
 }

@@ -17,9 +17,17 @@ class ToolsCommand extends SlashCommand {
   @override
   String execute(List<String> args) {
     final tools = ctx.agent.tools.values.toList()..sortBy((t) => t.name);
-    return [
+    final lines = <String>[
       'Registered tools (${tools.length}):',
       for (final t in tools) '  ${t.name} — ${t.description}',
-    ].join('\n');
+    ];
+    final deferred = ctx.deferredTools?.all;
+    if (deferred != null && deferred.isNotEmpty) {
+      lines
+        ..add('')
+        ..add('Deferred tools (via tool_search) (${deferred.length}):')
+        ..addAll([for (final t in deferred) '  ${t.name} — ${t.description}']);
+    }
+    return lines.join('\n');
   }
 }

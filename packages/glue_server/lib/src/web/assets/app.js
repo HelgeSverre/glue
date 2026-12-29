@@ -5,6 +5,7 @@
     { cmd: '/model',     desc: 'Switch active model', argHint: '<provider/model>' },
     { cmd: '/reasoning', desc: 'Set reasoning effort', argHint: '<effort>' },
     { cmd: '/skills',    desc: 'Browse skills, diagnostics, or activate one', argHint: '[name | diagnostics]' },
+    { cmd: '/context',   desc: 'Show live context token breakdown', argHint: '' },
     { cmd: '/compact',   desc: 'Compact older context', argHint: '[focus]' },
     { cmd: '/rename',    desc: 'Rename current chat', argHint: '<title>' },
     { cmd: '/provider',  desc: 'Connect, test, or disconnect providers', argHint: 'list|add|remove|test' },
@@ -68,6 +69,7 @@
     messages: [],
     pendingApproval: null,
     usage: { input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0, ctxLimit: 0, thresholdPct: 85 },
+    contextBreakdown: null,
     touchedFiles: [],
     acOpen: false,
     acItems: [],
@@ -173,6 +175,7 @@
     });
     state.sessions = boot.sessions || [];
     state.usage = { ...state.usage, ...(boot.usage || {}) };
+    if (boot.contextBreakdown) state.contextBreakdown = boot.contextBreakdown;
     state.activeSessionId = boot.activeSessionId || null;
     if (!state.expandedInitialized) {
       state.expandedInitialized = true;
@@ -203,6 +206,7 @@
       const wasActive = sessionId === state.activeSessionId;
       const res = await rpc('session.delete', { sessionId });
       if (res.sessions) state.sessions = res.sessions;
+      if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
       if (wasActive) {
         state.activeSessionId = null;
         state.messages = [];
@@ -230,6 +234,7 @@
       state.providerId = state.activeModel.split('/')[0] || '';
       state.messages = res.messages || [];
       state.usage = { ...state.usage, ...(res.usage || {}) };
+      if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
       state.touchedFiles = res.touchedFiles || [];
       state.pendingApproval = null;
       activeAssistant = null;
@@ -251,6 +256,7 @@
       activeAssistant = null;
       state.touchedFiles = [];
       state.usage = { ...state.usage, input: 0, output: 0, cacheRead: 0, reasoning: 0, turns: 0, ctxUsed: 0, ...(res.usage || {}) };
+      if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
       if (res.sessions) state.sessions = res.sessions;
       renderAll();
       $('composerInput').focus();
@@ -301,6 +307,8 @@
         }
         t.name = p.name || t.name;
         t.arg = p.summary || '';
+        if (p.targetName) t.targetName = p.targetName;
+        if (p.targetSummary !== undefined) t.targetSummary = p.targetSummary;
         t.status = 'running';
         if (p.filePath && !state.touchedFiles.includes(p.filePath)) {
           state.touchedFiles.push(p.filePath);
@@ -336,13 +344,16 @@
         break;
       }
       case 'turn.usage': {
-        state.usage = { ...state.usage, ...p };
+        const { contextBreakdown, ...usageFields } = p;
+        state.usage = { ...state.usage, ...usageFields };
+        if (contextBreakdown) state.contextBreakdown = contextBreakdown;
         renderStats();
         break;
       }
       case 'turn.compacted': {
         addNotice(p.summary || 'Context compacted');
         if (p.usage) state.usage = { ...state.usage, ...p.usage };
+        if (p.contextBreakdown) state.contextBreakdown = p.contextBreakdown;
         renderStats();
         break;
       }
@@ -369,6 +380,7 @@
         state.busy = false;
         state.pendingApproval = null;
         if (p.usage) state.usage = { ...state.usage, ...p.usage };
+        if (p.contextBreakdown) state.contextBreakdown = p.contextBreakdown;
         if (p.sessions) state.sessions = p.sessions;
         if (p.sessionId) state.activeSessionId = p.sessionId;
         renderAll();
@@ -386,6 +398,7 @@
         if (typeof p.providerConnected === 'boolean') state.providerConnected = p.providerConnected;
         if (p.providers) state.providers = p.providers;
         if (p.usage) state.usage = { ...state.usage, ...p.usage };
+        if (p.contextBreakdown) state.contextBreakdown = p.contextBreakdown;
         renderAll();
         break;
       }
@@ -508,6 +521,7 @@
       if (res.sessions) state.sessions = res.sessions;
       if (res.sessionId) state.activeSessionId = res.sessionId;
       if (res.usage) state.usage = { ...state.usage, ...res.usage };
+      if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
       if (res.message && !res.notified) addNotice(res.message, res.ok === false);
       renderAll();
     } catch (err) {
@@ -1099,6 +1113,7 @@
       if (res.sessions) state.sessions = res.sessions;
       if (res.sessionId) state.activeSessionId = res.sessionId;
       if (res.usage) state.usage = { ...state.usage, ...res.usage };
+      if (res.contextBreakdown) state.contextBreakdown = res.contextBreakdown;
       if (res.message && !res.notified) addNotice(res.message, res.ok === false);
       renderAll();
       const dialog = $('skills-dialog');
@@ -1122,8 +1137,8 @@
       if (m) {
         const [, indent, glyph, body] = m;
         const glyphClass = glyph === '✓' ? 'ok' : glyph === '✗' ? 'err' : glyph === '!' ? 'warn' : 'dim';
-        const isPrimary = indent.length === 0 && (glyph === '✓' || glyph === '!');
-        const isMuted = glyph === '·';
+        const isPrimary = indent.length === 0 && (glyph === '✓' || glyph === '!' || (glyph === '·' && lines.length > 1));
+        const isMuted = glyph === '·' && !isPrimary;
         row.className = 'meta-line' + (isPrimary ? ' primary' : isMuted ? ' muted' : '');
         if (indent.length > 0) row.style.paddingInlineStart = `${indent.length}ch`;
         row.innerHTML = `<span class="meta-glyph ${glyphClass}" aria-hidden="true">${escapeHtml(glyph)}</span><span class="meta-text">${escapeHtml(body)}</span>`;
@@ -1522,6 +1537,8 @@
     $('ctxThreshold').style.insetInlineStart = `${u.thresholdPct || 85}%`;
     $('statCompactHint').textContent = `auto-compact @ ${u.thresholdPct || 85}%`;
 
+    renderContextBreakdown();
+
     $('statTok').textContent = `${fmtTok(u.input)} · ${fmtTok(u.output)}`;
     $('statCache').textContent = fmtTok(u.cacheRead);
     $('statThink').textContent = u.reasoning ? `${fmtTok(u.reasoning)} tok` : '0';
@@ -1539,6 +1556,107 @@
     $('statsCard').classList.toggle('hidden', state.statsCollapsed);
     $('statsPill').classList.toggle('hidden', !state.statsCollapsed);
     $('toggleStats').classList.toggle('active', !state.statsCollapsed);
+  }
+
+  function renderContextBreakdown() {
+    const cb = state.contextBreakdown;
+    const sysEl = $('statBdSystem');
+    const guidEl = $('statBdGuidance');
+    const skillsEl = $('statBdSkills');
+    const toolsEl = $('statBdTools');
+    const chatEl = $('statBdChat');
+    const savedEl = $('statBdSaved');
+    if (!sysEl || !guidEl || !skillsEl || !toolsEl || !chatEl || !savedEl) return;
+
+    if (!cb) {
+      sysEl.textContent = '—';
+      guidEl.textContent = '—';
+      skillsEl.textContent = '—';
+      toolsEl.textContent = '—';
+      chatEl.textContent = '—';
+      savedEl.classList.add('hidden');
+      savedEl.textContent = '';
+      return;
+    }
+
+    const toolsTok = (cb.tools || 0) + (cb.deferredHint || 0);
+    sysEl.textContent = fmtTok(cb.baseSystem || 0);
+    guidEl.textContent = fmtTok(cb.guidance || 0);
+    guidEl.title = Array.isArray(cb.guidanceFiles) && cb.guidanceFiles.length
+      ? cb.guidanceFiles.map((f) => `${f.label} (${fmtTok(f.tokens || 0)})`).join(', ')
+      : 'No guidance files loaded';
+    skillsEl.textContent = fmtTok(cb.skills || 0);
+    skillsEl.title = cb.skillsMode && cb.skillsMode !== 'none'
+      ? `${cb.visibleSkillCount || 0} skills · ${cb.skillsMode} index`
+      : 'No skills indexed';
+    toolsEl.textContent = fmtTok(toolsTok);
+    toolsEl.title = (cb.deferredToolCount || 0) > 0
+      ? `${cb.eagerToolCount || 0} eager · ${cb.deferredToolCount} deferred`
+      : `${cb.eagerToolCount || 0} eager`;
+    chatEl.textContent = fmtTok(cb.conversation || 0);
+    chatEl.title = cb.hasCompaction
+      ? `${cb.activeMessages || 0} active of ${cb.totalMessages || 0} msgs (compacted)`
+      : `${cb.totalMessages || 0} message${(cb.totalMessages || 0) === 1 ? '' : 's'}`;
+
+    const noteParts = [];
+    if (cb.skillsMode === 'compact') noteParts.push('compact skills');
+    if ((cb.deferredToolCount || 0) > 0) noteParts.push(`${cb.deferredToolCount} deferred`);
+    const totalSaved = cb.totalSaved || 0;
+    if (totalSaved > 0) noteParts.push(`−${fmtTok(totalSaved)} saved`);
+
+    if (noteParts.length) {
+      savedEl.textContent = noteParts.join(' · ');
+      savedEl.classList.toggle('ok', totalSaved > 0);
+      savedEl.classList.remove('hidden');
+    } else {
+      savedEl.textContent = '';
+      savedEl.classList.remove('ok');
+      savedEl.classList.add('hidden');
+    }
+  }
+
+  function formatToolDisplay(t) {
+    if (t.name === 'call_tool') {
+      let targetName = t.targetName || '';
+      let targetArg = t.targetSummary || '';
+      if (!targetName && t.arg) {
+        const sepIdx = t.arg.indexOf(' · ');
+        if (sepIdx > 0) {
+          targetName = t.arg.slice(0, sepIdx).trim();
+          targetArg = t.arg.slice(sepIdx + 3).trim();
+        } else {
+          targetName = t.arg.trim();
+        }
+      }
+      if (targetName) {
+        return {
+          name: targetName,
+          arg: targetArg,
+          badge: 'deferred',
+          title: `call_tool → ${targetName}`,
+        };
+      }
+      return {
+        name: 'call_tool',
+        arg: t.status === 'pending' ? 'preparing…' : (t.arg || ''),
+        badge: '',
+        title: 'call_tool',
+      };
+    }
+    if (t.name === 'tool_search') {
+      return {
+        name: 'tool_search',
+        arg: t.arg || (t.status === 'pending' ? 'searching…' : 'list deferred tools'),
+        badge: '',
+        title: 'tool_search',
+      };
+    }
+    return {
+      name: t.name,
+      arg: t.arg || '',
+      badge: '',
+      title: t.name,
+    };
   }
 
   function renderTranscript() {
@@ -1628,6 +1746,7 @@
         for (const t of m.tools) {
           const d = document.createElement('details');
           d.className = 'disclosure';
+          const disp = formatToolDisplay(t);
           const statusClass = t.status === 'ok' ? 'ok' : t.status === 'err' ? 'err' : '';
           const statusLabel = t.status === 'running' ? 'running…' : t.status === 'pending' ? 'pending' : t.status;
           let bodyHtml = `<pre style="margin:0">${escapeHtml(t.output || (t.status === 'running' ? 'Running…' : ''))}</pre>`;
@@ -1635,10 +1754,11 @@
             bodyHtml = t.diff.map((l) => `<span class="diff-line ${escapeHtml(l.t)}">${escapeHtml(l.s)}</span>`).join('');
           }
           d.innerHTML = `
-            <summary>
+            <summary title="${escapeHtml(disp.title)}">
               <span class="chev">▸</span>
-              <span class="tool-name">${escapeHtml(t.name)}</span>
-              <span class="tool-arg">${escapeHtml(t.arg || '')}</span>
+              <span class="tool-name">${escapeHtml(disp.name)}</span>
+              ${disp.badge ? `<span class="tool-badge">${escapeHtml(disp.badge)}</span>` : ''}
+              <span class="tool-arg">${escapeHtml(disp.arg)}</span>
               <span class="tool-meta ${statusClass}">${escapeHtml(statusLabel)}</span>
             </summary>
             <div class="disclosure-body">${bodyHtml}</div>
@@ -2202,6 +2322,7 @@
   }
 
   $('quickCompactBtn').addEventListener('click', () => executeSlash('/compact'));
+  $('quickContextBtn')?.addEventListener('click', () => executeSlash('/context'));
   $('topModelBtn').addEventListener('click', () => {
     $('composerInput').value = '/model ';
     $('composerInput').focus();

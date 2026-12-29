@@ -77,6 +77,9 @@ anthropic_prompt_cache: true
 #   compaction_model: null         # omit to compact in-place on active model
 #   tool_output_max_chars: 40000   # spill larger tool outputs to session disk
 #   tool_output_max_lines: 1500
+#   lazy_tools: auto               # auto | always | never (cache-safe tool_search + call_tool)
+#   skill_prompt_mode: auto        # auto | compact | full (tiered index above threshold)
+#   compact_skill_threshold: 12    # switch to compact index when > N visible skills
 
 # Maximum tool-output lines surfaced to the model from a single `bash` call.
 # Output beyond this is truncated; the model sees a "[output truncated]" tail.

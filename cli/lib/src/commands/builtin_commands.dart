@@ -2,6 +2,7 @@ import 'package:glue/src/commands/slash/approve.dart';
 import 'package:glue/src/commands/slash/clear.dart';
 import 'package:glue/src/commands/slash/compact.dart';
 import 'package:glue/src/commands/slash/config.dart';
+import 'package:glue/src/commands/slash/context.dart';
 import 'package:glue/src/commands/slash/copy.dart';
 import 'package:glue/src/commands/slash/debug.dart';
 import 'package:glue/src/commands/slash/exit.dart';
@@ -35,6 +36,7 @@ class BuiltinCommands {
       HelpCommand(ctx),
       ClearCommand(ctx),
       CompactCommand(ctx),
+      ContextCommand(ctx),
       CopyCommand(ctx),
       ExitCommand(ctx),
       ToolsCommand(ctx),

@@ -167,6 +167,38 @@ int? _catalogContextWindow(GlueConfig config) {
   return def?.contextWindow;
 }
 
+/// Builds a live [ContextBreakdown] for the active Web UI session, passing
+/// through [AppServices.promptBreakdown] and [AppServices.deferredTools].
+ContextBreakdown buildWebContextBreakdown({
+  required AppServices services,
+  required GlueConfig config,
+}) {
+  final activeModelDef = config
+      .catalogData
+      .providers[config.activeModel.providerId]
+      ?.models[config.activeModel.modelId];
+  final fallbackBudget = ContextBudget.resolve(
+    modelDef: activeModelDef,
+    config: config.contextConfig,
+  );
+  return buildContextBreakdown(
+    conversation: services.agent.conversation,
+    eagerTools: services.agent.allowedTools,
+    promptBreakdown: services.promptBreakdown,
+    fallbackSystemPrompt: services.systemPrompt,
+    deferredTools: services.deferredTools,
+    contextManager: services.agent.contextManager,
+    fallbackBudget: fallbackBudget,
+  );
+}
+
+/// Serializes the live [ContextBreakdown] payload for `bootstrap`,
+/// `session.updated`, and turn telemetry updates.
+Map<String, Object?> serializeContextBreakdown({
+  required AppServices services,
+  required GlueConfig config,
+}) => buildWebContextBreakdown(services: services, config: config).toJson();
+
 /// Result of projecting persisted JSONL events into Web UI transcript messages.
 class WebTranscriptProjection {
   const WebTranscriptProjection({
@@ -236,12 +268,21 @@ WebTranscriptProjection projectPersistedEvents(
         final args = rawArgs is Map
             ? rawArgs.map((k, v) => MapEntry('$k', v))
             : const <String, dynamic>{};
+        final targetName = name == 'call_tool'
+            ? extractCallToolTargetName(args)
+            : null;
+        final targetSummary = targetName != null
+            ? formatToolSummary(targetName, extractCallToolArguments(args))
+            : null;
         final a = ensureAssistant();
         final tools = a['tools']! as List<Map<String, Object?>>;
         final toolEntry = <String, Object?>{
           'id': id,
           'name': name,
           'arg': formatToolSummary(name, args),
+          'targetName': ?targetName,
+          if (targetSummary != null && targetSummary.isNotEmpty)
+            'targetSummary': targetSummary,
           'status': 'ok',
           'output': '',
           'diff': null,

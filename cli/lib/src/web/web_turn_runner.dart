@@ -23,6 +23,7 @@ class WebTurnRunner {
     required this.touchedFiles,
     required this.usageStatsGetter,
     required this.usagePayloadBuilder,
+    this.contextBreakdownBuilder,
     required this.ensureSessionStore,
     required this.onInitialPrompt,
     required this.onTurnComplete,
@@ -38,6 +39,7 @@ class WebTurnRunner {
   final List<String> touchedFiles;
   final UsageStats Function() usageStatsGetter;
   final Map<String, Object?> Function() usagePayloadBuilder;
+  final Map<String, Object?> Function()? contextBreakdownBuilder;
   final void Function() ensureSessionStore;
   final void Function(String userText) onInitialPrompt;
   final void Function() onTurnComplete;
@@ -149,6 +151,8 @@ class WebTurnRunner {
       broadcast(WebNotification.turnDone, {
         'sessionId': sessionManager.currentSessionId?.value,
         'usage': usagePayloadBuilder(),
+        if (contextBreakdownBuilder != null)
+          'contextBreakdown': contextBreakdownBuilder!(),
         'sessions': serializeSessionList(
           sessionManager.listSessions(),
           sessionsDir: services.environment.sessionsDir,
@@ -229,7 +233,17 @@ class WebTurnRunner {
       case AgentToolCall(:final call):
         _flushThinking();
         _flushText();
+        final targetName = call.name == 'call_tool'
+            ? (CallTool.targetNameFromArgs(call.arguments) ??
+                  extractCallToolTargetName(call.arguments))
+            : null;
+        final innerArgs = targetName != null
+            ? extractCallToolArguments(call.arguments)
+            : const <String, dynamic>{};
         final summary = formatToolSummary(call.name, call.arguments);
+        final targetSummary = targetName != null
+            ? formatToolSummary(targetName, innerArgs)
+            : null;
         final filePath = extractToolFilePath(
           call.name,
           call.arguments,
@@ -245,6 +259,9 @@ class WebTurnRunner {
             'id': call.id.value,
             'name': call.name,
             'arg': summary,
+            'targetName': ?targetName,
+            if (targetSummary != null && targetSummary.isNotEmpty)
+              'targetSummary': targetSummary,
             'status': 'running',
             'output': '',
             'diff': null,
@@ -253,6 +270,10 @@ class WebTurnRunner {
           return created;
         });
         entry['arg'] = summary;
+        if (targetName != null) entry['targetName'] = targetName;
+        if (targetSummary != null && targetSummary.isNotEmpty) {
+          entry['targetSummary'] = targetSummary;
+        }
         entry['status'] = 'running';
 
         sessionManager.logEvent('tool_call', {
@@ -264,6 +285,9 @@ class WebTurnRunner {
           'callId': call.id.value,
           'name': call.name,
           'summary': summary,
+          'targetName': ?targetName,
+          if (targetSummary != null && targetSummary.isNotEmpty)
+            'targetSummary': targetSummary,
           'filePath': ?filePath,
         });
         unawaited(_resolveAndExecuteTool(call, summary));
@@ -297,7 +321,11 @@ class WebTurnRunner {
       case AgentUsage(:final usage):
         usageStatsGetter().record(usage);
         sessionManager.recordUsage(UsageStats()..record(usage), role: 'main');
-        broadcast(WebNotification.turnUsage, usagePayloadBuilder());
+        broadcast(WebNotification.turnUsage, {
+          ...usagePayloadBuilder(),
+          if (contextBreakdownBuilder != null)
+            'contextBreakdown': contextBreakdownBuilder!(),
+        });
 
       case AgentNotice(:final message, :final kind):
         sessionManager.logEvent('agent_notice', {
@@ -338,20 +366,35 @@ class WebTurnRunner {
         case PermissionDecision.deny:
           granted = false;
         case PermissionDecision.ask:
+          final effectiveName = gate.effectiveToolName(call);
+          final isDeferredTarget =
+              services.agent.tools[call.name] is CallTool &&
+              effectiveName != call.name;
+          final promptArgs = isDeferredTarget
+              ? extractCallToolArguments(call.arguments)
+              : call.arguments;
+          final promptSummary = isDeferredTarget
+              ? formatToolSummary(effectiveName, promptArgs)
+              : summary;
           final requestId = 'perm-${++_permissionCounter}';
           final completer = Completer<String>();
           _pendingPermissions[requestId] = completer;
           broadcast(WebNotification.turnPermissionRequest, {
             'requestId': requestId,
             'callId': call.id.value,
-            'name': call.name,
-            'summary': summary.isNotEmpty ? summary : call.name,
-            'arguments': call.arguments,
+            'name': effectiveName,
+            'summary': promptSummary.isNotEmpty ? promptSummary : effectiveName,
+            'arguments': promptArgs,
           });
           final decision = await completer.future;
           _pendingPermissions.remove(requestId);
           if (decision == 'always') {
             approvalModeSetter(ApprovalMode.auto);
+            granted = true;
+          } else if (decision == 'trust') {
+            if (effectiveName != 'call_tool') {
+              autoApprovedTools.add(effectiveName);
+            }
             granted = true;
           } else {
             granted = decision == 'allow';
@@ -389,6 +432,8 @@ class WebTurnRunner {
     broadcast(WebNotification.turnDone, {
       'sessionId': sessionManager.currentSessionId?.value,
       'usage': usagePayloadBuilder(),
+      if (contextBreakdownBuilder != null)
+        'contextBreakdown': contextBreakdownBuilder!(),
       'sessions': serializeSessionList(
         sessionManager.listSessions(),
         sessionsDir: services.environment.sessionsDir,
