@@ -211,10 +211,34 @@ class Terminal {
   Stream<TerminalEvent> get events => _inputController.stream;
 
   /// Current terminal width in columns.
-  int get columns => stdout.terminalColumns;
+  ///
+  /// Falls back to `$COLUMNS` (then `80`) when a PTY reports `0×0` or has not
+  /// yet received `TIOCSWINSZ` (common on Linux/Docker/SSH/tmux startup).
+  int get columns {
+    try {
+      final cols = stdout.terminalColumns;
+      if (cols > 0) return cols;
+    } on StdoutException {
+      // Unsized PTY — fall back below.
+    }
+    final envCols = int.tryParse(Environment.detect().vars['COLUMNS'] ?? '');
+    return (envCols != null && envCols > 0) ? envCols : 80;
+  }
 
   /// Current terminal height in rows.
-  int get rows => stdout.terminalLines;
+  ///
+  /// Falls back to `$LINES` (then `24`) when a PTY reports `0×0` or has not
+  /// yet received `TIOCSWINSZ`.
+  int get rows {
+    try {
+      final lines = stdout.terminalLines;
+      if (lines > 0) return lines;
+    } on StdoutException {
+      // Unsized PTY — fall back below.
+    }
+    final envLines = int.tryParse(Environment.detect().vars['LINES'] ?? '');
+    return (envLines != null && envLines > 0) ? envLines : 24;
+  }
 
   /// Whether the terminal is currently in raw mode.
   bool get isRaw => _isRaw;

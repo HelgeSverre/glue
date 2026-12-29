@@ -76,6 +76,12 @@ class AcpCommand extends Command<int> {
             'so they appear in `glue session list`, `glue --resume`, and '
             '`glue web` (ephemeral by default per ADR-0002).',
       )
+      ..addOption('model', abbr: 'm', help: 'LLM model to use.')
+      ..addOption(
+        'reasoning',
+        allowed: ReasoningEffort.values.map((effort) => effort.name),
+        help: 'Reasoning effort for supported models.',
+      )
       ..addFlag(
         'debug',
         abbr: 'd',
@@ -104,11 +110,21 @@ class AcpCommand extends Command<int> {
   Future<int> run() async {
     final portRaw = argResults!.option('port');
     final persistSessions = argResults!.flag('persist');
-    final debug = argResults!.flag('debug');
+    final model = argResults!.option('model') ?? globalResults?.option('model');
+    final reasoning =
+        argResults!.option('reasoning') ?? globalResults?.option('reasoning');
+    final debug =
+        argResults!.flag('debug') || (globalResults?.flag('debug') ?? false);
 
-    // Build process-wide harness services once. Per-connection state
-    // lives in CliAcpDelegate instances created below.
-    final services = await ServiceLocator.create(debug: debug);
+    // Build process-wide harness services once with requireCredentials: false
+    // so fresh-install ACP clients (Zed, JetBrains Air, VS Code, etc.) can
+    // complete `initialize` and inspect `authMethods` before credentials exist.
+    final services = await ServiceLocator.create(
+      model: model,
+      reasoning: reasoning,
+      debug: debug,
+      requireCredentials: false,
+    );
 
     if (portRaw != null) {
       return _runWebSocket(

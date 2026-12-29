@@ -81,5 +81,25 @@ void main() {
       final config = ShellConfig.detect(shellEnv: '/opt/homebrew/bin/zsh');
       expect(config.executable, '/opt/homebrew/bin/zsh');
     });
+
+    test('falls back to sh when explicit or SHELL is blank', () {
+      expect(ShellConfig.detect(explicit: '  ', shellEnv: '').executable, 'sh');
+    });
+
+    test('falls back to sh when SHELL is a nologin pseudo-shell', () {
+      expect(
+        ShellConfig.detect(shellEnv: '/usr/sbin/nologin').executable,
+        'sh',
+      );
+      expect(ShellConfig.detect(shellEnv: '/bin/false').executable, 'sh');
+    });
+
+    test('falls back to sh when SHELL path does not exist on disk', () {
+      final config = ShellConfig.detect(
+        shellEnv: '/nonexistent/bin/zsh',
+        fileExists: (_) => false,
+      );
+      expect(config.executable, 'sh');
+    });
   });
 }

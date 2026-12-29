@@ -9,9 +9,8 @@ build: gen
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf ../dist
-    dart build cli --target bin/glue.dart -o ../dist
-    mv ../dist/bundle/bin/glue ../dist/glue
-    rm -rf ../dist/bundle
+    mkdir -p ../dist
+    dart compile exe bin/glue.dart -o ../dist/glue
 
 # Build + symlink into ~/.local/bin
 [group('build')]

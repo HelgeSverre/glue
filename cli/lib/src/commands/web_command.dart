@@ -73,9 +73,11 @@ class WebCommand extends Command<int> {
     final host = argResults!.option('host')!;
     final tokenArg = argResults!.option('token');
     final shouldOpen = argResults!.flag('open');
-    final model = argResults!.option('model');
-    final reasoning = argResults!.option('reasoning');
-    final debug = argResults!.flag('debug');
+    final model = argResults!.option('model') ?? globalResults?.option('model');
+    final reasoning =
+        argResults!.option('reasoning') ?? globalResults?.option('reasoning');
+    final debug =
+        argResults!.flag('debug') || (globalResults?.flag('debug') ?? false);
 
     final port = int.tryParse(portRaw);
     if (port == null || port < 0 || port > 65535) {

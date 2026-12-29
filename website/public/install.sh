@@ -117,11 +117,12 @@ resolved_tag="$(printf '%s' "$release_json" \
   | sed -E 's/.*"tag_name":[[:space:]]*"([^"]+)".*/\1/')"
 [ -n "$resolved_tag" ] || fail "could not parse release tag"
 
+# Match exact filename suffix (not substring) so `.sha256` / `.tar.gz` assets
+# can never be matched ahead of the raw binary regardless of API ordering.
 download_url="$(printf '%s' "$release_json" \
   | grep '"browser_download_url":' \
   | sed -E 's/.*"browser_download_url":[[:space:]]*"([^"]+)".*/\1/' \
-  | grep -F "/${ASSET}" \
-  | head -n 1)"
+  | awk -v s="/${ASSET}" 'length($0) >= length(s) && substr($0, length($0) - length(s) + 1) == s { print; exit }')"
 [ -n "$download_url" ] || fail "no asset named ${ASSET} in release ${resolved_tag}"
 
 note "version:  ${resolved_tag}"
@@ -139,8 +140,7 @@ chmod +x "$tmp_file"
 checksum_url="$(printf '%s' "$release_json" \
   | grep '"browser_download_url":' \
   | sed -E 's/.*"browser_download_url":[[:space:]]*"([^"]+)".*/\1/' \
-  | grep -F "/${ASSET}.sha256" \
-  | head -n 1)"
+  | awk -v s="/${ASSET}.sha256" 'length($0) >= length(s) && substr($0, length($0) - length(s) + 1) == s { print; exit }')"
 
 if [ -n "$checksum_url" ]; then
   note "verifying checksum…"
@@ -161,7 +161,7 @@ fi
 # ── Install ─────────────────────────────────────────────────────────────────
 mkdir -p "$INSTALL_DIR"
 target="${INSTALL_DIR}/glue${EXT}"
-mv "$tmp_file" "$target"
+mv -f "$tmp_file" "$target"
 
 say "installed to ${BOLD}${target}${RESET}"
 

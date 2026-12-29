@@ -86,6 +86,9 @@ class CompletionsInstallCommand extends _CompletionsLeafCommand {
     } on CompletionInstallationException catch (e) {
       stderr.writeln(cliError('$e', ansiEnabled: stderrSupportsAnsi()));
       return 1;
+    } on StateError catch (e) {
+      stderr.writeln(cliError(e.message, ansiEnabled: stderrSupportsAnsi()));
+      return 1;
     } on Exception catch (e) {
       stderr.writeln(
         cliError(
@@ -122,6 +125,9 @@ class CompletionsUninstallCommand extends _CompletionsLeafCommand {
       return 0;
     } on CompletionUninstallationException catch (e) {
       stderr.writeln(cliError('$e', ansiEnabled: stderrSupportsAnsi()));
+      return 1;
+    } on StateError catch (e) {
+      stderr.writeln(cliError(e.message, ansiEnabled: stderrSupportsAnsi()));
       return 1;
     } on Exception catch (e) {
       stderr.writeln(
@@ -403,11 +409,14 @@ void _uninstallPowerShellCompletion(String executableName) {
 }
 
 String _homeDirectory() {
-  final home = Environment.detect().home;
-  if (home.isEmpty) {
-    throw StateError('Could not resolve HOME/USERPROFILE.');
+  final vars = Environment.detect().vars;
+  final raw = vars['HOME'] ?? vars['USERPROFILE'];
+  if (raw == null || raw.trim().isEmpty) {
+    throw StateError(
+      'Could not resolve HOME/USERPROFILE. Set HOME before managing shell completions.',
+    );
   }
-  return home;
+  return raw;
 }
 
 String _resolvePowerShellProfilePath(String home) {

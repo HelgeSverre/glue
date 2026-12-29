@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/src/config/config_file.dart';
 import 'package:glue_harness/src/observability/observability_config.dart';
@@ -14,7 +16,12 @@ ShellConfig resolveShellConfig(
   final mode = modeStr != null
       ? ShellMode.fromString(modeStr)
       : ShellMode.nonInteractive;
-  return ShellConfig.detect(explicit: exe, shellEnv: env['SHELL'], mode: mode);
+  return ShellConfig.detect(
+    explicit: exe,
+    shellEnv: env['SHELL'],
+    mode: mode,
+    fileExists: (path) => File(path).existsSync(),
+  );
 }
 
 // ─── Docker ────────────────────────────────────────────────────────────────

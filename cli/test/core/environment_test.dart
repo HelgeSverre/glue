@@ -136,4 +136,10 @@ void main() {
       expect(env.shortenPath('/Users/helge-backup/x'), '/Users/helge-backup/x');
     });
   });
+
+  test('detect falls back to "." when HOME is empty string', () {
+    final env = Environment.detect(cwd: '/work', vars: const {'HOME': ''});
+    expect(env.home, '.');
+    expect(env.glueDir, p.join('.', '.glue'));
+  });
 }

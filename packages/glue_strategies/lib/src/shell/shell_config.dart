@@ -50,9 +50,27 @@ class ShellConfig with ShellConfigMappable {
     String? explicit,
     String? shellEnv,
     ShellMode mode = ShellMode.nonInteractive,
+    bool Function(String path)? fileExists,
   }) {
-    final exe = explicit ?? shellEnv ?? 'sh';
-    return ShellConfig(executable: exe, mode: mode);
+    final trimmedExplicit = explicit?.trim();
+    if (trimmedExplicit != null && trimmedExplicit.isNotEmpty) {
+      return ShellConfig(executable: trimmedExplicit, mode: mode);
+    }
+
+    final trimmedEnv = shellEnv?.trim();
+    if (trimmedEnv != null && trimmedEnv.isNotEmpty) {
+      final base = trimmedEnv.split('/').last.split(r'\').last.toLowerCase();
+      final isPseudoShell = base == 'nologin' || base == 'false';
+      final hasSeparator =
+          trimmedEnv.contains('/') || trimmedEnv.contains(r'\');
+      final missingOnDisk =
+          hasSeparator && fileExists != null && !fileExists(trimmedEnv);
+      if (!isPseudoShell && !missingOnDisk) {
+        return ShellConfig(executable: trimmedEnv, mode: mode);
+      }
+    }
+
+    return ShellConfig(executable: 'sh', mode: mode);
   }
 
   String get _baseName {

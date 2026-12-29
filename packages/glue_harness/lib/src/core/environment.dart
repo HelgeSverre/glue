@@ -30,7 +30,7 @@ class Environment {
     bool? isWindows,
   }) {
     final env = vars ?? Platform.environment;
-    final detectedHome = env['HOME'] ?? env['USERPROFILE'] ?? '.';
+    final detectedHome = homeFromVars(env);
     final override = env['GLUE_HOME'];
     return Environment._(
       cwd: cwd ?? Directory.current.path,

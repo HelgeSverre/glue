@@ -71,13 +71,13 @@ jobs:
           set -euo pipefail
           dart run tool/gen_build_info.dart
           rm -rf ../dist
-          dart build cli --target bin/glue.dart -o ../dist
-          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
-            mv ../dist/bundle/bin/glue.exe "../dist/${{ matrix.asset }}"
-          else
-            mv ../dist/bundle/bin/glue "../dist/${{ matrix.asset }}"
-          fi
-          rm -rf ../dist/bundle
+          mkdir -p ../dist
+          # Use `dart compile exe` rather than `dart build cli`: on Linux,
+          # `dart build cli` splits the AOT snapshot into a separate
+          # `bundle/lib/libdartaotglue.so`, leaving `bundle/bin/glue` as bare
+          # `dartaotruntime`. `dart compile exe` emits a self-contained single
+          # binary on every platform (no native hooks in this workspace).
+          dart compile exe bin/glue.dart -o "../dist/${{ matrix.asset }}"
 
       - name: Pack tarball (Homebrew-friendly)
         shell: bash
@@ -117,7 +117,19 @@ jobs:
 
       - name: Smoke test
         shell: bash
-        run: "../dist/${{ matrix.asset }} --version"
+        run: |
+          set -euo pipefail
+          bin="../dist/${{ matrix.asset }}"
+          version_out="$("$bin" --version)"
+          echo "$version_out"
+          # Guard against shipping a bare dartaotruntime (which exits 0 and
+          # prints "Dart SDK version: ..." on --version).
+          if [[ "$version_out" != glue\ v* ]]; then
+            echo "✗ Expected 'glue v...' from --version, got: $version_out" >&2
+            exit 1
+          fi
+          "$bin" --help >/dev/null
+          "$bin" --where >/dev/null
 
       - name: Verify artifacts locally (act)
         if: ${{ env.ACT }}
