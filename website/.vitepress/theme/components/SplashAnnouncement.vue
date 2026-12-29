@@ -1,75 +1,177 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { onMounted, ref } from "vue";
 
-const banner = ref<HTMLElement>();
-let resizeObserver: ResizeObserver | undefined;
+const STORAGE_KEY = "glue:splash-card-dismissed";
+const visible = ref(false);
 
 onMounted(() => {
-  const element = banner.value;
-  if (!element) return;
-
-  // Keep VitePress navigation and anchor offsets in sync when the text wraps.
-  const updateHeight = () => {
-    document.documentElement.style.setProperty(
-      "--vp-layout-top-height",
-      `${element.offsetHeight}px`,
-    );
-  };
-
-  updateHeight();
-  resizeObserver = new ResizeObserver(updateHeight);
-  resizeObserver.observe(element);
+  try {
+    if (localStorage.getItem(STORAGE_KEY) !== "1") {
+      visible.value = true;
+    }
+  } catch {
+    visible.value = true;
+  }
 });
 
-onUnmounted(() => {
-  resizeObserver?.disconnect();
-  document.documentElement.style.removeProperty("--vp-layout-top-height");
-});
+function dismiss() {
+  visible.value = false;
+  try {
+    localStorage.setItem(STORAGE_KEY, "1");
+  } catch {
+    /* private mode */
+  }
+}
 </script>
 
 <template>
-  <aside ref="banner" class="splash-announcement" aria-label="Announcement">
-    <a href="https://splash.computer">
-      <strong>Meet Splash.</strong> Run coding agents side by side.&nbsp;<span
-        aria-hidden="true"
-        >↗</span
+  <Transition name="sp-fade">
+    <aside
+      v-if="visible"
+      class="sp-card"
+      aria-label="Splash announcement"
+    >
+      <a
+        href="https://splash.computer"
+        class="sp-link"
+        target="_blank"
+        rel="noreferrer"
       >
-    </a>
-  </aside>
+        <span class="sp-head">
+          <span class="sp-dot" aria-hidden="true" />
+          <span class="sp-title">Meet Splash</span>
+          <span class="sp-arrow" aria-hidden="true">↗</span>
+        </span>
+        <span class="sp-desc">Run coding agents side by side.</span>
+      </a>
+      <button
+        type="button"
+        class="sp-close"
+        aria-label="Dismiss announcement"
+        title="Dismiss"
+        @click="dismiss"
+      >
+        ×
+      </button>
+    </aside>
+  </Transition>
 </template>
 
 <style scoped>
-.splash-announcement {
+.sp-card {
   position: fixed;
-  inset: 0 0 auto;
-  z-index: var(--vp-z-index-layout-top);
-  background: var(--glue-accent);
-  color: #0a0a0b;
+  inset-block-end: 1.25rem;
+  inset-inline-end: 1.25rem;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-inline-size: 268px;
+  padding: 0.7rem 0.75rem 0.72rem 0.85rem;
+  background: #0f0f13;
+  border: 1px solid var(--glue-border-strong, #2a2a34);
+  border-radius: 2px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
 }
 
-.splash-announcement a {
-  display: block;
-  min-height: 3rem;
-  padding: 0.75rem 1.5rem;
+.sp-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  text-decoration: none;
   color: inherit;
-  font-size: 0.875rem;
-  line-height: 1.5rem;
-  text-align: center;
 }
 
-.splash-announcement strong {
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+.sp-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--vp-c-text-1, #ececf0);
 }
 
-.splash-announcement a:hover {
-  background: #fde047;
+.sp-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  background: var(--glue-accent, #facc15);
+  flex-shrink: 0;
 }
 
-.splash-announcement a:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
-  border-radius: 0;
+.sp-arrow {
+  color: var(--vp-c-text-3, #6c6c7a);
+  font-weight: 400;
+  transition:
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.sp-link:hover .sp-title {
+  color: var(--glue-accent, #facc15);
+}
+
+.sp-link:hover .sp-arrow {
+  color: var(--glue-accent, #facc15);
+  transform: translate(1px, -1px);
+}
+
+.sp-desc {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--vp-c-text-2, #a0a0ae);
+}
+
+.sp-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20px;
+  block-size: 20px;
+  margin-block-start: -2px;
+  margin-inline-end: -3px;
+  border: 0;
+  background: transparent;
+  color: var(--vp-c-text-3, #6c6c7a);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.sp-close:hover {
+  color: var(--vp-c-text-1, #ececf0);
+}
+
+.sp-fade-enter-active,
+.sp-fade-leave-active {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.sp-fade-enter-from,
+.sp-fade-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+@media (max-width: 640px) {
+  .sp-card {
+    inset-block-end: 0.75rem;
+    inset-inline: 0.75rem;
+    max-inline-size: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-fade-enter-active,
+  .sp-fade-leave-active {
+    transition: none;
+  }
 }
 </style>

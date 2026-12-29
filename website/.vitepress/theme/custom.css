@@ -2,7 +2,7 @@
 
 :root {
   color-scheme: dark;
-  --vp-layout-top-height: 3rem;
+  --vp-layout-top-height: 0px;
   --glue-rail-width: 240px;
   --vp-sidebar-width: var(--glue-rail-width);
   --vp-nav-height: 56px;
@@ -40,12 +40,6 @@
   --vp-font-family-base:
     "Inter", system-ui, -apple-system, Segoe UI, sans-serif;
   --vp-font-family-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
-}
-
-@media (max-width: 480px) {
-  :root {
-    --vp-layout-top-height: 4.5rem;
-  }
 }
 
 .dark {

@@ -16,19 +16,19 @@ const isMarketing = computed(() => {
 
 <template>
   <template v-if="isMarketing">
-    <SplashAnnouncement />
     <MarketingShell>
       <Content />
     </MarketingShell>
+    <SplashAnnouncement />
   </template>
   <DefaultTheme.Layout v-else>
-    <template #layout-top>
-      <SplashAnnouncement />
-    </template>
     <template #sidebar-nav-after>
       <div class="glue-doc-slash-foot">
         <SlashRailFoot />
       </div>
+    </template>
+    <template #layout-bottom>
+      <SplashAnnouncement />
     </template>
   </DefaultTheme.Layout>
 </template>

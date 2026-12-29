@@ -123,13 +123,13 @@ watch(
   min-block-size: 100dvb;
   background: var(--glue-canvas);
   color: var(--vp-c-text-1);
-  padding-block-start: var(--vp-layout-top-height, 3rem);
+  padding-block-start: var(--vp-layout-top-height, 0px);
 }
 
 /* ── Desktop slash-command rail ───────────────────────────────────────── */
 .ms-rail {
   position: fixed;
-  inset-block: var(--vp-layout-top-height, 3rem) 0;
+  inset-block: var(--vp-layout-top-height, 0px) 0;
   inset-inline-start: 0;
   inline-size: var(--glue-rail-width, 240px);
   padding: 0 0.9rem 1.35rem 1.15rem;
@@ -174,7 +174,7 @@ watch(
 
 .ms-corner-gh {
   position: fixed;
-  inset-block-start: calc(var(--vp-layout-top-height, 3rem) + 1rem);
+  inset-block-start: calc(var(--vp-layout-top-height, 0px) + 1rem);
   inset-inline-end: 2rem;
   color: var(--vp-c-text-2);
   display: inline-flex;
@@ -250,7 +250,7 @@ watch(
 
   .ms-mobile-bar {
     position: sticky;
-    inset-block-start: var(--vp-layout-top-height, 3rem);
+    inset-block-start: var(--vp-layout-top-height, 0px);
     z-index: 25;
     display: flex;
     align-items: center;
