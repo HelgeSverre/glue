@@ -101,10 +101,8 @@ void main() {
   });
 
   test('errors on missing path', () async {
-    final result = (await tool.execute({
-      'old_string': 'a',
-      'new_string': 'b',
-    })).content;
+    final result = (await tool.execute({'old_string': 'a', 'new_string': 'b'}))
+        .content;
     expect(result, contains('Error'));
   });
 

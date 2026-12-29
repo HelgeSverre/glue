@@ -90,9 +90,8 @@ void main() {
           runtimeCwd: '${sandboxDir.path}/workspace',
         );
 
-        final inSandbox = File(
-          '${sandboxDir.path}/workspace/feature.dart',
-        ).readAsStringSync();
+        final inSandbox = File('${sandboxDir.path}/workspace/feature.dart')
+            .readAsStringSync();
         expect(
           inSandbox,
           '// v2 wip\n',

@@ -73,8 +73,7 @@ void main() {
                 'https://collector.example.test/root',
             'OTEL_EXPORTER_OTLP_HEADERS': 'Authorization=Bearer%20sink-test',
             'OTEL_SERVICE_NAME': 'glue-service-locator-test',
-            'OTEL_RESOURCE_ATTRIBUTES':
-                'deployment.environment=test,openinference.project.name=service-locator',
+            'OTEL_RESOURCE_ATTRIBUTES': 'deployment.environment=test,openinference.project.name=service-locator',
           },
         );
         env.ensureDirectories();

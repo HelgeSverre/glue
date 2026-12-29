@@ -21,8 +21,7 @@ class SkillTool extends Tool {
     ToolParameter(
       name: 'name',
       type: 'string',
-      description:
-          'The name of the skill to activate. Omit to list all available skills.',
+      description: 'The name of the skill to activate. Omit to list all available skills.',
       required: false,
     ),
   ];

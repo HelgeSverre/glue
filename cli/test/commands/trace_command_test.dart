@@ -100,9 +100,9 @@ void main() {
       expect(result.scannedLogFiles, hasLength(1));
       expect(File(result.outputPath).existsSync(), isTrue);
 
-      final decoded =
-          jsonDecode(File(result.outputPath).readAsStringSync())
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        File(result.outputPath).readAsStringSync(),
+      ) as Map<String, dynamic>;
       final names = (decoded['traceEvents'] as List)
           .whereType<Map<String, dynamic>>()
           .where((e) => e['ph'] == 'X')
@@ -203,9 +203,9 @@ void main() {
 
       final result = exportSessionTrace(env: f.env, sessionId: f.sessionId);
       expect(result.spanCount, 0);
-      final decoded =
-          jsonDecode(File(result.outputPath).readAsStringSync())
-              as Map<String, dynamic>;
+      final decoded = jsonDecode(
+        File(result.outputPath).readAsStringSync(),
+      ) as Map<String, dynamic>;
       // Envelope still emits process_name M event.
       expect(decoded['traceEvents'], isA<List<dynamic>>());
     });

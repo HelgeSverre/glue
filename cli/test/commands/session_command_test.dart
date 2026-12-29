@@ -154,7 +154,6 @@ SessionMeta _meta({required String id, String? startTime, String? runtimeId}) {
 
 void _writeMeta(Environment env, SessionMeta meta) {
   final dir = Directory(env.sessionDir(meta.id))..createSync(recursive: true);
-  File(
-    p.join(dir.path, 'meta.json'),
-  ).writeAsStringSync(jsonEncode(meta.toJson()));
+  File(p.join(dir.path, 'meta.json'))
+      .writeAsStringSync(jsonEncode(meta.toJson()));
 }

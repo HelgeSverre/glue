@@ -53,9 +53,9 @@ void main() {
           'sleep 1',
           timeout: const Duration(seconds: 2),
         );
-        final body =
-            jsonDecode((captured! as http.Request).body)
-                as Map<String, dynamic>;
+        final body = jsonDecode(
+          (captured! as http.Request).body,
+        ) as Map<String, dynamic>;
         expect(
           body['timeout'],
           2000,

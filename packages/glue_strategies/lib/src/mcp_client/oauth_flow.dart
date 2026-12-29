@@ -248,9 +248,8 @@ _Pkce _generatePkce() {
   // 32 random bytes → 43 chars after base64url no-pad.
   final bytes = List<int>.generate(32, (_) => rng.nextInt(256));
   final verifier = base64UrlEncode(bytes).replaceAll('=', '');
-  final challenge = base64UrlEncode(
-    sha256.convert(utf8.encode(verifier)).bytes,
-  ).replaceAll('=', '');
+  final challenge = base64UrlEncode(sha256.convert(utf8.encode(verifier)).bytes)
+      .replaceAll('=', '');
   return _Pkce(verifier, challenge);
 }
 

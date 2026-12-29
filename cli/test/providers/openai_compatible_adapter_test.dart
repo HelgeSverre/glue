@@ -146,17 +146,15 @@ void main() {
       'vanilla openai: uses api.openai.com/v1 + Bearer + stream_options',
       () async {
         final adapter = OpenAiCompatibleAdapter();
-        final client =
-            adapter.createClient(
-                  provider: _resolved(
-                    id: 'openai',
-                    baseUrl: 'https://api.openai.com/v1',
-                    apiKey: 'sk-oa',
-                  ),
-                  model: _model('gpt-5.4'),
-                  systemPrompt: '',
-                )
-                as OpenAiClient;
+        final client = adapter.createClient(
+          provider: _resolved(
+            id: 'openai',
+            baseUrl: 'https://api.openai.com/v1',
+            apiKey: 'sk-oa',
+          ),
+          model: _model('gpt-5.4'),
+          systemPrompt: '',
+        ) as OpenAiClient;
         expect(client.profile, CompatibilityProfile.openai);
 
         final captured = await _capture(client);
@@ -185,18 +183,16 @@ void main() {
       'groq profile: uses custom base URL and strips stream_options',
       () async {
         final adapter = OpenAiCompatibleAdapter();
-        final client =
-            adapter.createClient(
-                  provider: _resolved(
-                    id: 'groq',
-                    compatibility: 'groq',
-                    baseUrl: 'https://api.groq.com/openai/v1',
-                    apiKey: 'sk-groq',
-                  ),
-                  model: _model('gpt-oss-120b'),
-                  systemPrompt: '',
-                )
-                as OpenAiClient;
+        final client = adapter.createClient(
+          provider: _resolved(
+            id: 'groq',
+            compatibility: 'groq',
+            baseUrl: 'https://api.groq.com/openai/v1',
+            apiKey: 'sk-groq',
+          ),
+          model: _model('gpt-oss-120b'),
+          systemPrompt: '',
+        ) as OpenAiClient;
         expect(client.profile, CompatibilityProfile.groq);
 
         final captured = await _capture(client);
@@ -219,22 +215,17 @@ void main() {
       'openrouter profile: injects HTTP-Referer and X-Title headers',
       () async {
         final adapter = OpenAiCompatibleAdapter();
-        final client =
-            adapter.createClient(
-                  provider: _resolved(
-                    id: 'openrouter',
-                    compatibility: 'openrouter',
-                    baseUrl: 'https://openrouter.ai/api/v1',
-                    apiKey: 'sk-or',
-                    headers: {
-                      'HTTP-Referer': 'https://getglue.dev',
-                      'X-Title': 'Glue',
-                    },
-                  ),
-                  model: _model('anthropic/claude-sonnet-4.6'),
-                  systemPrompt: '',
-                )
-                as OpenAiClient;
+        final client = adapter.createClient(
+          provider: _resolved(
+            id: 'openrouter',
+            compatibility: 'openrouter',
+            baseUrl: 'https://openrouter.ai/api/v1',
+            apiKey: 'sk-or',
+            headers: {'HTTP-Referer': 'https://getglue.dev', 'X-Title': 'Glue'},
+          ),
+          model: _model('anthropic/claude-sonnet-4.6'),
+          systemPrompt: '',
+        ) as OpenAiClient;
 
         final captured = await _capture(client);
         final req = captured.request!;

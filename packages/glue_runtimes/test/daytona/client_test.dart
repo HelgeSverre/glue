@@ -40,9 +40,9 @@ void main() {
           result.toolboxBaseUrl,
           'https://proxy.app-eu.daytona.io/toolbox',
         );
-        final body =
-            jsonDecode((captured! as http.Request).body)
-                as Map<String, dynamic>;
+        final body = jsonDecode(
+          (captured! as http.Request).body,
+        ) as Map<String, dynamic>;
         expect(
           body,
           isEmpty,

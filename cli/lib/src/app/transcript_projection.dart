@@ -19,8 +19,9 @@ import 'package:glue_core/glue_core.dart';
 /// Resolves the render state for a `toolCallRef` block, whose [block.text]
 /// is the tool-call id. Returns `null` when the call is unknown (e.g. after a
 /// evicted tool state), which renders as a bare reference.
-typedef ToolCallRenderStateResolver =
-    ToolCallRenderState? Function(ToolCallId callId);
+typedef ToolCallRenderStateResolver = ToolCallRenderState? Function(
+  ToolCallId callId,
+);
 
 /// Appends [blocks] to [transcript], then any in-flight streaming text.
 ///

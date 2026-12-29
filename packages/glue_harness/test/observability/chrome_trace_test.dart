@@ -60,9 +60,10 @@ void main() {
       );
 
       final json = spansToChromeTrace([span], sessionId: 'sess');
-      final xs = _events(
-        json,
-      ).whereType<Map<String, dynamic>>().where((e) => e['ph'] == 'X').toList();
+      final xs = _events(json)
+          .whereType<Map<String, dynamic>>()
+          .where((e) => e['ph'] == 'X')
+          .toList();
 
       expect(xs, hasLength(1));
       final e = xs.single;
@@ -95,9 +96,10 @@ void main() {
       );
 
       final json = spansToChromeTrace([parent, child], sessionId: 'sess');
-      final xs = _events(
-        json,
-      ).whereType<Map<String, dynamic>>().where((e) => e['ph'] == 'X').toList();
+      final xs = _events(json)
+          .whereType<Map<String, dynamic>>()
+          .where((e) => e['ph'] == 'X')
+          .toList();
 
       expect(xs, hasLength(2));
       expect(xs.first['tid'], xs.last['tid']);
@@ -120,9 +122,10 @@ void main() {
       );
 
       final json = spansToChromeTrace([a, b], sessionId: 'sess');
-      final xs = _events(
-        json,
-      ).whereType<Map<String, dynamic>>().where((e) => e['ph'] == 'X').toList();
+      final xs = _events(json)
+          .whereType<Map<String, dynamic>>()
+          .where((e) => e['ph'] == 'X')
+          .toList();
 
       expect({xs[0]['tid'], xs[1]['tid']}, hasLength(2));
     });
@@ -137,9 +140,10 @@ void main() {
       );
 
       final json = spansToChromeTrace([inflight], sessionId: 'sess');
-      final xs = _events(
-        json,
-      ).whereType<Map<String, dynamic>>().where((e) => e['ph'] == 'X').toList();
+      final xs = _events(json)
+          .whereType<Map<String, dynamic>>()
+          .where((e) => e['ph'] == 'X')
+          .toList();
 
       expect(xs, isEmpty);
     });
@@ -183,9 +187,10 @@ void main() {
       );
 
       final json = spansToChromeTrace([span], sessionId: 'sess');
-      final ms = _events(
-        json,
-      ).whereType<Map<String, dynamic>>().where((e) => e['ph'] == 'M').toList();
+      final ms = _events(json)
+          .whereType<Map<String, dynamic>>()
+          .where((e) => e['ph'] == 'M')
+          .toList();
 
       expect(
         ms.any(
@@ -216,9 +221,9 @@ void main() {
       );
 
       final json = spansToChromeTrace([span], sessionId: 'sess');
-      final x = _events(
-        json,
-      ).whereType<Map<String, dynamic>>().firstWhere((e) => e['ph'] == 'X');
+      final x = _events(json)
+          .whereType<Map<String, dynamic>>()
+          .firstWhere((e) => e['ph'] == 'X');
 
       final args = (x['args'] as Map)['data'] as Map;
       expect(args['glue.status'], 'error');

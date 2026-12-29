@@ -20,8 +20,10 @@ class SlashArgCandidate {
 /// [priorArgs] holds the complete arg tokens typed before the one being
 /// completed. [partial] is the lowercased partial text of the token under
 /// the cursor (empty string when the buffer ends with a space).
-typedef SlashArgCompleter =
-    List<SlashArgCandidate> Function(List<String> priorArgs, String partial);
+typedef SlashArgCompleter = List<SlashArgCandidate> Function(
+  List<String> priorArgs,
+  String partial,
+);
 
 /// Base type for a registered slash command.
 ///

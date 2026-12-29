@@ -365,9 +365,8 @@ class DaytonaClient {
     Map<String, String>? query,
   ]) {
     final base = config.toolboxBaseUrlOverride ?? sandbox.toolboxBaseUrl;
-    return Uri.parse(
-      '$base/${sandbox.id}$path',
-    ).replace(queryParameters: query);
+    return Uri.parse('$base/${sandbox.id}$path')
+        .replace(queryParameters: query);
   }
 
   Future<http.Response> _postApi({

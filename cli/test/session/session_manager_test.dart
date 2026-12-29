@@ -253,9 +253,10 @@ void main() {
     expect(result.status, SessionResumeStatus.empty);
     expect(result.hasConversation, isFalse);
     expect(result.message, contains('no conversation data'));
-    final dirs = Directory(
-      environment.sessionsDir,
-    ).listSync().whereType<Directory>().toList();
+    final dirs = Directory(environment.sessionsDir)
+        .listSync()
+        .whereType<Directory>()
+        .toList();
     expect(dirs, hasLength(1));
     expect(manager.currentSessionId, 'resume-empty');
     final span = sink.spans.lastWhere((span) => span.name == 'session.resume');
@@ -366,9 +367,8 @@ void main() {
     );
     store.logEvent('user_message', {'text': 'hello'});
     // A foreign, still-running process holds the advisory lock.
-    File(
-      '${environment.sessionDir(meta.id)}/.lock',
-    ).writeAsStringSync('999999\n');
+    File('${environment.sessionDir(meta.id)}/.lock')
+        .writeAsStringSync('999999\n');
 
     final result = manager.resumeSession(session: meta, agent: agent);
 
@@ -395,9 +395,8 @@ void main() {
       meta: meta,
     );
     store.logEvent('user_message', {'text': 'hi'});
-    File(
-      '${environment.sessionDir(meta.id)}/.lock',
-    ).writeAsStringSync('$pid\n');
+    File('${environment.sessionDir(meta.id)}/.lock')
+        .writeAsStringSync('$pid\n');
 
     final result = manager.resumeSession(session: meta, agent: agent);
 
@@ -437,9 +436,9 @@ void main() {
 
     manager.updateSessionModel(modelRef: 'openai/gpt-4.1');
 
-    final metaJson =
-        jsonDecode(File('${store.sessionDir}/meta.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final metaJson = jsonDecode(
+      File('${store.sessionDir}/meta.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
     expect(metaJson['model_ref'], 'openai/gpt-4.1');
   });
 

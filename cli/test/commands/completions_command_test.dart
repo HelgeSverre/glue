@@ -34,9 +34,8 @@ void main() {
 
     test('prefers ~/.zsh/completions when several candidates exist', () {
       Directory(p.join(home.path, '.zfunc')).createSync();
-      Directory(
-        p.join(home.path, '.zsh', 'completions'),
-      ).createSync(recursive: true);
+      Directory(p.join(home.path, '.zsh', 'completions'))
+          .createSync(recursive: true);
 
       expect(
         resolveZshCompletionsDir(home.path).path,

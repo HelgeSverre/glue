@@ -37,8 +37,7 @@ abstract class _CompletionsLeafCommand extends Command<int> {
     argParser.addOption(
       'shell',
       allowed: _supportedShellValues,
-      help:
-          'Shell to target (defaults to auto-detected shell). Use powershell for both pwsh and Windows PowerShell.',
+      help: 'Shell to target (defaults to auto-detected shell). Use powershell for both pwsh and Windows PowerShell.',
     );
   }
 

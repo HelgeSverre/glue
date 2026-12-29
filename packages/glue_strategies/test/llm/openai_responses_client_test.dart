@@ -311,9 +311,10 @@ void main() {
       addTearDown(body.close);
       final transport = _StreamingClient(body.stream);
       body.add(_sse({'type': 'response.output_text.delta', 'delta': 'once'}));
-      final chunks = await _responsesClient(
-        () => transport,
-      ).stream(const []).take(1).toList();
+      final chunks = await _responsesClient(() => transport)
+          .stream(const [])
+          .take(1)
+          .toList();
       expect(chunks, hasLength(1));
       expect(transport.closes, 1);
       expect(cancelled, isTrue);
@@ -363,9 +364,8 @@ void main() {
         },
       ]);
 
-      final chunks = await OpenAiResponsesClient.parseStreamEvents(
-        events,
-      ).toList();
+      final chunks = await OpenAiResponsesClient.parseStreamEvents(events)
+          .toList();
       expect(chunks.whereType<ThinkingDelta>().single.text, 'Checking');
       expect(chunks.whereType<ToolCallComplete>().single.toolCall.arguments, {
         'path': 'a.txt',

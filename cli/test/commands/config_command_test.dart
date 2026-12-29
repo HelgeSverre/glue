@@ -50,9 +50,8 @@ void main() {
 
       final env = Environment.test(home: tempDir.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: custom/model\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: custom/model\n');
 
       final result = initUserConfig(env);
 
@@ -71,9 +70,8 @@ void main() {
 
       final env = Environment.test(home: tempDir.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: custom/model\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: custom/model\n');
 
       final result = initUserConfig(env, force: true);
 
@@ -134,9 +132,8 @@ void main() {
 
       final env = Environment.test(home: tempDir.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: ollama/qwen2.5-coder:32b\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: ollama/qwen2.5-coder:32b\n');
 
       final result = validateUserConfig(env);
 
@@ -152,9 +149,8 @@ void main() {
 
       final env = Environment.test(home: tempDir.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: anthropic/claude-sonnet-4.6\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: anthropic/claude-sonnet-4.6\n');
 
       final result = validateUserConfig(env);
 

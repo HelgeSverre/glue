@@ -11,7 +11,6 @@ linter:
     prefer_const_constructors: true
     prefer_const_declarations: true
     prefer_const_literals_to_create_immutables: true
-    unnecessary_await_in_return: true
     unnecessary_lambdas: true
     unnecessary_parenthesis: true
     unnecessary_to_list_in_spreads: true

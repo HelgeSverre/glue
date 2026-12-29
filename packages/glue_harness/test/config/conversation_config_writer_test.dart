@@ -33,9 +33,8 @@ void main() {
   test('bootstraps an existing empty config', () {
     File(configPath).writeAsStringSync('');
 
-    ConversationConfigWriter(
-      configPath,
-    ).setReasoning(const ReasoningConfig(effort: ReasoningEffort.medium));
+    ConversationConfigWriter(configPath)
+        .setReasoning(const ReasoningConfig(effort: ReasoningEffort.medium));
 
     final yaml = loadYaml(File(configPath).readAsStringSync()) as Map;
     expect((yaml['reasoning'] as Map)['effort'], 'medium');
@@ -93,9 +92,8 @@ reasoning:
     File(configPath).writeAsStringSync(original);
 
     expect(
-      () => ConversationConfigWriter(
-        configPath,
-      ).setReasoning(const ReasoningConfig(effort: ReasoningEffort.high)),
+      () => ConversationConfigWriter(configPath)
+          .setReasoning(const ReasoningConfig(effort: ReasoningEffort.high)),
       throwsA(isA<ConfigWriteError>()),
     );
     expect(File(configPath).readAsStringSync(), original);

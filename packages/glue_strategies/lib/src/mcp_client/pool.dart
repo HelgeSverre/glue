@@ -103,15 +103,19 @@ class McpPoolToolListChangedEvent extends McpPoolEvent {
 /// Builds an [McpClient] for a given spec. Injectable so tests can use
 /// in-memory transports without spawning real subprocesses or hitting
 /// the network.
-typedef McpClientFactory =
-    Future<McpClient> Function(McpServerSpec spec, CredentialStore credentials);
+typedef McpClientFactory = Future<McpClient> Function(
+  McpServerSpec spec,
+  CredentialStore credentials,
+);
 
 /// Pluggable refresh-grant call. Default is `null` — the pool only
 /// attempts silent refresh when a runner is configured. Production
 /// wires a closure that resolves the auth-server endpoints from the
 /// cached `authorizationServer` field on the spec.
-typedef McpRefreshGrant =
-    Future<OAuthTokens> Function(String serverId, String refreshToken);
+typedef McpRefreshGrant = Future<OAuthTokens> Function(
+  String serverId,
+  String refreshToken,
+);
 
 /// Default factory — spawns real transports for each spec type.
 ///

@@ -91,9 +91,8 @@ class OpenAiResponsesClient implements LlmClient {
         body: body,
         providerName: 'OpenAI',
         parse: (bytes) => parseStreamEvents(
-          decodeSse(
-            bytes,
-          ).map((event) => jsonDecode(event.data) as Map<String, dynamic>),
+          decodeSse(bytes)
+              .map((event) => jsonDecode(event.data) as Map<String, dynamic>),
         ),
       ),
       // Provider diagnostics can contain HTTP-looking text, but a terminal

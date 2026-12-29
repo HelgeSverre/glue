@@ -1,7 +1,9 @@
 import 'dart:io';
 
-typedef GhRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
+typedef GhRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
 
 class GistPublishError implements Exception {
   final String message;
@@ -64,8 +66,7 @@ class SessionGistPublisher {
 
     throw GistPublishError(
       _failureMessage(
-        prefix:
-            'GitHub CLI is not authenticated. Run `gh auth login` and try again.',
+        prefix: 'GitHub CLI is not authenticated. Run `gh auth login` and try again.',
         result: result,
       ),
     );

@@ -30,10 +30,10 @@ Naming guidance:
 
 ## Toolchain
 
-CI pins Dart **3.14.1** (`.github/workflows/*.yml`). `dart format` output
+CI pins Dart **3.14.5** (`.github/workflows/*.yml`). `dart format` output
 changes between SDK releases, so `just check` is only meaningful on the pinned
 version — a newer local SDK will report formatting drift that CI does not have.
-Install 3.14.1 (or bump the pin and run `dart format .` in the same commit).
+Install 3.14.5 (or bump the pin and run `dart format .` in the same commit).
 
 ## Common Commands
 

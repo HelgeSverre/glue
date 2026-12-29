@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:yaml/yaml.dart';
 
 import 'package:glue_harness/src/catalog/catalog_loader.dart';

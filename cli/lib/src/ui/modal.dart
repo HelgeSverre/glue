@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/terminal.dart';
 

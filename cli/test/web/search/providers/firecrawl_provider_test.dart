@@ -21,8 +21,7 @@ void main() {
     });
 
     test('parseResponse handles valid JSON', () {
-      final json =
-          jsonDecode('''{
+      final json = jsonDecode('''{
         "success": true,
         "data": [
           {
@@ -32,8 +31,7 @@ void main() {
             "markdown": "# Full Content"
           }
         ]
-      }''')
-              as Map<String, dynamic>;
+      }''') as Map<String, dynamic>;
 
       final results = FirecrawlSearchProvider.parseResponse(json, 'test');
       expect(results.results, hasLength(1));

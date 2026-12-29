@@ -17,8 +17,10 @@ import 'package:glue_harness/src/tools/subagent_tools.dart';
 /// `subagent_spawned`, `subagent_event`, `subagent_completed`. The
 /// `subagent_event` payload nests a serialised inner [AgentEvent] under
 /// `inner`.
-typedef SubagentEventSink =
-    void Function(String type, Map<String, dynamic> data);
+typedef SubagentEventSink = void Function(
+  String type,
+  Map<String, dynamic> data,
+);
 
 /// An update from a running subagent, forwarded to the UI.
 class SubagentUpdate {

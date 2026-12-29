@@ -244,9 +244,8 @@ class RuntimeInfoSnapshot {
 /// Signature a cloud runtime adapter must implement. [options] is the
 /// YAML section from the user's config for this adapter (parsed by
 /// the harness as a generic untyped map).
-typedef RuntimeAdapter =
-    Future<RuntimeSession> Function({
-      required String cwd,
-      required Map<String, Object?> options,
-      RuntimeEventSink? eventSink,
-    });
+typedef RuntimeAdapter = Future<RuntimeSession> Function({
+  required String cwd,
+  required Map<String, Object?> options,
+  RuntimeEventSink? eventSink,
+});

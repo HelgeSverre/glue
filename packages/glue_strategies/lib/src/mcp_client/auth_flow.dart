@@ -61,16 +61,15 @@ class McpAuthFlowCancelled extends McpAuthFlowState {
 /// Pluggable Authorization-Code+PKCE flow. Default is the real
 /// `runOAuthAuthorizationCodeFlow`. Tests inject a stub that emits the
 /// auth URL via [onAuthUrl] and returns synthesized tokens.
-typedef OAuthCodeFlow =
-    Future<OAuthTokens> Function({
-      required OAuthEndpoints endpoints,
-      required OAuthClient client,
-      required List<String> scopes,
-      required void Function(String authUrl) onAuthUrl,
-      http.Client? httpClient,
-      HttpServer? preboundServer,
-      Uri? preboundRedirectUri,
-    });
+typedef OAuthCodeFlow = Future<OAuthTokens> Function({
+  required OAuthEndpoints endpoints,
+  required OAuthClient client,
+  required List<String> scopes,
+  required void Function(String authUrl) onAuthUrl,
+  http.Client? httpClient,
+  HttpServer? preboundServer,
+  Uri? preboundRedirectUri,
+});
 
 class McpAuthFlowRunner {
   McpAuthFlowRunner({

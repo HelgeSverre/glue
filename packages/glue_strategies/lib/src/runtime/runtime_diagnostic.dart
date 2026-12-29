@@ -70,5 +70,6 @@ class RuntimeDiagnosticContext {
 }
 
 /// Signature an adapter registers to answer runtime readiness probes.
-typedef RuntimeDiagnoser =
-    Iterable<RuntimeDiagnostic> Function(RuntimeDiagnosticContext ctx);
+typedef RuntimeDiagnoser = Iterable<RuntimeDiagnostic> Function(
+  RuntimeDiagnosticContext ctx,
+);

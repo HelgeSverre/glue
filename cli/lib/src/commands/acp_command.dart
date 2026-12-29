@@ -223,8 +223,7 @@ class AcpCommand extends Command<int> {
       AuthMethod(
         id: 'glue-terminal-setup',
         name: 'Run Glue setup',
-        description:
-            'Open a terminal setup flow for Glue configuration and provider credentials.',
+        description: 'Open a terminal setup flow for Glue configuration and provider credentials.',
         type: 'terminal',
         args: ['setup', '--check'],
       ),

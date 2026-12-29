@@ -32,9 +32,8 @@ void main() {
     });
 
     test('default sandbox shape is info when no snapshot', () {
-      final out = daytonaDiagnostics(
-        _ctx(const {'api_key': 'k'}, const {}),
-      ).toList();
+      final out = daytonaDiagnostics(_ctx(const {'api_key': 'k'}, const {}))
+          .toList();
       expect(out[1].level, RuntimeDiagnosticLevel.info);
       expect(out[1].message, contains('default sandbox shape'));
     });

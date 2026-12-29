@@ -167,12 +167,10 @@ void main() {
       });
 
       final adapter = CopilotAdapter(client: client);
-      final flow =
-          await adapter.beginInteractiveAuth(
-                provider: _copilotProvider,
-                store: store,
-              )
-              as DeviceCodeFlow;
+      final flow = await adapter.beginInteractiveAuth(
+        provider: _copilotProvider,
+        store: store,
+      ) as DeviceCodeFlow;
 
       final last = await flow.progress.last;
       expect(last, isA<AuthFlowFailed>());

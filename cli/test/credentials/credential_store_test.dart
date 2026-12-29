@@ -149,9 +149,10 @@ void main() {
       expect((providers['anthropic'] as Map)['api_key'], 'sk-v1');
       expect((providers['openai'] as Map)['api_key'], 'sk-v2');
       expect(
-        Directory(
-          dir.path,
-        ).listSync().where((e) => e.path.endsWith('.tmp')).length,
+        Directory(dir.path)
+            .listSync()
+            .where((e) => e.path.endsWith('.tmp'))
+            .length,
         0,
         reason: 'temp files must be cleaned up after atomic rename',
       );

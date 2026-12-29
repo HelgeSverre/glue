@@ -387,56 +387,49 @@ void main() {
       },
     );
 
-    test(
-      'session/close closes a known session and rejects later prompts',
-      () async {
-        final delegate = _FakeDelegate(scripted: const []);
-        final server = AcpServer(transport: transport, delegate: delegate);
-        final serverFuture = server.serve();
+    test('session/close closes a known session and rejects later prompts', () async {
+      final delegate = _FakeDelegate(scripted: const []);
+      final server = AcpServer(transport: transport, delegate: delegate);
+      final serverFuture = server.serve();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
-            '{"cwd":"/tmp/p"}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        var sent = await readSent();
-        final sessionId =
-            (sent.single['result']! as Map)['sessionId'] as String;
-        output.buffer.clear();
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
+          '{"cwd":"/tmp/p"}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      var sent = await readSent();
+      final sessionId = (sent.single['result']! as Map)['sessionId'] as String;
+      output.buffer.clear();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":2,"method":"session/close","params":'
-            '{"sessionId":"$sessionId"}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        sent = await readSent();
-        expect(
-          sent.singleWhere((m) => m['id'] == 2)['result']! as Map,
-          isEmpty,
-        );
-        expect(delegate.cancelled, isTrue);
-        expect(delegate.closedSessions, [sessionId]);
-        output.buffer.clear();
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":2,"method":"session/close","params":'
+          '{"sessionId":"$sessionId"}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      sent = await readSent();
+      expect(sent.singleWhere((m) => m['id'] == 2)['result']! as Map, isEmpty);
+      expect(delegate.cancelled, isTrue);
+      expect(delegate.closedSessions, [sessionId]);
+      output.buffer.clear();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":'
-            '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"hi"}]}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        await input.close();
-        await serverFuture;
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":'
+          '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"hi"}]}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await input.close();
+      await serverFuture;
 
-        sent = await readSent();
-        final err = sent.singleWhere((m) => m['id'] == 3)['error']! as Map;
-        expect(err['code'], -32001);
-      },
-    );
+      sent = await readSent();
+      final err = sent.singleWhere((m) => m['id'] == 3)['error']! as Map;
+      expect(err['code'], -32001);
+    });
 
     test('session/cancel notification reaches the delegate', () async {
       final delegate = _FakeDelegate(scripted: const []);
@@ -513,79 +506,75 @@ void main() {
       },
     );
 
-    test(
-      'tool result with diff metadata surfaces as diff content block',
-      () async {
-        final call = ToolCall(
-          id: const ToolCallId('tc-edit'),
-          name: 'write_file',
-          arguments: const {'path': '/tmp/x.txt', 'content': 'new'},
-        );
-        final delegate = _FakeDelegate(
-          scripted: [
-            AgentToolCallPending(id: call.id, name: call.name),
-            AgentToolCall(call),
-            AgentToolResult(
-              ToolResult(
-                callId: call.id,
-                content: 'Wrote 3 bytes to /tmp/x.txt',
-                summary: 'Wrote /tmp/x.txt',
-                metadata: const {
+    test('tool result with diff metadata surfaces as diff content block', () async {
+      final call = ToolCall(
+        id: const ToolCallId('tc-edit'),
+        name: 'write_file',
+        arguments: const {'path': '/tmp/x.txt', 'content': 'new'},
+      );
+      final delegate = _FakeDelegate(
+        scripted: [
+          AgentToolCallPending(id: call.id, name: call.name),
+          AgentToolCall(call),
+          AgentToolResult(
+            ToolResult(
+              callId: call.id,
+              content: 'Wrote 3 bytes to /tmp/x.txt',
+              summary: 'Wrote /tmp/x.txt',
+              metadata: const {
+                'path': '/tmp/x.txt',
+                'diff': {
                   'path': '/tmp/x.txt',
-                  'diff': {
-                    'path': '/tmp/x.txt',
-                    'old_text': 'old\n',
-                    'new_text': 'new',
-                  },
+                  'old_text': 'old\n',
+                  'new_text': 'new',
                 },
-              ),
+              },
             ),
-            AgentDone(),
-          ],
-        );
-        final server = AcpServer(transport: transport, delegate: delegate);
-        final serverFuture = server.serve();
-
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
-            '{"cwd":"/tmp/p"}}\n',
           ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        var sent = await readSent();
-        final sessionId =
-            (sent.single['result']! as Map)['sessionId'] as String;
-        output.buffer.clear();
+          AgentDone(),
+        ],
+      );
+      final server = AcpServer(transport: transport, delegate: delegate);
+      final serverFuture = server.serve();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":'
-            '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"go"}]}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await input.close();
-        await serverFuture;
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
+          '{"cwd":"/tmp/p"}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      var sent = await readSent();
+      final sessionId = (sent.single['result']! as Map)['sessionId'] as String;
+      output.buffer.clear();
 
-        sent = await readSent();
-        final completed = sent
-            .where((m) => m['method'] == 'session/update')
-            .map((m) => (m['params']! as Map)['update'] as Map)
-            .firstWhere(
-              (u) => u['status'] == 'completed',
-              orElse: () => fail('expected a completed tool_call_update'),
-            );
-        final content = completed['content']! as List;
-        // The diff block is emitted first; nothing else (no contentParts).
-        expect(content, hasLength(1));
-        final diff = content.first as Map;
-        expect(diff['type'], 'diff');
-        expect(diff['path'], '/tmp/x.txt');
-        expect(diff['oldText'], 'old\n');
-        expect(diff['newText'], 'new');
-      },
-    );
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":'
+          '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"go"}]}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await input.close();
+      await serverFuture;
+
+      sent = await readSent();
+      final completed = sent
+          .where((m) => m['method'] == 'session/update')
+          .map((m) => (m['params']! as Map)['update'] as Map)
+          .firstWhere(
+            (u) => u['status'] == 'completed',
+            orElse: () => fail('expected a completed tool_call_update'),
+          );
+      final content = completed['content']! as List;
+      // The diff block is emitted first; nothing else (no contentParts).
+      expect(content, hasLength(1));
+      final diff = content.first as Map;
+      expect(diff['type'], 'diff');
+      expect(diff['path'], '/tmp/x.txt');
+      expect(diff['oldText'], 'old\n');
+      expect(diff['newText'], 'new');
+    });
 
     test('tool result with ImagePart surfaces as image content block', () async {
       final call = ToolCall(
@@ -649,12 +638,10 @@ void main() {
       final content = completedUpdate['content']! as List;
       // Two entries: text + image.
       expect(content, hasLength(2));
-      final imageEntry =
-          content.firstWhere(
-                (c) => ((c as Map)['content'] as Map?)?['type'] == 'image',
-                orElse: () => fail('expected an image content block'),
-              )
-              as Map;
+      final imageEntry = content.firstWhere(
+        (c) => ((c as Map)['content'] as Map?)?['type'] == 'image',
+        orElse: () => fail('expected an image content block'),
+      ) as Map;
       final imageBlock = imageEntry['content']! as Map;
       expect(imageBlock['mimeType'], 'image/png');
       expect(imageBlock['data'], isA<String>()); // base64
@@ -787,53 +774,49 @@ void main() {
       );
     });
 
-    test(
-      "session/close drains that session's pending permissions (H9)",
-      () async {
-        final delegate = _BlockingPermissionDelegate();
-        final server = AcpServer(transport: transport, delegate: delegate);
-        final serverFuture = server.serve();
+    test("session/close drains that session's pending permissions (H9)", () async {
+      final delegate = _BlockingPermissionDelegate();
+      final server = AcpServer(transport: transport, delegate: delegate);
+      final serverFuture = server.serve();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
-            '{"cwd":"/tmp/p"}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        final sessionId =
-            ((await readSent()).single['result']! as Map)['sessionId']
-                as String;
-        output.buffer.clear();
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
+          '{"cwd":"/tmp/p"}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final sessionId =
+          ((await readSent()).single['result']! as Map)['sessionId'] as String;
+      output.buffer.clear();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":'
-            '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"go"}]}}\n',
-          ),
-        );
-        await _waitForRequestPermission(readSent);
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":'
+          '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"go"}]}}\n',
+        ),
+      );
+      await _waitForRequestPermission(readSent);
 
-        // Explicit close of the session that still has an in-flight prompt.
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":3,"method":"session/close","params":'
-            '{"sessionId":"$sessionId"}}\n',
-          ),
-        );
+      // Explicit close of the session that still has an in-flight prompt.
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":3,"method":"session/close","params":'
+          '{"sessionId":"$sessionId"}}\n',
+        ),
+      );
 
-        expect(
-          await delegate.permissionThrew.future.timeout(
-            const Duration(seconds: 2),
-          ),
-          isTrue,
-          reason: "session/close must drain the session's pending permissions",
-        );
+      expect(
+        await delegate.permissionThrew.future.timeout(
+          const Duration(seconds: 2),
+        ),
+        isTrue,
+        reason: "session/close must drain the session's pending permissions",
+      );
 
-        await input.close();
-        await serverFuture;
-      },
-    );
+      await input.close();
+      await serverFuture;
+    });
 
     test(
       'initialize negotiates protocolVersion to the lower of the two (C5)',
@@ -885,51 +868,47 @@ void main() {
       },
     );
 
-    test(
-      'a second concurrent session/prompt is rejected as busy (C4-acp)',
-      () async {
-        final delegate = _BlockingPermissionDelegate();
-        final server = AcpServer(transport: transport, delegate: delegate);
-        final serverFuture = server.serve();
+    test('a second concurrent session/prompt is rejected as busy (C4-acp)', () async {
+      final delegate = _BlockingPermissionDelegate();
+      final server = AcpServer(transport: transport, delegate: delegate);
+      final serverFuture = server.serve();
 
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
-            '{"cwd":"/tmp/p"}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        final sessionId =
-            ((await readSent()).single['result']! as Map)['sessionId']
-                as String;
-        output.buffer.clear();
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":1,"method":"session/new","params":'
+          '{"cwd":"/tmp/p"}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final sessionId =
+          ((await readSent()).single['result']! as Map)['sessionId'] as String;
+      output.buffer.clear();
 
-        // First prompt blocks on a permission request.
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":'
-            '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"go"}]}}\n',
-          ),
-        );
-        await _waitForRequestPermission(readSent);
+      // First prompt blocks on a permission request.
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":'
+          '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"go"}]}}\n',
+        ),
+      );
+      await _waitForRequestPermission(readSent);
 
-        // Second prompt for the SAME session while the first is still active.
-        input.add(
-          utf8.encode(
-            '{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":'
-            '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"again"}]}}\n',
-          ),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 10));
+      // Second prompt for the SAME session while the first is still active.
+      input.add(
+        utf8.encode(
+          '{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":'
+          '{"sessionId":"$sessionId","prompt":[{"type":"text","text":"again"}]}}\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
 
-        final busy = (await readSent()).firstWhere((m) => m['id'] == 3);
-        expect(((busy['error']! as Map)['code'] as num).toInt(), -32600);
+      final busy = (await readSent()).firstWhere((m) => m['id'] == 3);
+      expect(((busy['error']! as Map)['code'] as num).toInt(), -32600);
 
-        // Drain + finish.
-        await input.close();
-        await serverFuture;
-      },
-    );
+      // Drain + finish.
+      await input.close();
+      await serverFuture;
+    });
   });
 }
 

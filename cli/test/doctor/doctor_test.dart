@@ -13,9 +13,8 @@ void main() {
       addTearDown(() => home.deleteSync(recursive: true));
       final env = Environment.test(home: home.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: ollama/qwen2.5-coder:32b\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: ollama/qwen2.5-coder:32b\n');
 
       final report = runDoctor(env);
       final rendered = renderDoctorReport(report);
@@ -50,9 +49,8 @@ void main() {
       addTearDown(() => home.deleteSync(recursive: true));
       final env = Environment.test(home: home.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: anthropic/claude-sonnet-4.6\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: anthropic/claude-sonnet-4.6\n');
 
       final report = runDoctor(env);
 
@@ -72,15 +70,13 @@ void main() {
       addTearDown(() => home.deleteSync(recursive: true));
       final env = Environment.test(home: home.path);
       Directory(env.glueDir).createSync(recursive: true);
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: ollama/qwen2.5-coder:32b\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: ollama/qwen2.5-coder:32b\n');
       final sessionDir = Directory('${env.sessionsDir}/bad-session')
         ..createSync(recursive: true);
       File('${sessionDir.path}/meta.json').writeAsStringSync('{bad json');
-      File(
-        '${sessionDir.path}/conversation.jsonl',
-      ).writeAsStringSync('{"timestamp":"now"}\n');
+      File('${sessionDir.path}/conversation.jsonl')
+          .writeAsStringSync('{"timestamp":"now"}\n');
 
       final report = runDoctor(env);
 
@@ -122,10 +118,7 @@ observability:
 
       expect(
         report.findings.any(
-          (finding) =>
-              finding.section == 'Observability' &&
-              finding.message ==
-                  'OTEL export: on (https://collector.example.test/base/v1/traces)',
+          (finding) => finding.section == 'Observability' && finding.message == 'OTEL export: on (https://collector.example.test/base/v1/traces)',
         ),
         isTrue,
       );
@@ -161,9 +154,8 @@ observability:
       Directory(env.glueDir).createSync(recursive: true);
       // qwen3-coder:30b is the default local model and is catalogued
       // with the `tools` capability — no Agent model finding expected.
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: ollama/qwen3-coder:30b\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: ollama/qwen3-coder:30b\n');
 
       final report = runDoctor(env);
 
@@ -199,9 +191,8 @@ providers:
         name: Chatty 7B
         capabilities: [chat, local]
 ''');
-      File(
-        env.configYamlPath,
-      ).writeAsStringSync('active_model: ollama/chatty:7b\n');
+      File(env.configYamlPath)
+          .writeAsStringSync('active_model: ollama/chatty:7b\n');
 
       final report = runDoctor(env);
 

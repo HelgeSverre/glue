@@ -240,8 +240,7 @@ void main() {
       });
       final discovery = await discoverMcpAuth(
         serverUrl: Uri.parse('https://mcp.example/mcp'),
-        wwwAuthenticate:
-            'Bearer resource_metadata="https://meta.example/protected", scope="read"',
+        wwwAuthenticate: 'Bearer resource_metadata="https://meta.example/protected", scope="read"',
         httpClient: client,
       );
       expect(

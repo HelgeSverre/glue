@@ -253,9 +253,8 @@ mcp:
 ''';
       File(configPath).writeAsStringSync(original);
 
-      McpConfigWriter(
-        configPath,
-      ).addServer(const McpStdioServerSpec(id: 'demo', command: 'echo'));
+      McpConfigWriter(configPath)
+          .addServer(const McpStdioServerSpec(id: 'demo', command: 'echo'));
 
       final after = _read(configPath);
       expect(after, contains('*__delete_file'));
@@ -302,9 +301,8 @@ mcp:
         final configPath = '${dir.path}/config.yaml';
         File(configPath).writeAsStringSync('# only a comment\n');
 
-        McpConfigWriter(
-          configPath,
-        ).addServer(const McpStdioServerSpec(id: 'demo', command: 'echo'));
+        McpConfigWriter(configPath)
+            .addServer(const McpStdioServerSpec(id: 'demo', command: 'echo'));
 
         final after = _read(configPath);
         expect(after, contains('# only a comment'));
@@ -451,9 +449,9 @@ mcp:
       File(configPath).writeAsStringSync('mcp:\n  servers: {}\n');
 
       expect(
-        () => McpConfigWriter(
-          configPath,
-        ).updateAuth('ghost', auth: const McpOAuthAuth()),
+        () =>
+            McpConfigWriter(configPath)
+                .updateAuth('ghost', auth: const McpOAuthAuth()),
         throwsA(isA<ConfigWriteError>()),
       );
     });

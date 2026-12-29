@@ -531,9 +531,8 @@ class AgentCore {
       },
       body: (_) async {
         try {
-          final result = (await tool.execute(
-            call.arguments,
-          )).withCallId(call.id);
+          final result = (await tool.execute(call.arguments))
+              .withCallId(call.id);
           stopwatch.stop();
           spanExtra = {
             'tool.duration_ms': stopwatch.elapsedMilliseconds,

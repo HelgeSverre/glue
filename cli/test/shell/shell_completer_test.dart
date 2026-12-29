@@ -168,9 +168,8 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('shell_completer_test_');
       try {
         for (var i = 0; i < 60; i++) {
-          File(
-            '${dir.path}/file_${i.toString().padLeft(3, '0')}.txt',
-          ).createSync();
+          File('${dir.path}/file_${i.toString().padLeft(3, '0')}.txt')
+              .createSync();
         }
 
         final results = await completer.complete('ls ${dir.path}/file_');

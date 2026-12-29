@@ -32,9 +32,10 @@ export 'package:glue/src/commands/session_view_commands.dart';
 ///
 /// Discovery and sorting live in [SessionStore.listSessions]; this only
 /// adds the surface-specific enrichment.
-List<SessionSummary> listSessions(Environment env) => SessionStore.listSessions(
-  env.sessionsDir,
-).map((meta) => SessionSummary.from(meta, env)).toList();
+List<SessionSummary> listSessions(Environment env) =>
+    SessionStore.listSessions(env.sessionsDir)
+        .map((meta) => SessionSummary.from(meta, env))
+        .toList();
 
 class SessionSummary {
   final SessionMeta meta;

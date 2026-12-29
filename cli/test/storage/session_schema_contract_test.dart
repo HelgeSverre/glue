@@ -14,11 +14,9 @@ void main() {
 
   setUpAll(() {
     final root = Directory.current.parent.path;
-    Object load(String name) =>
-        jsonDecode(
-              File(p.join(root, 'schemas', 'session', name)).readAsStringSync(),
-            )
-            as Object;
+    Object load(String name) => jsonDecode(
+      File(p.join(root, 'schemas', 'session', name)).readAsStringSync(),
+    ) as Object;
     expect(jsonDecode(sessionMetaV5SchemaJson), load('meta-v5.schema.json'));
     expect(
       jsonDecode(conversationEventV1SchemaJson),
@@ -129,9 +127,9 @@ void main() {
     for (final (type, data) in events) {
       store.logEvent(type, data);
     }
-    final rows = File(
-      p.join(store.sessionDir, 'conversation.jsonl'),
-    ).readAsLinesSync().map(jsonDecode);
+    final rows = File(p.join(store.sessionDir, 'conversation.jsonl'))
+        .readAsLinesSync()
+        .map(jsonDecode);
     for (final row in rows) {
       expect(
         eventSchema.validate(row, validateFormats: true).errors,

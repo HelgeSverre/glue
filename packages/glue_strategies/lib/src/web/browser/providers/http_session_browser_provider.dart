@@ -75,9 +75,8 @@ abstract class HttpSessionBrowserProvider implements BrowserEndpointProvider {
       throw StateError('$label $notConfiguredReason');
     }
 
-    final response = await _send(
-      createRequest(),
-    ).timeout(const Duration(seconds: 30));
+    final response = await _send(createRequest())
+        .timeout(const Duration(seconds: 30));
 
     if (response.statusCode != 200 && response.statusCode != 201) {
       throw StateError(

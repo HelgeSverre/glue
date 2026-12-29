@@ -77,31 +77,27 @@ void main() {
     expect((result['sessionId']! as String).startsWith('glue-'), isTrue);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
-  test(
-    'session/close retires the session and later prompts return -32001',
-    () async {
-      const closeRequest =
-          '{"jsonrpc":"2.0","id":3,"method":"session/close","params":'
-          '{"sessionId":"glue-session-placeholder"}}\n';
-      const promptRequest =
-          '{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":'
-          '{"sessionId":"glue-session-placeholder","prompt":[{"type":"text","text":"hi"}]}}\n';
-      final lines = await _serveAndCollectSessionCloseFlow(
-        closeRequest: closeRequest,
-        promptRequest: promptRequest,
-      );
-      expect(lines, hasLength(4));
-      final closeResp = jsonDecode(lines[2]) as Map<String, Object?>;
-      expect(closeResp['id'], 3);
-      expect(closeResp['result'], <String, Object?>{});
+  test('session/close retires the session and later prompts return -32001', () async {
+    const closeRequest =
+        '{"jsonrpc":"2.0","id":3,"method":"session/close","params":'
+        '{"sessionId":"glue-session-placeholder"}}\n';
+    const promptRequest =
+        '{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":'
+        '{"sessionId":"glue-session-placeholder","prompt":[{"type":"text","text":"hi"}]}}\n';
+    final lines = await _serveAndCollectSessionCloseFlow(
+      closeRequest: closeRequest,
+      promptRequest: promptRequest,
+    );
+    expect(lines, hasLength(4));
+    final closeResp = jsonDecode(lines[2]) as Map<String, Object?>;
+    expect(closeResp['id'], 3);
+    expect(closeResp['result'], <String, Object?>{});
 
-      final errResp = jsonDecode(lines[3]) as Map<String, Object?>;
-      expect(errResp['error'], isNotNull);
-      final err = errResp['error']! as Map<String, Object?>;
-      expect(err['code'], -32001);
-    },
-    timeout: const Timeout(Duration(seconds: 60)),
-  );
+    final errResp = jsonDecode(lines[3]) as Map<String, Object?>;
+    expect(errResp['error'], isNotNull);
+    final err = errResp['error']! as Map<String, Object?>;
+    expect(err['code'], -32001);
+  }, timeout: const Timeout(Duration(seconds: 60)));
 }
 
 /// Spawns `dart run bin/glue.dart acp --stdio`, writes [requests] to

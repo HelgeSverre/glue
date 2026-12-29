@@ -72,9 +72,8 @@ void main() {
         ], glueHome: dir.path);
         expect(r.exitCode, 0, reason: 'add stderr: ${r.stderr}');
         expect(r.stdout.toString(), contains('Added stdio server "demo"'));
-        final configContent = File(
-          '${dir.path}/config.yaml',
-        ).readAsStringSync();
+        final configContent = File('${dir.path}/config.yaml')
+            .readAsStringSync();
         expect(configContent, contains('demo:'));
         expect(configContent, contains('command: echo'));
 

@@ -196,9 +196,9 @@ void main() {
 
     test('URLs inside markdown links are NOT double-linked', () {
       final result = renderer.render('[click](https://example.com)');
-      final opens = RegExp(
-        r'\x1b\]8;;https://example\.com\x07',
-      ).allMatches(result).length;
+      final opens = RegExp(r'\x1b\]8;;https://example\.com\x07')
+          .allMatches(result)
+          .length;
       expect(opens, 1);
     });
 

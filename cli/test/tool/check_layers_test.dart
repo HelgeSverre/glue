@@ -14,12 +14,10 @@ void main() {
   setUp(() {
     root = Directory.systemTemp.createTempSync('layers_check_');
     toolPath = p.absolute(p.join('tool', 'check_layers.dart'));
-    Directory(
-      p.join(root.path, 'cli', 'lib', 'src'),
-    ).createSync(recursive: true);
-    Directory(
-      p.join(root.path, 'packages', 'glue_core', 'lib'),
-    ).createSync(recursive: true);
+    Directory(p.join(root.path, 'cli', 'lib', 'src'))
+        .createSync(recursive: true);
+    Directory(p.join(root.path, 'packages', 'glue_core', 'lib'))
+        .createSync(recursive: true);
   });
 
   tearDown(() => root.deleteSync(recursive: true));

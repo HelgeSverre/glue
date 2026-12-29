@@ -461,9 +461,8 @@ class App {
               'cap is $_runtimePatchSizeCapBytes >>>\n'
         : patch;
     final truncated = patch.length > _runtimePatchSizeCapBytes;
-    File(
-      truncated ? '$patchPath.truncated' : patchPath,
-    ).writeAsStringSync(cappedPatch);
+    File(truncated ? '$patchPath.truncated' : patchPath)
+        .writeAsStringSync(cappedPatch);
     File(metaPath).writeAsStringSync(
       '${jsonEncode({...meta.toJson(), 'truncated': truncated, 'truncation_cap_bytes': _runtimePatchSizeCapBytes})}\n',
     );

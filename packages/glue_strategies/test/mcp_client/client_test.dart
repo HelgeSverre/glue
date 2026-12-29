@@ -14,48 +14,45 @@ JsonRpcError _err(Object id, int code, String message) =>
 
 void main() {
   group('McpClient.initialize', () {
-    test(
-      'happy path negotiates protocol version and returns server info',
-      () async {
-        final transport = InMemoryMcpTransport(
-          respond: (out) async {
-            if (out is JsonRpcRequest && out.method == McpMethod.initialize) {
-              return [
-                _ok(out.id, {
-                  'protocolVersion': mcpProtocolVersion,
-                  'serverInfo': {'name': 'fake-server', 'version': '1.0.0'},
-                  'capabilities': {
-                    'tools': {'listChanged': true},
-                  },
-                }),
-              ];
-            }
-            return [];
-          },
-        );
-        final client = McpClient(transport: transport);
+    test('happy path negotiates protocol version and returns server info', () async {
+      final transport = InMemoryMcpTransport(
+        respond: (out) async {
+          if (out is JsonRpcRequest && out.method == McpMethod.initialize) {
+            return [
+              _ok(out.id, {
+                'protocolVersion': mcpProtocolVersion,
+                'serverInfo': {'name': 'fake-server', 'version': '1.0.0'},
+                'capabilities': {
+                  'tools': {'listChanged': true},
+                },
+              }),
+            ];
+          }
+          return [];
+        },
+      );
+      final client = McpClient(transport: transport);
 
-        final result = await client.initialize();
-        expect(result.protocolVersion, mcpProtocolVersion);
-        expect(result.serverInfo.name, 'fake-server');
-        expect(result.capabilities.tools?.listChanged, isTrue);
+      final result = await client.initialize();
+      expect(result.protocolVersion, mcpProtocolVersion);
+      expect(result.serverInfo.name, 'fake-server');
+      expect(result.capabilities.tools?.listChanged, isTrue);
 
-        // We should have sent: initialize request, then initialized notification.
-        expect(transport.outgoing.length, 2);
-        expect(transport.outgoing[0], isA<JsonRpcRequest>());
-        expect(
-          (transport.outgoing[0] as JsonRpcRequest).method,
-          McpMethod.initialize,
-        );
-        expect(transport.outgoing[1], isA<JsonRpcNotification>());
-        expect(
-          (transport.outgoing[1] as JsonRpcNotification).method,
-          McpMethod.initialized,
-        );
+      // We should have sent: initialize request, then initialized notification.
+      expect(transport.outgoing.length, 2);
+      expect(transport.outgoing[0], isA<JsonRpcRequest>());
+      expect(
+        (transport.outgoing[0] as JsonRpcRequest).method,
+        McpMethod.initialize,
+      );
+      expect(transport.outgoing[1], isA<JsonRpcNotification>());
+      expect(
+        (transport.outgoing[1] as JsonRpcNotification).method,
+        McpMethod.initialized,
+      );
 
-        await client.close();
-      },
-    );
+      await client.close();
+    });
 
     test(
       'refuses protocol versions below the minimum-supported floor',
@@ -236,31 +233,33 @@ void main() {
   });
 
   group('McpClient auth handling', () {
-    test('401 from transport surfaces as auth_expired retryable failure', () async {
-      final transport = InMemoryMcpTransport();
-      final client = McpClient(transport: transport);
-      final pending = client.callTool('foo', {});
-      transport.pushError(
-        const McpHttpTransportError(
-          statusCode: 401,
-          body: '',
-          wwwAuthenticate:
-              'Bearer resource_metadata="https://example/.well-known/oauth-protected-resource"',
-        ),
-      );
-      final err = await pending.then<McpCallFailure?>(
-        (_) => null,
-        onError: (Object e) => e as McpCallFailure,
-      );
-      expect(err, isNotNull);
-      expect(err!.reason, 'auth_expired');
-      expect(err.retryable, isTrue);
-      expect(
-        err.wwwAuthenticate,
-        'Bearer resource_metadata="https://example/.well-known/oauth-protected-resource"',
-      );
-      await client.close();
-    });
+    test(
+      '401 from transport surfaces as auth_expired retryable failure',
+      () async {
+        final transport = InMemoryMcpTransport();
+        final client = McpClient(transport: transport);
+        final pending = client.callTool('foo', {});
+        transport.pushError(
+          const McpHttpTransportError(
+            statusCode: 401,
+            body: '',
+            wwwAuthenticate: 'Bearer resource_metadata="https://example/.well-known/oauth-protected-resource"',
+          ),
+        );
+        final err = await pending.then<McpCallFailure?>(
+          (_) => null,
+          onError: (Object e) => e as McpCallFailure,
+        );
+        expect(err, isNotNull);
+        expect(err!.reason, 'auth_expired');
+        expect(err.retryable, isTrue);
+        expect(
+          err.wwwAuthenticate,
+          'Bearer resource_metadata="https://example/.well-known/oauth-protected-resource"',
+        );
+        await client.close();
+      },
+    );
   });
 
   group('McpClient error correlation (M3)', () {

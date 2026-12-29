@@ -13,67 +13,64 @@ CredentialStore _store() => CredentialStore(
 
 void main() {
   group('McpAuthFlowRunner', () {
-    test(
-      'emits Discovering → Registering → AwaitingCallback → Success when DCR needed',
-      () async {
-        final fakeHttp = _FakeHttpClient({
-          Uri.parse('https://meta.example/protected'): const _Response(
-            200,
-            '{"resource":"https://mcp.example","authorization_servers":["https://auth.example"]}',
-          ),
-          Uri.parse(
-            'https://auth.example/.well-known/oauth-authorization-server',
-          ): const _Response(
-            200,
-            '{'
-            '"issuer":"https://auth.example",'
-            '"authorization_endpoint":"https://auth.example/authorize",'
-            '"token_endpoint":"https://auth.example/token",'
-            '"registration_endpoint":"https://auth.example/register"'
-            '}',
-          ),
-          Uri.parse('https://auth.example/register'): const _Response(
-            200,
-            '{"client_id":"abc-123"}',
-          ),
-        });
+    test('emits Discovering → Registering → AwaitingCallback → Success when DCR needed', () async {
+      final fakeHttp = _FakeHttpClient({
+        Uri.parse('https://meta.example/protected'): const _Response(
+          200,
+          '{"resource":"https://mcp.example","authorization_servers":["https://auth.example"]}',
+        ),
+        Uri.parse(
+          'https://auth.example/.well-known/oauth-authorization-server',
+        ): const _Response(
+          200,
+          '{'
+          '"issuer":"https://auth.example",'
+          '"authorization_endpoint":"https://auth.example/authorize",'
+          '"token_endpoint":"https://auth.example/token",'
+          '"registration_endpoint":"https://auth.example/register"'
+          '}',
+        ),
+        Uri.parse('https://auth.example/register'): const _Response(
+          200,
+          '{"client_id":"abc-123"}',
+        ),
+      });
 
-        final runner = McpAuthFlowRunner(
-          serverId: 'foo',
-          serverUrl: Uri.parse('https://mcp.example/mcp'),
-          credentials: _store(),
-          wwwAuthenticate:
-              'Bearer resource_metadata="https://meta.example/protected"',
-          httpClient: fakeHttp,
-          codeFlow:
-              ({
-                required endpoints,
-                required client,
-                required scopes,
-                required onAuthUrl,
-                httpClient,
-                preboundServer,
-                preboundRedirectUri,
-              }) async {
-                onAuthUrl(
-                  'https://auth.example/authorize?state=fake&code_challenge=x',
-                );
-                return const OAuthTokens(accessToken: 'AT', refreshToken: 'RT');
-              },
-        );
+      final runner = McpAuthFlowRunner(
+        serverId: 'foo',
+        serverUrl: Uri.parse('https://mcp.example/mcp'),
+        credentials: _store(),
+        wwwAuthenticate:
+            'Bearer resource_metadata="https://meta.example/protected"',
+        httpClient: fakeHttp,
+        codeFlow:
+            ({
+              required endpoints,
+              required client,
+              required scopes,
+              required onAuthUrl,
+              httpClient,
+              preboundServer,
+              preboundRedirectUri,
+            }) async {
+              onAuthUrl(
+                'https://auth.example/authorize?state=fake&code_challenge=x',
+              );
+              return const OAuthTokens(accessToken: 'AT', refreshToken: 'RT');
+            },
+      );
 
-        final states = <McpAuthFlowState>[];
-        runner.states.listen(states.add);
-        final terminal = await runner.run();
+      final states = <McpAuthFlowState>[];
+      runner.states.listen(states.add);
+      final terminal = await runner.run();
 
-        expect(terminal, isA<McpAuthFlowSuccess>());
-        final types = states.map((s) => s.runtimeType).toList();
-        expect(types, contains(McpAuthFlowDiscovering));
-        expect(types, contains(McpAuthFlowRegistering));
-        expect(types, contains(McpAuthFlowAwaitingCallback));
-        expect(types.last, McpAuthFlowSuccess);
-      },
-    );
+      expect(terminal, isA<McpAuthFlowSuccess>());
+      final types = states.map((s) => s.runtimeType).toList();
+      expect(types, contains(McpAuthFlowDiscovering));
+      expect(types, contains(McpAuthFlowRegistering));
+      expect(types, contains(McpAuthFlowAwaitingCallback));
+      expect(types.last, McpAuthFlowSuccess);
+    });
 
     test('skips Registering when client_id is already stored', () async {
       final store = _store();

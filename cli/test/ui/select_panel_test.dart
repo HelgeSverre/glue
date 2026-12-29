@@ -79,33 +79,36 @@ void main() {
       expect(visibleLength(centerRow), equals(80));
     });
 
-    test('SelectOption.responsive label builder is called with content width', () {
-      final widths = <int>[];
-      final panel = SelectPanel<String>(
-        title: 'Pick',
-        options: [
-          SelectOption.responsive(
-            value: 'x',
-            build: (w) {
-              widths.add(w);
-              return 'row@$w';
-            },
-            searchText: 'x',
-          ),
-        ],
-        searchEnabled: false,
-      );
-      // Render at two terminal widths, expect the builder invoked with the panel's
-      // inner content width (panelWidth - 4 for borders + padding).
-      panel.render(80, 20, const []);
-      panel.render(50, 20, const []);
-      expect(widths, isNotEmpty);
-      expect(widths.first, isNot(widths.last));
-      // Content width = panel width - 4. Panel width = PanelFluid(0.7, 40) default.
-      // At 80-col terminal: panelW = max(40, 56) = 56, contentW = 52.
-      // At 50-col terminal: percent=35<40, floor-dominates, panelW = 48, contentW = 44.
-      // Exact values are brittle to the panel-sizing rule, so assert inequality only.
-    });
+    test(
+      'SelectOption.responsive label builder is called with content width',
+      () {
+        final widths = <int>[];
+        final panel = SelectPanel<String>(
+          title: 'Pick',
+          options: [
+            SelectOption.responsive(
+              value: 'x',
+              build: (w) {
+                widths.add(w);
+                return 'row@$w';
+              },
+              searchText: 'x',
+            ),
+          ],
+          searchEnabled: false,
+        );
+        // Render at two terminal widths, expect the builder invoked with the panel's
+        // inner content width (panelWidth - 4 for borders + padding).
+        panel.render(80, 20, const []);
+        panel.render(50, 20, const []);
+        expect(widths, isNotEmpty);
+        expect(widths.first, isNot(widths.last));
+        // Content width = panel width - 4. Panel width = PanelFluid(0.7, 40) default.
+        // At 80-col terminal: panelW = max(40, 56) = 56, contentW = 52.
+        // At 50-col terminal: percent=35<40, floor-dominates, panelW = 48, contentW = 44.
+        // Exact values are brittle to the panel-sizing rule, so assert inequality only.
+      },
+    );
 
     test(
       'SelectOption.label getter returns the builder result at width 80',

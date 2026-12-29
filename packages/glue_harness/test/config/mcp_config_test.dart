@@ -218,9 +218,9 @@ mcp:
       command: echo
 ''');
         expect(cfg.servers, hasLength(2));
-        final parked =
-            cfg.servers.firstWhere((s) => s.id == 'parked')
-                as McpStdioServerSpec;
+        final parked = cfg.servers.firstWhere(
+          (s) => s.id == 'parked',
+        ) as McpStdioServerSpec;
         expect(parked.enabled, isFalse);
         // Expansion is deferred: the raw ${VAR} is preserved verbatim.
         expect(parked.command, contains('UNSET_CMD'));

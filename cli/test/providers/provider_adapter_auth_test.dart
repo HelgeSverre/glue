@@ -95,12 +95,10 @@ void main() {
         final provider = _provider(
           auth: const AuthSpec(kind: AuthKind.apiKey, envVar: 'MISSING'),
         );
-        final flow =
-            await _FakeAdapter().beginInteractiveAuth(
-                  provider: provider,
-                  store: store,
-                )
-                as ApiKeyFlow;
+        final flow = await _FakeAdapter().beginInteractiveAuth(
+          provider: provider,
+          store: store,
+        ) as ApiKeyFlow;
         expect(flow.envPresent, isNull);
       },
     );

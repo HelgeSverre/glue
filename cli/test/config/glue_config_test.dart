@@ -240,8 +240,7 @@ observability:
             'OTEL_EXPORTER_OTLP_HEADERS':
                 'Authorization=Bearer%20env,X-Trace-Tag=hello%2Cworld',
             'OTEL_SERVICE_NAME': 'glue-env',
-            'OTEL_RESOURCE_ATTRIBUTES':
-                'deployment.environment=dev,openinference.project.name=env-project',
+            'OTEL_RESOURCE_ATTRIBUTES': 'deployment.environment=dev,openinference.project.name=env-project',
           },
         ),
       );

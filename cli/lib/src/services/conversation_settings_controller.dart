@@ -32,8 +32,10 @@ class ConversationSessionResumeResult {
   final List<String> warnings;
 }
 
-typedef ConversationClientBuilder =
-    LlmClient Function(GlueConfig config, String systemPrompt);
+typedef ConversationClientBuilder = LlmClient Function(
+  GlueConfig config,
+  String systemPrompt,
+);
 
 /// Coordinates the live model/reasoning selection and its two persistence
 /// targets: the active session snapshot and the user's conversation defaults.

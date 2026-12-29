@@ -18,12 +18,10 @@ void main() {
     root = Directory.systemTemp.createTempSync('arch_check_');
     toolPath = p.absolute(p.join('tool', 'check_architecture.dart'));
     // The layout the tool requires to accept a directory as the repo root.
-    Directory(
-      p.join(root.path, 'cli', 'lib', 'src'),
-    ).createSync(recursive: true);
-    Directory(
-      p.join(root.path, 'packages', 'glue_core', 'lib'),
-    ).createSync(recursive: true);
+    Directory(p.join(root.path, 'cli', 'lib', 'src'))
+        .createSync(recursive: true);
+    Directory(p.join(root.path, 'packages', 'glue_core', 'lib'))
+        .createSync(recursive: true);
   });
 
   tearDown(() => root.deleteSync(recursive: true));

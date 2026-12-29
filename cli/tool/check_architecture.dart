@@ -67,8 +67,7 @@ const _bannedFiles = <String, String>{
       'ADR-0001: AgentEvent is the only event model.',
   'packages/glue_server/lib/src/acp/event_mapping.dart':
       'ADR-0001: agent_event_mapping.dart is the only AgentEvent→ACP mapper.',
-  'cli/lib/src/terminal/screen_buffer.dart':
-      'Dead pre-layout renderer; rendering lives in rendering/ + terminal/layout.dart.',
+  'cli/lib/src/terminal/screen_buffer.dart': 'Dead pre-layout renderer; rendering lives in rendering/ + terminal/layout.dart.',
   'packages/glue_strategies/lib/src/custom_mappers.dart':
       'Unused dart_mappable mappers; MCP config has no generated mapping.',
   'packages/glue_strategies/lib/src/mcp_client/config.mapper.dart':
@@ -212,7 +211,7 @@ void _checkNoSilentCatches(Directory root, List<String> failures) {
 const _fileLineBudgets = <String, int>{
   // The TUI controller. Actively being decomposed — see
   // docs/architecture/governance/task-pool.md #24.
-  'cli/lib/src/app.dart': 2341,
+  'cli/lib/src/app.dart': 2340,
   // Session lifecycle + titles + stats (replay was extracted to
   // session_replay.dart).
   'packages/glue_harness/lib/src/session/session_manager.dart': 726,

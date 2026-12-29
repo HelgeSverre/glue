@@ -43,9 +43,8 @@ void main() {
             }),
           ),
         ]);
-        final client = LlmClientFactory(
-          config,
-        ).createFromConfig(systemPrompt: 'You are Glue.');
+        final client = LlmClientFactory(config)
+            .createFromConfig(systemPrompt: 'You are Glue.');
         await client.stream([Message.user('hi')]).drain<void>();
 
         final body = jsonDecode(request.body) as Map<String, dynamic>;
