@@ -1,4 +1,32 @@
+import 'package:glue/src/rendering/ansi_utils.dart';
+import 'package:glue/src/terminal/styled.dart';
 import 'package:glue_core/glue_core.dart';
+
+/// Shared obsidian/slate row renderer for all autocomplete overlays
+/// (`SlashAutocomplete`, `ShellAutocomplete`, `AtFileHint`).
+///
+/// Selected rows use a subtle slate fill (`bg256(237)`) with a brand-yellow
+/// `▸` indicator; unselected rows sit on a quiet obsidian fill (`bg256(234)`).
+String renderAutocompleteRow({
+  required String primary,
+  String secondary = '',
+  required int width,
+  required bool selected,
+}) {
+  final styledPrimary = selected
+      ? primary.styled.bold.brightWhite.toString()
+      : primary.styled.fg256(252).toString();
+  final styledSecondary = secondary.isEmpty
+      ? ''
+      : selected
+      ? ' ${secondary.styled.fg256(250)}'
+      : ' ${secondary.styled.fg256(245)}';
+  final lead = selected ? ' ${'▸'.styled.yellow} ' : '   ';
+  final fitted = ansiFit('$lead$styledPrimary$styledSecondary', width);
+  return selected
+      ? fitted.styled.bg256(237).toString()
+      : fitted.styled.bg256(234).toString();
+}
 
 /// Result of accepting an autocomplete suggestion.
 ///

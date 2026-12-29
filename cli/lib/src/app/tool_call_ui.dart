@@ -46,6 +46,12 @@ class ToolCallUiState {
   final String name;
   Map<String, dynamic>? args;
   ToolPhase phase;
+  DateTime? startedAt;
+  Duration? duration;
+  bool? resultSuccess;
+  String? resultSummary;
+  String? resultContent;
+  Map<String, dynamic> resultMetadata = const {};
 
   /// Whether the call is still in flight (used when a turn is cancelled).
   bool get isInFlight =>
@@ -66,6 +72,12 @@ class ToolCallUiState {
       ToolPhase.cancelled => ToolCallPhase.cancelled,
       ToolPhase.error => ToolCallPhase.error,
     },
+    startedAt: startedAt,
+    duration: duration,
+    resultSuccess: resultSuccess,
+    resultSummary: resultSummary,
+    resultContent: resultContent,
+    resultMetadata: resultMetadata,
   );
 }
 
@@ -91,12 +103,34 @@ class ToolCallUiRegistry {
 
   /// Sets the phase for [id] if the call is tracked.
   void setPhase(ToolCallId id, ToolPhase phase) {
-    _calls[id]?.phase = phase;
+    final state = _calls[id];
+    if (state == null) return;
+    state.phase = phase;
+    if (phase == ToolPhase.running) {
+      state.startedAt ??= DateTime.now();
+    }
   }
 
   /// Attaches the resolved arguments to [id].
   void setArgs(ToolCallId id, Map<String, dynamic> args) {
     _calls[id]?.args = args;
+  }
+
+  /// Settles [result.callId] in place with its final outcome, elapsed duration,
+  /// summary, content, and structured tool metadata.
+  void recordResult(ToolResult result) {
+    final state = _calls[result.callId];
+    if (state == null) return;
+    state
+      ..phase = result.success ? ToolPhase.done : ToolPhase.error
+      ..resultSuccess = result.success
+      ..resultSummary = result.summary
+      ..resultContent = result.content
+      ..resultMetadata = result.metadata;
+    final started = state.startedAt;
+    if (started != null) {
+      state.duration = DateTime.now().difference(started);
+    }
   }
 
   /// Marks in-flight calls as cancelled and returns their ids, so the caller can

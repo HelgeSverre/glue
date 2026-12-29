@@ -14,17 +14,18 @@ import 'package:glue/src/terminal/terminal.dart';
 /// ├──────────────────────────────┤
 /// │  Overlay Zone (0-N lines)    │ ← autocomplete popup, etc.
 /// ├──────────────────────────────┤
-/// │  Status Bar (1 line, fixed)  │ ← painted at fixed row
-/// ├──────────────────────────────┤
-/// │  Input Zone (1-N lines)      │ ← painted at bottom
+/// │  Hairline Divider (1 line)   │ ← dim rule separating input
+/// │  Input Zone (1-N lines)      │ ← prompt & multiline editor
+/// │  Status Footer (1 line)      │ ← quiet metadata row at bottom
 /// └──────────────────────────────┘
 /// ```
 ///
 /// The scroll region trick keeps output scrolling naturally while the
-/// overlay, status bar, and input area stay pinned.
+/// overlay, input divider, input area, and status footer stay pinned.
 class Layout {
   final Terminal terminal;
 
+  final int _dividerHeight = 1;
   final int _statusHeight = 1;
   int _inputHeight = 1;
   int _overlayHeight = 0;
@@ -45,6 +46,7 @@ class Layout {
       (terminal.rows -
               _statusHeight -
               _inputHeight -
+              _dividerHeight -
               _overlayHeight -
               _dockBottom)
           .clamp(outputTop, terminal.rows);
@@ -62,20 +64,24 @@ class Layout {
   /// Height of the output zone.
   int get outputHeight => outputBottom - outputTop + 1;
 
-  /// First row of the overlay zone (between output and status bar).
+  /// First row of the overlay zone (between output and input divider).
   int get overlayTop => outputBottom + _dockBottom + 1;
 
   /// Last row of the overlay zone.
   int get overlayBottom => overlayTop + _overlayHeight - 1;
 
-  /// Row where the status bar is painted.
-  int get statusRow => terminal.rows - _inputHeight;
+  /// Row where the hairline divider above the input prompt is painted.
+  int get dividerRow => (inputTop - _dividerHeight).clamp(1, terminal.rows);
 
   /// First row of the input area.
-  int get inputTop => terminal.rows - _inputHeight + 1;
+  int get inputTop => (inputBottom - _inputHeight + 1).clamp(1, inputBottom);
 
-  /// Last row of the input area.
-  int get inputBottom => terminal.rows;
+  /// Last row of the input area (immediately above the status footer).
+  int get inputBottom =>
+      (terminal.rows - _statusHeight).clamp(1, terminal.rows);
+
+  /// Row where the minimal status footer is painted (bottom row).
+  int get statusRow => terminal.rows;
 
   // ── Configuration ─────────────────────────────────────────────────────
 
@@ -197,20 +203,30 @@ class Layout {
     }
   }
 
-  /// Paint the status bar at its fixed row.
+  /// Paint the minimal bottom status footer (no solid background fill).
   ///
-  /// [left] is shown left-aligned and [right] is shown right-aligned.
+  /// [left] is shown left-aligned and [right] is shown right-aligned. Inline
+  /// ANSI styling in [left] and [right] is preserved cleanly.
   void paintStatus(String left, String right) {
     terminal.moveTo(statusRow, 1);
     terminal.clearLine();
 
-    final leftVisible = visibleLength(left);
-    final rightVisible = visibleLength(right);
-    final padding = terminal.columns - leftVisible - rightVisible;
-    terminal.writeStyled(
-      '$left${' ' * padding.clamp(0, 9999)}$right',
-      style: const AnsiStyle('\x1b[30;43m', '\x1b[0m'),
-    );
+    final cols = terminal.columns;
+    final leftClipped = ansiTruncate(left, cols);
+    final leftVisible = visibleLength(leftClipped);
+    final remaining = (cols - leftVisible - 1).clamp(0, cols);
+    final rightClipped = remaining > 0 ? ansiTruncate(right, remaining) : '';
+    final rightVisible = visibleLength(rightClipped);
+    final padding = (cols - leftVisible - rightVisible).clamp(0, cols);
+    terminal.write('$leftClipped${' ' * padding}$rightClipped');
+  }
+
+  /// Paint the dim 1-row hairline rule separating the transcript/overlay from
+  /// the input prompt.
+  void paintInputDivider() {
+    terminal.moveTo(dividerRow, 1);
+    terminal.clearLine();
+    terminal.write('\x1b[38;5;238m${'─' * terminal.columns}\x1b[39m');
   }
 
   /// Paint the multiline input area.
@@ -335,8 +351,10 @@ class Layout {
 
     final visibleCount = totalVisual <= maxVisible ? totalVisual : maxVisible;
 
-    // Update the input height in the layout.
+    // Update the input height in the layout, then paint the hairline rule
+    // directly above the prompt so input always reads as one clean footer band.
     setInputHeight(visibleCount);
+    paintInputDivider();
 
     // Paint each visible visual line.
     for (var vi = 0; vi < visibleCount; vi++) {

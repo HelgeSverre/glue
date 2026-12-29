@@ -1,7 +1,6 @@
-import 'package:glue_core/glue_core.dart';
-import 'package:glue/src/rendering/ansi_utils.dart';
-import 'package:glue_strategies/glue_strategies.dart';
 import 'package:glue/src/ui/autocomplete_overlay.dart';
+import 'package:glue_core/glue_core.dart';
+import 'package:glue_strategies/glue_strategies.dart';
 
 /// Controls shell mode tab-completion overlay state.
 ///
@@ -102,19 +101,19 @@ class ShellAutocomplete
     final end = (scrollOffset + maxVisible).clamp(0, _matches.length);
     final visible = _matches.sublist(scrollOffset, end);
 
-    const bgDim = '\x1b[48;5;236m\x1b[37m';
-    const bgSel = '\x1b[48;5;24m\x1b[97m';
-    const rst = '\x1b[0m';
-
     final lines = <String>[];
     for (var i = 0; i < visible.length; i++) {
       final c = visible[i];
       final globalIndex = i + scrollOffset;
-      final bg = globalIndex == selected ? bgSel : bgDim;
       final icon = c.isDirectory ? '📁 ' : '   ';
-      final descPart = c.description != null ? '  ${c.description}' : '';
-      final content = '   $icon${c.text}$descPart';
-      lines.add('$bg${ansiFit(content, width)}$rst');
+      lines.add(
+        renderAutocompleteRow(
+          primary: '$icon${c.text}',
+          secondary: c.description ?? '',
+          width: width,
+          selected: globalIndex == selected,
+        ),
+      );
     }
 
     return lines;

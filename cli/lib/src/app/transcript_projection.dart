@@ -36,8 +36,28 @@ void projectTranscript({
   required String streamingText,
   required String streamingThinking,
   int bashMaxLines = 50,
+  String spinnerChar = '⠙',
 }) {
-  for (final block in blocks) {
+  var i = 0;
+  while (i < blocks.length) {
+    final block = blocks[i];
+    if (block.kind == EntryKind.toolCallRef) {
+      final states = <ToolCallRenderState?>[];
+      final groupStart = i;
+      while (i < blocks.length && blocks[i].kind == EntryKind.toolCallRef) {
+        states.add(resolveToolCallState(ToolCallId(blocks[i].text)));
+        i++;
+      }
+      transcript.addBlock(
+        blockId: blocks[groupStart].id,
+        renderedAnsi: renderer.renderToolCallGroup(
+          states,
+          spinnerChar: spinnerChar,
+        ),
+      );
+      continue;
+    }
+
     transcript.addBlock(
       blockId: block.id,
       renderedAnsi: _renderBlock(
@@ -45,9 +65,11 @@ void projectTranscript({
         renderer: renderer,
         resolveToolCallState: resolveToolCallState,
         bashMaxLines: bashMaxLines,
+        spinnerChar: spinnerChar,
       ),
       tag: block.kind == EntryKind.subagentGroup ? block.group : null,
     );
+    i++;
   }
 
   // Streamed reasoning renders above the (still-empty) assistant text — when
@@ -73,6 +95,7 @@ String _renderBlock(
   required BlockRenderer renderer,
   required ToolCallRenderStateResolver resolveToolCallState,
   required int bashMaxLines,
+  required String spinnerChar,
 }) {
   return switch (block.kind) {
     EntryKind.user => renderer.renderUser(block.text),
@@ -81,6 +104,7 @@ String _renderBlock(
     EntryKind.toolCall => renderer.renderToolCall(block.text, block.args),
     EntryKind.toolCallRef => renderer.renderToolCallRef(
       resolveToolCallState(ToolCallId(block.text)),
+      spinnerChar: spinnerChar,
     ),
     EntryKind.toolResult => renderer.renderToolResult(block.text),
     EntryKind.error => renderer.renderError(block.text),

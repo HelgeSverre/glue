@@ -1,0 +1,264 @@
+import 'package:glue/src/rendering/ansi_utils.dart';
+import 'package:glue/src/rendering/block_renderer.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late BlockRenderer renderer;
+
+  setUp(() {
+    renderer = BlockRenderer(100);
+  });
+
+  group('renderToolCallRef across all 12 Glue tool types', () {
+    test('read_file renders OSC 8 path, line count, and byte size', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'read_file',
+          args: const {'path': 'cli/lib/src/ui/status_bar.dart'},
+          phase: ToolCallPhase.done,
+          resultSuccess: true,
+          resultMetadata: const {
+            'path': 'cli/lib/src/ui/status_bar.dart',
+            'line_count': 72,
+            'bytes': 2150,
+          },
+        ),
+      );
+      final plain = stripAnsi(out);
+      expect(plain, contains('✓'));
+      expect(plain, contains('read'));
+      expect(plain, contains('cli/lib/src/ui/status_bar.dart'));
+      expect(plain, contains('72 lines'));
+      expect(plain, contains('2.1 KB'));
+      expect(out, contains('\x1b]8;;file://'));
+      expect(out, isNot(contains('\x1b[0m')));
+    });
+
+    test('list_directory renders entry count and capped suffix', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'list_directory',
+          args: const {'path': 'cli/lib/src/ui'},
+          phase: ToolCallPhase.done,
+          resultSuccess: true,
+          resultMetadata: const {'entry_count': 200, 'capped': true},
+        ),
+      );
+      final plain = stripAnsi(out);
+      expect(plain, contains('list'));
+      expect(plain, contains('200+ entries'));
+    });
+
+    test('grep renders pattern, path, and match count', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'grep',
+          args: const {'pattern': 'bg256', 'path': 'cli/lib'},
+          phase: ToolCallPhase.done,
+          resultSuccess: true,
+          resultMetadata: const {'match_count': 3},
+        ),
+      );
+      final plain = stripAnsi(out);
+      expect(plain, contains('grep'));
+      expect(plain, contains('"bg256" in cli/lib'));
+      expect(plain, contains('3 matches'));
+    });
+
+    test('edit_file renders +add/-del counts and inline unified diff', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'edit_file',
+          args: const {'path': 'lib/a.dart'},
+          phase: ToolCallPhase.done,
+          resultSuccess: true,
+          duration: const Duration(milliseconds: 18),
+          resultMetadata: const {
+            'path': 'lib/a.dart',
+            'old_lines': 1,
+            'new_lines': 2,
+            'is_new_file': false,
+            'diff': {
+              'path': 'lib/a.dart',
+              'old_text': 'a\nold_line\nc\n',
+              'new_text': 'a\nnew_line_1\nnew_line_2\nc\n',
+            },
+          },
+        ),
+      );
+      final plain = stripAnsi(out);
+      expect(plain, contains('edit'));
+      expect(plain, contains('+2 -1'));
+      expect(plain, contains('-old_line'));
+      expect(plain, contains('+new_line_1'));
+      expect(plain, contains('+new_line_2'));
+    });
+
+    test('write_file renders created status and line/byte metrics', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'write_file',
+          args: const {'path': 'lib/new.dart'},
+          phase: ToolCallPhase.done,
+          resultSuccess: true,
+          resultMetadata: const {
+            'is_new_file': true,
+            'line_count': 40,
+            'bytes': 1200,
+          },
+        ),
+      );
+      final plain = stripAnsi(out);
+      expect(plain, contains('write'));
+      expect(plain, contains('created'));
+      expect(plain, contains('40 lines'));
+    });
+
+    test('bash renders exit code, duration, and bounded stderr on failure', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'bash',
+          args: const {'command': 'dart analyze'},
+          phase: ToolCallPhase.error,
+          resultSuccess: false,
+          duration: const Duration(milliseconds: 1500),
+          resultContent:
+              'STDERR: line 1\nline 2\nline 3\nline 4\nline 5\nExit code: 1\n',
+          resultMetadata: const {'exit_code': 1},
+        ),
+      );
+      final plain = stripAnsi(out);
+      expect(plain, contains('✗'));
+      expect(plain, contains('exit 1'));
+      expect(plain, contains('1.5s'));
+      expect(plain, contains('line 1'));
+      expect(plain, contains('+1 more line'));
+    });
+
+    test(
+      'web_search, web_fetch, and web_browser surface URL/title/PNG meta',
+      () {
+        final search = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'web_search',
+              args: const {'query': 'ansi 256 colors'},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              duration: const Duration(milliseconds: 600),
+              resultMetadata: const {'provider': 'brave'},
+            ),
+          ),
+        );
+        expect(search, contains('search'));
+        expect(search, contains('"ansi 256 colors"'));
+        expect(search, contains('brave'));
+
+        final fetchRaw = renderer.renderToolCallRef(
+          ToolCallRenderState(
+            name: 'web_fetch',
+            args: const {'url': 'https://example.com/sgr'},
+            phase: ToolCallPhase.done,
+            resultSuccess: true,
+            resultMetadata: const {'title': 'SGR Docs', 'bytes': 4096},
+          ),
+        );
+        expect(fetchRaw, contains('\x1b]8;;https://example.com/sgr\x07'));
+        expect(stripAnsi(fetchRaw), contains('"SGR Docs"'));
+        expect(stripAnsi(fetchRaw), contains('4.0 KB'));
+
+        final browser = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'web_browser',
+              args: const {'action': 'screenshot', 'selector': '#sidebar'},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {
+                'action': 'screenshot',
+                'image_bytes': 20480,
+              },
+            ),
+          ),
+        );
+        expect(browser, contains('browser'));
+        expect(browser, contains('screenshot #sidebar'));
+        expect(browser, contains('PNG · 20.0 KB'));
+      },
+    );
+
+    test(
+      'skill, subagents, and MCP tools render cleanly including auth expired',
+      () {
+        final skill = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'skill',
+              args: const {'name': 'idiomatic-rust'},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {
+                'skill_name': 'idiomatic-rust',
+                'found': true,
+              },
+            ),
+          ),
+        );
+        expect(skill, contains('skill'));
+        expect(skill, contains('activated'));
+
+        final sub = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'spawn_parallel_subagents',
+              args: const {
+                'tasks': ['Audit headers', 'Audit json'],
+              },
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              duration: const Duration(seconds: 4),
+              resultMetadata: const {'task_count': 2},
+            ),
+          ),
+        );
+        expect(sub, contains('subagent'));
+        expect(sub, contains('2 parallel'));
+
+        final mcpAuth = stripAnsi(
+          renderer.renderToolCallRef(
+            ToolCallRenderState(
+              name: 'linear__list_issues',
+              args: const {'team': 'ENG'},
+              phase: ToolCallPhase.error,
+              resultSuccess: false,
+              resultMetadata: const {
+                'mcp.server_id': 'linear',
+                'mcp.tool': 'list_issues',
+                'mcp.failure_reason': 'auth_expired',
+              },
+            ),
+          ),
+        );
+        expect(mcpAuth, contains('mcp'));
+        expect(mcpAuth, contains('linear · list_issues'));
+        expect(mcpAuth, contains('auth expired (/mcp auth)'));
+      },
+    );
+
+    test('sanitizes untrusted terminal control escapes in args and errors', () {
+      final out = renderer.renderToolCallRef(
+        ToolCallRenderState(
+          name: 'bash',
+          args: const {'command': 'echo \x1b]52;c;evil\x07\x1b[2J'},
+          phase: ToolCallPhase.error,
+          resultSuccess: false,
+          resultContent: 'boom \x1b]52;c;bad\x07\x1b[6n',
+          resultMetadata: const {'exit_code': 2},
+        ),
+      );
+      expect(out, isNot(contains('\x1b]52')));
+      expect(out, isNot(contains('\x1b[2J')));
+      expect(out, isNot(contains('\x1b[6n')));
+    });
+  });
+}

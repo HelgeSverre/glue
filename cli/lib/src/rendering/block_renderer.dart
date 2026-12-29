@@ -1,5 +1,6 @@
 import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/rendering/markdown_renderer.dart';
+import 'package:glue/src/rendering/tool_call_renderer.dart';
 import 'package:glue/src/terminal/styled.dart';
 
 /// The lifecycle phase of a tool call, used to drive the status suffix
@@ -33,7 +34,24 @@ class ToolCallRenderState {
   final String name;
   final Map<String, dynamic>? args;
   final ToolCallPhase phase;
-  ToolCallRenderState({required this.name, this.args, required this.phase});
+  final DateTime? startedAt;
+  final Duration? duration;
+  final bool? resultSuccess;
+  final String? resultSummary;
+  final String? resultContent;
+  final Map<String, dynamic> resultMetadata;
+
+  ToolCallRenderState({
+    required this.name,
+    this.args,
+    required this.phase,
+    this.startedAt,
+    this.duration,
+    this.resultSuccess,
+    this.resultSummary,
+    this.resultContent,
+    this.resultMetadata = const {},
+  });
 }
 
 /// Renders conversation blocks as styled terminal text.
@@ -67,7 +85,7 @@ class BlockRenderer {
 
   /// Render a user message block.
   String renderUser(String text) {
-    final header = ' ${'❯ You'.styled.bold.blue}';
+    final header = ' ${'❯ You'.styled.bold.brightWhite}';
     final body = wrapIndented(
       linkifyUrls(text),
       _inner,
@@ -115,38 +133,31 @@ class BlockRenderer {
     return '$header\n    ${argsStr.styled.gray}';
   }
 
-  /// Renders a tool call header with a phase-dependent status suffix.
-  ///
-  /// The [ToolCallRenderState.phase] determines what appears after the tool
-  /// name — for example `(preparing…)`, `(running…)`, or nothing at all
-  /// when the phase is [ToolCallPhase.done].
-  ///
-  /// When [state] is null (e.g. the call ID wasn't found), renders a
-  /// placeholder `"Tool: ???"` so the UI never breaks.
-  String renderToolCallRef(ToolCallRenderState? state) {
-    if (state == null) {
-      return ' \x1b[1m\x1b[33m▶ Tool: ???\x1b[0m';
-    }
-    final suffix = switch (state.phase) {
-      ToolCallPhase.preparing => ' \x1b[90m(preparing…)\x1b[0m',
-      ToolCallPhase.awaitingApproval => ' \x1b[33m(awaiting approval)\x1b[0m',
-      ToolCallPhase.running => ' \x1b[36m(running…)\x1b[0m',
-      ToolCallPhase.done => '',
-      ToolCallPhase.denied => ' \x1b[31m(denied)\x1b[0m',
-      ToolCallPhase.cancelled => ' \x1b[90m(cancelled)\x1b[0m',
-      ToolCallPhase.error => ' \x1b[31m(error)\x1b[0m',
-    };
-    final header = ' \x1b[1m\x1b[33m▶ Tool: ${state.name}\x1b[0m$suffix';
-    if (state.args == null || state.args!.isEmpty) return header;
-    final argsStr = state.args!.entries
-        .map((e) {
-          final raw = '${e.value}';
-          final display = ansiTruncate(raw, _inner - 6);
-          return '${e.key}: ${_linkValue(e.key, raw, display)}';
-        })
-        .join(', ');
-    return '$header\n    \x1b[90m$argsStr\x1b[0m';
-  }
+  /// Renders a live, in-place tool call row with per-tool metadata, inline
+  /// diffs for file edits, and bounded stderr excerpts on failure.
+  String renderToolCallRef(
+    ToolCallRenderState? state, {
+    String spinnerChar = '⠙',
+    DateTime? now,
+  }) => renderToolCallRow(
+    state,
+    innerWidth: _inner,
+    spinnerChar: spinnerChar,
+    now: now,
+  );
+
+  /// Renders a consecutive run of tool calls tightly grouped without inter-row
+  /// blank spacers (auto-collapse off: every row remains visible).
+  String renderToolCallGroup(
+    List<ToolCallRenderState?> states, {
+    String spinnerChar = '⠙',
+    DateTime? now,
+  }) => renderToolCallGroupBlock(
+    states,
+    innerWidth: _inner,
+    spinnerChar: spinnerChar,
+    now: now,
+  );
 
   /// Render a tool result block.
   ///

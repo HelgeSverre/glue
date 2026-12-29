@@ -83,6 +83,48 @@ void main() {
       expect(model.blockOrder, hasLength(1));
     });
 
+    test(
+      'consecutive toolCallRef entries coalesce into one expanded group',
+      () {
+        final c1 = ConversationEntry.toolCallRef(const ToolCallId('tc-1'));
+        final c2 = ConversationEntry.toolCallRef(const ToolCallId('tc-2'));
+        final c3 = ConversationEntry.toolCallRef(const ToolCallId('tc-3'));
+        final model = project(
+          blocks: [c1, c2, c3],
+          resolveToolState: (id) => switch (id.value) {
+            'tc-1' => ToolCallRenderState(
+              name: 'read_file',
+              args: const {'path': 'a.dart'},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {'line_count': 10, 'bytes': 200},
+            ),
+            'tc-2' => ToolCallRenderState(
+              name: 'grep',
+              args: const {'pattern': 'foo', 'path': 'lib'},
+              phase: ToolCallPhase.done,
+              resultSuccess: true,
+              resultMetadata: const {'match_count': 4},
+            ),
+            'tc-3' => ToolCallRenderState(
+              name: 'bash',
+              args: const {'command': 'dart test'},
+              phase: ToolCallPhase.running,
+            ),
+            _ => null,
+          },
+        );
+        // Coalesced into one tight block anchored to the first entry id.
+        expect(model.blockOrder, [c1.id]);
+        final plain = model.ansiLines.map(stripAnsi).join('\n');
+        expect(plain, contains('3 tool calls'));
+        expect(plain, contains('a.dart'));
+        expect(plain, contains('4 matches'));
+        expect(plain, contains('dart test'));
+        expect(plain, contains('running'));
+      },
+    );
+
     test('bash blocks honour the max-lines setting', () {
       final output = List.generate(20, (i) => 'line$i').join('\n');
       final collapsed = project(

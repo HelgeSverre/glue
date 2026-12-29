@@ -1,8 +1,6 @@
 import 'package:glue/src/commands/slash_commands.dart';
-import 'package:glue_core/glue_core.dart';
-import 'package:glue/src/rendering/ansi_utils.dart';
-import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/ui/autocomplete_overlay.dart';
+import 'package:glue_core/glue_core.dart';
 
 /// Internal candidate, used for both name-mode and arg-mode dropdowns.
 class _Candidate {
@@ -222,13 +220,13 @@ class SlashAutocomplete
     for (var i = 0; i < visible.length; i++) {
       final c = visible[i];
       final absoluteIndex = scrollOffset + i;
-      final namePadded = c.display.padRight(16);
-      final content = '   $namePadded ${c.description}';
-      final padded = ansiFit(content, width);
       lines.add(
-        absoluteIndex == selected
-            ? '${padded.styled.bg256(24).brightWhite}'
-            : '${padded.styled.bg256(236).white}',
+        renderAutocompleteRow(
+          primary: c.display.padRight(16),
+          secondary: c.description,
+          width: width,
+          selected: absoluteIndex == selected,
+        ),
       );
     }
 

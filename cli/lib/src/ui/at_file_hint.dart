@@ -4,8 +4,6 @@ import 'package:path/path.dart' as p;
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_strategies/glue_strategies.dart';
-import 'package:glue/src/rendering/ansi_utils.dart';
-import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/ui/autocomplete_overlay.dart';
 
 class _Candidate {
@@ -270,13 +268,13 @@ class AtFileHint with AutocompleteSelection implements AutocompleteOverlay {
     for (var i = 0; i < visible.length; i++) {
       final c = visible[i];
       final globalIndex = i + scrollOffset;
-      final icon = c.isDirectory ? '  📁 ' : '     ';
-      final content = '$icon${c.displayName}';
-      final padded = ansiFit(content, width);
+      final icon = c.isDirectory ? '📁 ' : '   ';
       lines.add(
-        globalIndex == selected
-            ? '${padded.styled.bg256(24).brightWhite}'
-            : '${padded.styled.bg256(236).white}',
+        renderAutocompleteRow(
+          primary: '$icon${c.displayName}',
+          width: width,
+          selected: globalIndex == selected,
+        ),
       );
     }
 

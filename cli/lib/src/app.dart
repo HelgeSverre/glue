@@ -893,6 +893,7 @@ class App {
       streamingText: _streamingText,
       streamingThinking: _streamingThinking,
       bashMaxLines: _config?.bashMaxLines ?? 50,
+      spinnerChar: _spinnerFrames[_spinnerFrame],
     );
 
     if (_activeModal != null && !_activeModal!.isComplete) {
@@ -1001,12 +1002,13 @@ class App {
     }
 
     // 5. Status bar.
+    final spin = _spinnerFrames[_spinnerFrame];
     final modeIndicator = switch (_mode) {
       AppMode.idle => 'Ready',
-      AppMode.streaming => '${_spinnerFrames[_spinnerFrame]} Generating',
-      AppMode.toolRunning => '⚙ Tool',
+      AppMode.streaming => '$spin Generating',
+      AppMode.toolRunning => '$spin Tool',
       AppMode.confirming => '? Approve',
-      AppMode.bashRunning => '! Running',
+      AppMode.bashRunning => '$spin Running',
     };
     // Context-occupancy gauge: last-turn billed input over the resolved
     // window. Denominator = catalog window, falling back to a window-aware
@@ -1049,9 +1051,9 @@ class App {
 
     // 6. Input area — MUST be last so cursor lands here.
     final prompt = switch ((_mode, _bashMode)) {
-      (AppMode.idle, true) => '! ',
-      (AppMode.idle, false) => '❯ ',
-      _ => '  ',
+      (AppMode.idle, true) => ' ! ',
+      (AppMode.idle, false) => ' ❯ ',
+      _ => '   ',
     };
     final promptStyle = switch ((_mode, _bashMode)) {
       (AppMode.idle, true) => AnsiStyle.red,
@@ -1669,7 +1671,7 @@ class App {
         }
 
       case AgentToolResult(:final result):
-        _toolCalls.setPhase(result.callId, ToolPhase.done);
+        _toolCalls.recordResult(result);
         _sessionManager.logEvent('tool_result', {
           'call_id': result.callId,
           'content': result.content,
@@ -1678,9 +1680,6 @@ class App {
           if (result.summary != null) 'summary': result.summary,
           if (result.metadata.isNotEmpty) 'metadata': result.metadata,
         });
-        _blocks.add(
-          ConversationEntry.toolResult(result.summary ?? result.content),
-        );
         _mode = AppMode.streaming;
         _startSpinner();
         _render();
@@ -1781,8 +1780,8 @@ class App {
 
   void _approveTool(ToolCall call) {
     _toolCalls.setPhase(call.id, ToolPhase.running);
-    _stopSpinner();
     _mode = AppMode.toolRunning;
+    _startSpinner();
     _render();
     _executeAndCompleteTool(call);
   }

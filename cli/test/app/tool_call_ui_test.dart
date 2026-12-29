@@ -114,5 +114,56 @@ void main() {
       expect(registry.length, 0);
       expect(registry[_id], isNull);
     });
+
+    test(
+      'recordResult updates call in place with metadata, duration, and phase',
+      () {
+        final registry = ToolCallUiRegistry()..announce(_id, 'read_file');
+        registry
+          ..setArgs(_id, const {'path': 'lib/main.dart'})
+          ..setPhase(_id, ToolPhase.running);
+        expect(registry[_id]!.startedAt, isNotNull);
+
+        registry.recordResult(
+          ToolResult(
+            callId: _id,
+            success: true,
+            content: 'void main() {}\n',
+            summary: 'Read lib/main.dart (1 lines, 15 bytes)',
+            metadata: const {
+              'path': 'lib/main.dart',
+              'line_count': 1,
+              'bytes': 15,
+            },
+          ),
+        );
+
+        final rendered = registry.renderStateFor(_id)!;
+        expect(rendered.phase, ToolCallPhase.done);
+        expect(rendered.resultSuccess, isTrue);
+        expect(rendered.duration, isNotNull);
+        expect(rendered.resultMetadata['line_count'], 1);
+      },
+    );
+
+    test('recordResult transitions failed tool results to error phase', () {
+      final registry = ToolCallUiRegistry()..announce(_id, 'bash');
+      registry
+        ..setArgs(_id, const {'command': 'false'})
+        ..setPhase(_id, ToolPhase.running)
+        ..recordResult(
+          ToolResult(
+            callId: _id,
+            success: false,
+            content: 'STDERR: boom\nExit code: 1\n',
+            metadata: const {'exit_code': 1},
+          ),
+        );
+
+      final rendered = registry.renderStateFor(_id)!;
+      expect(rendered.phase, ToolCallPhase.error);
+      expect(rendered.resultSuccess, isFalse);
+      expect(rendered.resultMetadata['exit_code'], 1);
+    });
   });
 }

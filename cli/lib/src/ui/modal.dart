@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:glue/src/rendering/ansi_utils.dart';
 import 'package:glue/src/terminal/styled.dart';
 import 'package:glue/src/terminal/terminal.dart';
 
@@ -78,46 +79,39 @@ class ConfirmModal {
     _completer.complete(noIndex >= 0 ? noIndex : 1);
   }
 
-  /// Render the modal as lines to be appended to the output.
+  /// Render the modal as a calm obsidian confirmation card inline in the flow.
   List<String> render(int terminalWidth) {
+    final safeW = terminalWidth < 4 ? 4 : terminalWidth;
+    final cardW = safeW - 2;
     final lines = <String>[];
 
-    // Title bar — yellow background with tool name and context.
-    final contextStr = bodyLines.isNotEmpty ? '  ${bodyLines.first}' : '';
-    final titleContent = ' ? $title ';
-    final maxContext = terminalWidth - titleContent.length - 4;
-    final truncContext = contextStr.length > maxContext && maxContext > 0
-        ? '${contextStr.substring(0, maxContext - 1)}…'
-        : contextStr;
-    lines.add(
-      ' ${titleContent.styled.black.bgYellow}'
-      '  ${truncContext.trim().styled.gray}',
-    );
+    // Subtle top hairline divider.
+    lines.add(' ${'─' * cardW}'.styled.fg256(238).toString());
 
-    // Extra body lines (if more than one arg).
-    for (var i = 1; i < bodyLines.length; i++) {
-      final line = bodyLines[i];
-      final truncated = line.length > terminalWidth - 6
-          ? '${line.substring(0, terminalWidth - 7)}…'
-          : line;
-      lines.add('    ${truncated.styled.gray}');
+    // Header row: restrained brand-yellow dot + bold title on dark obsidian.
+    final header = ' ${'●'.styled.yellow} ${title.styled.bold.brightWhite}';
+    lines.add(' ${ansiFit(header, cardW).styled.bg256(234)}');
+
+    // Body lines: command / arguments context.
+    for (final line in bodyLines) {
+      final clean = stripControlChars(line);
+      final body = '   ${clean.styled.fg256(252)}';
+      lines.add(' ${ansiFit(body, cardW).styled.bg256(234)}');
     }
 
-    lines.add('');
-
-    // Choices row.
+    // Choices row: crisp light pill for selected choice, quiet dark pill for rest.
+    const cardBg = '\x1b[48;5;234m';
     final choiceBuf = StringBuffer('   ');
     for (var i = 0; i < choices.length; i++) {
       final choice = choices[i];
+      final label = ' (${choice.hotkey}) ${choice.label} ';
       if (i == _selected) {
-        choiceBuf.write(
-          '${'  (${choice.hotkey}) ${choice.label}  '.styled.inverse} ',
-        );
+        choiceBuf.write('${label.styled.bold.black.bg256(252)}$cardBg  ');
       } else {
-        choiceBuf.write('  (${choice.hotkey}) ${choice.label}  ');
+        choiceBuf.write('${label.styled.fg256(245).bg256(236)}$cardBg  ');
       }
     }
-    lines.add(choiceBuf.toString());
+    lines.add(' ${ansiFit(choiceBuf.toString(), cardW).styled.bg256(234)}');
 
     return lines;
   }

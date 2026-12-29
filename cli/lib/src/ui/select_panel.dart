@@ -240,7 +240,8 @@ class SelectPanel<T> implements PanelOverlay {
       final padded = ansiFit(raw.$1, contentW);
       final styledContent = raw.$2 ? '${padded.styled.bg256(237)}' : padded;
       final (leftBorder, rightBorder) = box.styledSides(color: borderColor);
-      panelLines.add('$leftBorder $styledContent $rightBorder');
+      final gutter = raw.$2 ? '${'▸'.styled.yellow}' : ' ';
+      panelLines.add('$leftBorder$gutter$styledContent $rightBorder');
     }
 
     for (var r = 0; r < panelH; r++) {

@@ -123,15 +123,20 @@ void main() {
       expect(lines.length, lessThanOrEqualTo(8));
       // The 10th match (index 9) must be visible.
       // Match names depend on sort order, so verify via the highlighted row:
-      // only the selected row carries bg256(24) (dark blue). The others carry
-      // bg256(236) (dark gray).
+      // only the selected row carries bg256(237) (dark slate) + ▸ marker.
+      // Unselected rows carry bg256(234) (obsidian).
       final selectedLines = lines
-          .where((l) => l.contains('\x1b[48;5;24m'))
+          .where((l) => l.contains('\x1b[48;5;237m') && l.contains('▸'))
           .toList();
       expect(
         selectedLines.length,
         1,
         reason: 'exactly one rendered row should carry the selection bg',
+      );
+      expect(
+        lines.any((l) => l.contains('\x1b[48;5;24m')),
+        isFalse,
+        reason: 'off-brand ANSI blue highlight should no longer appear',
       );
     });
 
