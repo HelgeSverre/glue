@@ -22,18 +22,18 @@ String buildConfigTemplate() {
 
 # Primary model for agent conversations.
 # CLI `--model` and `GLUE_MODEL` override this.
-# active_model: anthropic/claude-sonnet-5
+# active_model: anthropic/claude-sonnet-5-6
 
 # Cheap/fast model for session titles, summaries, and small subagent calls.
 # Omit to use the catalog's default small_model.
-# small_model: anthropic/claude-haiku-4-5
+# small_model: openai/gpt-6-luna
 
 # Named model shortcuts. Reference with `/model @<name>`.
 # Value must be a `<provider>/<model>` id — not a structured block.
 # profiles:
-#   fast: anthropic/claude-haiku-4-5
-#   reasoning: openai/o3
-#   local: ollama/qwen3-coder:30b
+#   fast: anthropic/claude-haiku-5-5
+#   reasoning: openai/gpt-6.3-astra
+#   local: ollama/qwen3.8:27b
 
 # Model catalog refresh.
 # refresh: never | manual | daily | startup

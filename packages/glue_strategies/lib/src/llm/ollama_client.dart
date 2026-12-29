@@ -124,7 +124,9 @@ class OllamaClient implements LlmClient, ContextWindowAware {
         ReasoningEffort.off => false,
         ReasoningEffort.low ||
         ReasoningEffort.medium ||
-        ReasoningEffort.high => reasoning.effort.name,
+        ReasoningEffort.high ||
+        ReasoningEffort.xhigh ||
+        ReasoningEffort.max => reasoning.effort.name,
         _ => true,
       };
     }

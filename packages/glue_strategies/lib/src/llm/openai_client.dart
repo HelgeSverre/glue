@@ -72,7 +72,14 @@ class OpenAiClient implements LlmClient {
       } else {
         body['reasoning_effort'] = wireEffort;
         if (profile == CompatibilityProfile.groq) {
-          body['reasoning_format'] = 'parsed';
+          // Groq's openai/gpt-oss-* models use `include_reasoning` and reject
+          // `reasoning_format`, whereas Qwen models require
+          // `reasoning_format: "parsed"` alongside tool calling.
+          if (model.startsWith('openai/gpt-oss')) {
+            body['include_reasoning'] = reasoning.showThoughts;
+          } else {
+            body['reasoning_format'] = 'parsed';
+          }
         }
       }
     }

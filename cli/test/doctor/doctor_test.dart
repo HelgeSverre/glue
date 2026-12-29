@@ -152,10 +152,10 @@ observability:
       addTearDown(() => home.deleteSync(recursive: true));
       final env = Environment.test(home: home.path);
       Directory(env.glueDir).createSync(recursive: true);
-      // qwen3-coder:30b is the default local model and is catalogued
+      // qwen3.8:27b is the default local model and is catalogued
       // with the `tools` capability — no Agent model finding expected.
       File(env.configYamlPath)
-          .writeAsStringSync('active_model: ollama/qwen3-coder:30b\n');
+          .writeAsStringSync('active_model: ollama/qwen3.8:27b\n');
 
       final report = runDoctor(env);
 

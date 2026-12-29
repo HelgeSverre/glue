@@ -35,6 +35,13 @@ class OpenAiResponsesClient implements LlmClient {
   @override
   Stream<LlmChunk> stream(List<Message> messages, {List<Tool>? tools}) {
     final input = <Map<String, dynamic>>[];
+    if (systemPrompt.isNotEmpty) {
+      // Starting with GPT-6.2, top-level `instructions` is appended after
+      // `input` and excluded from prompt prefix caching. Sending the stable
+      // system prompt as the leading `developer` message keeps prefix caching
+      // intact across turns on both GPT-5 and GPT-6 families.
+      input.add({'role': 'developer', 'content': systemPrompt});
+    }
     for (final message in messages) {
       switch (message.role) {
         case Role.user:
@@ -63,7 +70,6 @@ class OpenAiResponsesClient implements LlmClient {
 
     final body = <String, dynamic>{
       'model': model,
-      'instructions': systemPrompt,
       'input': input,
       'stream': true,
       if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,

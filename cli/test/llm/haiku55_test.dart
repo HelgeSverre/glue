@@ -21,8 +21,43 @@ void main() {
     expect(model.maxOutputTokens, 128000);
     expect(model.capabilities, containsAll(['tools', 'vision', 'reasoning']));
     expect(model.reasoning!.defaultEffort, ReasoningEffort.medium);
-    expect(provider.models['claude-haiku-4-5']!.recommended, isFalse);
+    expect(provider.models.containsKey('claude-haiku-4-5'), isFalse);
   });
+
+  for (final flagshipId in [
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
+    'claude-fable-5-2',
+  ]) {
+    test(
+      '$flagshipId sends preserved thinking block_binding and beta header',
+      () async {
+        late http.Request request;
+        final client = AnthropicClient(
+          apiKey: 'sk-test',
+          model: flagshipId,
+          systemPrompt: 'You are Glue.',
+          reasoning: const ReasoningConfig(effort: ReasoningEffort.high),
+          requestClientFactory: () => MockClient((r) async {
+            request = r;
+            return http.Response('data: {"type":"message_stop"}\n\n', 200);
+          }),
+        );
+        await client.stream([Message.user('hi')]).drain<void>();
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['output_config'], {'effort': 'high'});
+        expect(body['thinking'], {
+          'type': 'adaptive',
+          'display': 'omitted',
+          'block_binding': {'prefix_mismatch_behavior': 'drop_block'},
+        });
+        expect(
+          request.headers['anthropic-beta'],
+          contains('thinking-binding-controls-2026-08-01'),
+        );
+      },
+    );
+  }
 
   for (final effort in ReasoningEffort.values.where(
     (effort) => effort != ReasoningEffort.minimal,

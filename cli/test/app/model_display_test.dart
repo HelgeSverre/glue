@@ -7,11 +7,11 @@ void main() {
   group('formatStatusModelLabel', () {
     test('catalogued ref with apiId == id shows provider · id', () {
       final label = formatStatusModelLabel(
-        ModelRef.parse('anthropic/claude-sonnet-4-6'),
+        ModelRef.parse('anthropic/claude-sonnet-5-6'),
         bundledCatalog,
         'fallback',
       );
-      expect(label, 'anthropic · claude-sonnet-4-6');
+      expect(label, 'anthropic · claude-sonnet-5-6');
     });
 
     test('uncatalogued Ollama tag falls back to modelId verbatim', () {
@@ -70,11 +70,11 @@ void main() {
   group('formatInfoModelLabel', () {
     test('catalogued ref shows display name and wire address', () {
       final label = formatInfoModelLabel(
-        ModelRef.parse('anthropic/claude-sonnet-4-6'),
+        ModelRef.parse('anthropic/claude-sonnet-5-6'),
         bundledCatalog,
         'fallback',
       );
-      expect(label, 'Claude Sonnet 4.6 — anthropic/claude-sonnet-4-6');
+      expect(label, 'Claude Sonnet 5.6 — anthropic/claude-sonnet-5-6');
     });
 
     test('uncatalogued passthrough shows the raw ref only', () {

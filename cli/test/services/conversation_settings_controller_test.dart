@@ -66,7 +66,7 @@ void main() {
     environment = Environment.test(home: tempDir.path, cwd: tempDir.path);
     environment.ensureDirectories();
     config = testConfig(
-      activeModel: ModelRef.parse('anthropic/claude-sonnet-4-6'),
+      activeModel: ModelRef.parse('anthropic/claude-sonnet-5-6'),
     );
     modelId = config.activeModel.modelId;
     sessions = SessionManager(environment: environment);
@@ -97,7 +97,7 @@ void main() {
   });
 
   test('user model change updates runtime, session, and config.yaml', () {
-    final selected = ModelRef.parse('openai/o3');
+    final selected = ModelRef.parse('openai/gpt-6.2-sol');
 
     final result = controller.selectModel(
       selected,
@@ -106,13 +106,13 @@ void main() {
 
     expect(result.applied, isTrue);
     expect(config.activeModel, selected);
-    expect(modelId, 'o3');
-    expect(agent.modelId, 'o3');
+    expect(modelId, 'gpt-6.2-sol');
+    expect(agent.modelId, 'gpt-6.2-sol');
     expect((agent.llm as _MarkerLlm).model, selected);
-    expect(sessions.currentStore?.meta.modelRef, 'openai/o3');
+    expect(sessions.currentStore?.meta.modelRef, 'openai/gpt-6.2-sol');
     final yaml =
         loadYaml(File(environment.configYamlPath).readAsStringSync()) as Map;
-    expect(yaml['active_model'], 'openai/o3');
+    expect(yaml['active_model'], 'openai/gpt-6.2-sol');
   });
 
   test('user reasoning change persists effort and thought visibility', () {
@@ -134,7 +134,7 @@ void main() {
 
   test('resume restores exact settings without changing config.yaml', () {
     File(environment.configYamlPath).writeAsStringSync('''# defaults
-active_model: anthropic/claude-sonnet-4-6
+active_model: anthropic/claude-sonnet-5-6
 reasoning:
   effort: low
   show_thoughts: false
@@ -143,7 +143,7 @@ reasoning:
     final meta = SessionMeta(
       id: const SessionId('restored'),
       cwd: environment.cwd,
-      modelRef: 'anthropic/claude-sonnet-5',
+      modelRef: 'anthropic/claude-opus-5-6',
       startTime: DateTime.now(),
       reasoningEffort: 'high',
       showThoughts: true,
@@ -156,7 +156,7 @@ reasoning:
     final resumed = controller.resume(meta);
 
     expect(resumed.sessionResult.status, SessionResumeStatus.resumed);
-    expect(config.activeModel, ModelRef.parse('anthropic/claude-sonnet-5'));
+    expect(config.activeModel, ModelRef.parse('anthropic/claude-opus-5-6'));
     expect(config.reasoning.effort, ReasoningEffort.high);
     expect(config.reasoning.showThoughts, isTrue);
     expect(File(environment.configYamlPath).readAsStringSync(), before);
@@ -194,7 +194,7 @@ reasoning:
     final meta = SessionMeta(
       id: const SessionId('locked'),
       cwd: environment.cwd,
-      modelRef: 'anthropic/claude-sonnet-5',
+      modelRef: 'anthropic/claude-opus-5-6',
       startTime: DateTime.now(),
       reasoningEffort: 'high',
     );
@@ -202,7 +202,7 @@ reasoning:
     final resumed = controller.resume(meta);
 
     expect(resumed.sessionResult.status, SessionResumeStatus.locked);
-    expect(config.activeModel.toString(), 'anthropic/claude-sonnet-4-6');
+    expect(config.activeModel.toString(), 'anthropic/claude-sonnet-5-6');
     expect(identical(agent.llm, originalLlm), isTrue);
     expect(lockedSessions.settingsUpdates, 0);
   });
@@ -214,7 +214,7 @@ reasoning:
     );
 
     final result = controller.selectModel(
-      ModelRef.parse('openai/o3'),
+      ModelRef.parse('ollama/devstral-small-2:24b'),
       origin: SettingsChangeOrigin.user,
     );
 

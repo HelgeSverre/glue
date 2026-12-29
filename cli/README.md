@@ -30,7 +30,7 @@ dart run bin/glue.dart
 
 ```bash
 glue                                    # start a new session
-glue -m claude-sonnet-4-6               # choose model
+glue -m claude-sonnet-5-6               # choose model
 glue --resume                           # open session picker
 glue --resume 1740654600000-abc         # resume a specific session
 glue --resume 1740654600000-abc "pick up from here"  # resume + send prompt
@@ -93,19 +93,21 @@ Default models per provider:
 
 | Provider  | Default model       |
 |-----------|---------------------|
-| anthropic | `claude-sonnet-4-6` |
-| openai    | `gpt-4.1`           |
+| anthropic | `claude-sonnet-5-6` |
+| openai    | `gpt-6.2-sol`       |
+| gemini    | `gemini-helium`     |
 | mistral   | `mistral-large-4`   |
-| ollama    | `qwen3-coder:30b`   |
+| groq      | `gpt-oss-120b`      |
+| ollama    | `qwen3.8:27b`       |
 
 Ollama hardware-tier suggestions:
 
-| Hardware                  | Suggested pull                          |
-|---------------------------|-----------------------------------------|
-| 16 GB laptop / CPU-only   | `ollama pull qwen3:8b`                  |
-| 12–24 GB GPU (mainstream) | `ollama pull qwen3-coder:30b` (default) |
-| 32 GB dense-only GPU      | `ollama pull devstral-small-2:24b`      |
-| 48 GB+ workstation        | `ollama pull qwen3-coder-next:80b`      |
+| Hardware                  | Suggested pull                         |
+|---------------------------|----------------------------------------|
+| 16 GB laptop / CPU-only   | `ollama pull gemma4:e4b`               |
+| 24–32 GB GPU / Apple Mac  | `ollama pull qwen3.8:27b` (default)    |
+| 24–32 GB non-thinking SWE | `ollama pull devstral-small-2:24b`     |
+| 48–64 GB+ workstation     | `ollama pull qwen4:35b-a3b`            |
 
 Ollama tags default to Q4_K_M. For higher fidelity on large tool schemas, pull `:size-q5_K_M` (~1.2× memory),
 `:size-q6_K` (~1.5×), or `:size-q8_0` (~2×) and select the tag in `/model`.

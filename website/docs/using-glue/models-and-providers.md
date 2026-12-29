@@ -9,24 +9,24 @@ Set credentials with the standard env vars (e.g. `ANTHROPIC_API_KEY`, `OPENAI_AP
 Set it once in `~/.glue/config.yaml`:
 
 ```yaml
-active_model: anthropic/claude-sonnet-4-6
+active_model: anthropic/claude-sonnet-5-6
 ```
 
 Override per-invocation with the CLI flag:
 
 ```bash
-glue -m openai/gpt-4.1
-glue -m ollama/qwen3-coder:30b
+glue -m openai/gpt-6.2-sol
+glue -m ollama/qwen3.8:27b
 ```
 
-For local Ollama, `ollama/qwen3-coder:30b` is the current recommended coding
+For local Ollama, `ollama/qwen3.8:27b` is the current default coding
 model in the bundled catalog.
 
 Or switch interactively:
 
 ```text
 /model              # open the model picker (browse all models in the catalog)
-/model gpt-5        # fuzzy-switch by name
+/model gpt-6        # fuzzy-switch by name
 ```
 
 ## Profiles (model shortcuts)
@@ -37,9 +37,9 @@ Define them in `~/.glue/config.yaml` as a flat map of `name: provider/model`:
 
 ```yaml
 profiles:
-  fast: openai/gpt-4.1-nano
-  deep: anthropic/claude-opus-4-6
-  local: ollama/qwen3-coder:30b
+  fast: openai/gpt-6-luna
+  deep: anthropic/claude-opus-5-6
+  local: ollama/qwen3.8:27b
 ```
 
 Then switch with the `@` prefix:

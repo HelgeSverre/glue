@@ -364,5 +364,20 @@ void main() {
       );
       expect(ollama.contextWindow, isNull);
     });
+
+    test('forwards xhigh and max thinking levels verbatim', () async {
+      for (final effort in [ReasoningEffort.xhigh, ReasoningEffort.max]) {
+        final h = harness();
+        final ollama = OllamaClient(
+          model: 'qwen4:35b-a3b',
+          systemPrompt: '',
+          contextWindow: 1000000,
+          reasoning: ReasoningConfig(effort: effort),
+          requestClientFactory: () => h.http,
+        );
+        await ollama.stream([Message.user('hi')]).toList();
+        expect(h.chatBody[0]!['think'], effort.name);
+      }
+    });
   });
 }

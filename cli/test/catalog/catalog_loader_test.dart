@@ -43,7 +43,7 @@ providers:
 
 void main() {
   group('loadCatalog', () {
-    for (final date in ['2026-08-11', '2026-10-09']) {
+    for (final date in ['2026-08-11', '2026-12-30']) {
       test('cached models respect catalog freshness ($date)', () {
         final remote = _catalog('''
 version: 1
@@ -64,7 +64,7 @@ providers:
         name: Remote only
 ''');
         final merged = loadCatalog(
-          bundled: bundledCatalog.copyWith(updatedAt: '2026-10-08'),
+          bundled: bundledCatalog.copyWith(updatedAt: '2026-12-29'),
           cachedRemote: remote,
         );
         final models = merged.providers['anthropic']!.models;
@@ -72,7 +72,7 @@ providers:
         if (date == '2026-08-11') {
           expect(models['claude-haiku-5-5']!.recommended, isTrue);
           expect(models['claude-haiku-5-5']!.maxOutputTokens, 128000);
-          expect(models['claude-haiku-4-5']!.recommended, isFalse);
+          expect(models['claude-sonnet-5-6']!.recommended, isTrue);
         } else {
           expect(models, isNot(contains('claude-haiku-5-5')));
           expect(models['claude-haiku-4-5']!.recommended, isTrue);

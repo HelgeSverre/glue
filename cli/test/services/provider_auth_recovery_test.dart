@@ -33,7 +33,7 @@ void main() {
 
     test('ServiceLocator boots with UnconfiguredLlmClient when requireCredentials is false', () async {
       File(env.configYamlPath)
-          .writeAsStringSync('active_model: openai/gpt-5.6-sol\n');
+          .writeAsStringSync('active_model: openai/gpt-6.2-sol\n');
 
       // Headless/strict still fails fast with ConfigError.
       await expectLater(
@@ -75,7 +75,7 @@ void main() {
     test('refreshActiveProvider hot-reloads agent.llm on connect, key rotation, and disconnect', () {
       final creds = CredentialStore(path: env.credentialsPath, env: const {});
       var cfg = GlueConfig(
-        activeModel: ModelRef.parse('openai/gpt-5.6-sol'),
+        activeModel: ModelRef.parse('openai/gpt-6.2-sol'),
         catalogData: bundledCatalog,
         credentials: creds,
         adapters: buildProviderAdapters(credentialStore: creds),

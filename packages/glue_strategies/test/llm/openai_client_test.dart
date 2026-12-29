@@ -50,6 +50,34 @@ void main() {
       expect(requestBody?['reasoning_effort'], 'high');
       expect(requestBody?['reasoning_format'], 'parsed');
     });
+
+    test(
+      'uses Groq include_reasoning instead of reasoning_format for gpt-oss',
+      () async {
+        Map<String, dynamic>? requestBody;
+        final client = OpenAiClient(
+          apiKey: 'test',
+          model: 'openai/gpt-oss-120b',
+          systemPrompt: '',
+          baseUrl: 'https://example.test/openai/v1',
+          profile: CompatibilityProfile.groq,
+          reasoning: const ReasoningConfig(
+            effort: ReasoningEffort.high,
+            showThoughts: true,
+          ),
+          requestClientFactory: () => MockClient((request) async {
+            requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response('data: [DONE]\n\n', 200);
+          }),
+        );
+
+        await client.stream(const []).toList();
+
+        expect(requestBody?['reasoning_effort'], 'high');
+        expect(requestBody?['include_reasoning'], isTrue);
+        expect(requestBody?.containsKey('reasoning_format'), isFalse);
+      },
+    );
   });
 
   group('OpenAiClient maxOutputTokens and no-auth headers', () {

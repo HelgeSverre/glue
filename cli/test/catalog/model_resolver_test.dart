@@ -6,14 +6,14 @@ void main() {
   group('resolveModelInput — explicit provider/id', () {
     test('catalogued ref resolves to ResolvedExact', () {
       final out = resolveModelInput(
-        'anthropic/claude-sonnet-4-6',
+        'anthropic/claude-sonnet-5-6',
         bundledCatalog,
       );
       expect(out, isA<ResolvedExact>());
       final exact = out as ResolvedExact;
       expect(exact.ref.providerId, 'anthropic');
-      expect(exact.ref.modelId, 'claude-sonnet-4-6');
-      expect(exact.def.apiId, 'claude-sonnet-4-6');
+      expect(exact.ref.modelId, 'claude-sonnet-5-6');
+      expect(exact.def.apiId, 'claude-sonnet-5-6');
     });
 
     test('uncatalogued tag on known provider passes through verbatim', () {
@@ -56,7 +56,7 @@ void main() {
     });
 
     test('exact display-name match resolves (case-insensitive)', () {
-      final out = resolveModelInput('Claude Opus 4.7', bundledCatalog);
+      final out = resolveModelInput('Claude Opus 5.6', bundledCatalog);
       expect(out, isA<ResolvedExact>());
       expect((out as ResolvedExact).ref.providerId, 'anthropic');
     });
@@ -67,13 +67,13 @@ void main() {
     });
 
     test('id shared by multiple providers is flagged ambiguous', () {
-      // claude-sonnet-4-6 appears in anthropic, copilot, and openrouter.
-      final out = resolveModelInput('claude-sonnet-4-6', bundledCatalog);
+      // gemini-helium appears in gemini, copilot, and openrouter.
+      final out = resolveModelInput('gemini-helium', bundledCatalog);
       expect(out, isA<AmbiguousBareInput>());
       final ambig = out as AmbiguousBareInput;
       expect(ambig.candidates.length, greaterThanOrEqualTo(2));
       final providers = ambig.candidates.map((c) => c.ref.providerId).toSet();
-      expect(providers, containsAll(<String>{'anthropic'}));
+      expect(providers, containsAll(<String>{'gemini'}));
       // At least one of the other providers is present too.
       expect(providers.length, greaterThanOrEqualTo(2));
     });
@@ -127,11 +127,11 @@ void main() {
   group('resolveModelInput integrates with ModelRef round-trip', () {
     test('resolved ref toString is usable as input next session', () {
       final out = resolveModelInput(
-        'anthropic/claude-sonnet-4-6',
+        'anthropic/claude-sonnet-5-6',
         bundledCatalog,
       );
       final ref = (out as ResolvedExact).ref;
-      expect(ref.toString(), 'anthropic/claude-sonnet-4-6');
+      expect(ref.toString(), 'anthropic/claude-sonnet-5-6');
       expect(ModelRef.parse(ref.toString()), ref);
     });
   });

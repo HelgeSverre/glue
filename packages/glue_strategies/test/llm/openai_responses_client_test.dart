@@ -377,6 +377,46 @@ void main() {
       expect(usage.reasoningTokens, 10);
     },
   );
+
+  test(
+    'places systemPrompt as leading developer message for GPT-6.2+ caching',
+    () async {
+      Map<String, dynamic>? capturedBody;
+      final transport = _CapturingResponsesClient((body) {
+        capturedBody = body;
+        return Stream.value(
+          _sse({'type': 'response.completed', 'response': <String, dynamic>{}}),
+        );
+      });
+      final client = OpenAiResponsesClient(
+        apiKey: 'test',
+        model: 'gpt-6.2-sol',
+        systemPrompt: 'You are Glue.',
+        baseUrl: 'https://example.test/v1',
+        requestClientFactory: () => transport,
+      );
+
+      await client.stream([Message.user('hi')]).toList();
+
+      expect(capturedBody?.containsKey('instructions'), isFalse);
+      final input = capturedBody?['input'] as List;
+      expect(input.first, {'role': 'developer', 'content': 'You are Glue.'});
+      expect(input[1], {'role': 'user', 'content': 'hi'});
+    },
+  );
+}
+
+class _CapturingResponsesClient extends http.BaseClient {
+  _CapturingResponsesClient(this.onRequest);
+
+  final Stream<List<int>> Function(Map<String, dynamic> body) onRequest;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body =
+        jsonDecode((request as http.Request).body) as Map<String, dynamic>;
+    return http.StreamedResponse(onRequest(body), 200);
+  }
 }
 
 List<int> _sse(Map<String, dynamic> event) =>

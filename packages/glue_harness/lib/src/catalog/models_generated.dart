@@ -8,11 +8,11 @@ import 'package:glue_core/glue_core.dart';
 const String _bundledCatalogJson = r'''
 {
   "version": 1,
-  "updated_at": "2026-10-08",
+  "updated_at": "2026-12-29",
   "defaults": {
-    "model": "anthropic/claude-sonnet-5",
-    "small_model": "openai/gpt-5.6-luna",
-    "local_model": "ollama/qwen3-coder:30b"
+    "model": "anthropic/claude-sonnet-5-6",
+    "small_model": "openai/gpt-6-luna",
+    "local_model": "ollama/qwen3.8:27b"
   },
   "capabilities": {
     "chat": "Text chat.",
@@ -39,10 +39,10 @@ const String _bundledCatalogJson = r'''
         "help_url": null
       },
       "models": {
-        "claude-fable-5": {
-          "id": "claude-fable-5",
-          "name": "Claude Fable 5",
-          "api_id": "claude-fable-5",
+        "claude-fable-5-2": {
+          "id": "claude-fable-5-2",
+          "name": "Claude Fable 5.2",
+          "api_id": "claude-fable-5-2",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -59,7 +59,7 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": 128000,
           "speed": "slower",
           "cost": "premium",
-          "notes": "Anthropic's most capable generally available model for demanding reasoning and long-running agents. Adaptive thinking is always on. $10/$50 per input/output MTok.",
+          "notes": "Anthropic's flagship deep-reasoning model for long-horizon agentic work. Adaptive thinking is always on. $8/$40 per input/output MTok ($0.20 cache read); Covered Model (30-day retention).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -74,10 +74,10 @@ const String _bundledCatalogJson = r'''
             "transport": "anthropic_adaptive"
           }
         },
-        "claude-opus-5": {
-          "id": "claude-opus-5",
-          "name": "Claude Opus 5",
-          "api_id": "claude-opus-5",
+        "claude-opus-5-6": {
+          "id": "claude-opus-5-6",
+          "name": "Claude Opus 5.6",
+          "api_id": "claude-opus-5-6",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -94,26 +94,25 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": 128000,
           "speed": "slower",
           "cost": "premium",
-          "notes": "Complex agentic coding and enterprise work with adaptive thinking. $5/$25 per input/output MTok.",
+          "notes": "Flagship agentic coding and complex engineering model. Adaptive thinking is always on. $4/$20 per input/output MTok ($0.20 cache read); Covered Model (30-day retention).",
           "reasoning": {
             "efforts": [
               "auto",
-              "off",
               "low",
               "medium",
               "high",
               "xhigh",
               "max"
             ],
-            "default_effort": "high",
+            "default_effort": "medium",
             "show_thoughts": false,
             "transport": "anthropic_adaptive"
           }
         },
-        "claude-sonnet-5": {
-          "id": "claude-sonnet-5",
-          "name": "Claude Sonnet 5",
-          "api_id": "claude-sonnet-5",
+        "claude-sonnet-5-6": {
+          "id": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6",
+          "api_id": "claude-sonnet-5-6",
           "recommended": true,
           "default": true,
           "enabled": true,
@@ -129,54 +128,18 @@ const String _bundledCatalogJson = r'''
           "context_window": 1000000,
           "max_output_tokens": 128000,
           "speed": "fast",
-          "cost": "high",
-          "notes": "Best balance of speed and intelligence with adaptive thinking. $3/$15 per input/output MTok; introductory $2/$10 pricing runs through 2026-08-31.",
+          "cost": "medium",
+          "notes": "Best everyday balance of speed, intelligence, and ZDR compatibility. Adaptive thinking is always on. $2/$10 per input/output MTok ($0.10 cache read).",
           "reasoning": {
             "efforts": [
               "auto",
-              "off",
               "low",
               "medium",
               "high",
               "xhigh",
               "max"
             ],
-            "default_effort": "high",
-            "show_thoughts": false,
-            "transport": "anthropic_adaptive"
-          }
-        },
-        "claude-sonnet-4-6": {
-          "id": "claude-sonnet-4-6",
-          "name": "Claude Sonnet 4.6",
-          "api_id": "claude-sonnet-4-6",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 64000,
-          "speed": "standard",
-          "cost": "high",
-          "notes": "Active pinned predecessor retained for existing configurations; prefer Claude Sonnet 5.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "max"
-            ],
-            "default_effort": "high",
+            "default_effort": "medium",
             "show_thoughts": false,
             "transport": "anthropic_adaptive"
           }
@@ -201,7 +164,7 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": 128000,
           "speed": "fast",
           "cost": "low",
-          "notes": "Fast small_model candidate for summaries and focused subagent work with adaptive thinking. $0.10/$0.50 per input/output MTok up to 100K input tokens; $0.50/$2.50 above 100K.",
+          "notes": "Fast small_model candidate for summaries and focused subagent work with optional adaptive thinking. $0.10/$0.50 per MTok up to 100K input tokens; $0.50/$2.50 above 100K.",
           "reasoning": {
             "efforts": [
               "auto",
@@ -216,76 +179,12 @@ const String _bundledCatalogJson = r'''
             "show_thoughts": false,
             "transport": "anthropic_adaptive"
           }
-        },
-        "claude-haiku-4-5": {
-          "id": "claude-haiku-4-5",
-          "name": "Claude Haiku 4.5",
-          "api_id": "claude-haiku-4-5",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "json",
-            "coding"
-          ],
-          "context_window": 200000,
-          "max_output_tokens": 64000,
-          "speed": "fast",
-          "cost": "low",
-          "notes": "Active pinned predecessor retained for existing configurations; prefer Claude Haiku 5.5.",
-          "reasoning": {
-            "efforts": [
-              "auto"
-            ],
-            "default_effort": "auto",
-            "show_thoughts": false,
-            "transport": "anthropic_manual"
-          }
-        },
-        "claude-opus-4-7": {
-          "id": "claude-opus-4-7",
-          "name": "Claude Opus 4.7",
-          "api_id": "claude-opus-4-7",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 128000,
-          "speed": "slower",
-          "cost": "premium",
-          "notes": "Active pinned predecessor retained for existing configurations; prefer Claude Opus 5 or Fable 5.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ],
-            "default_effort": "high",
-            "show_thoughts": false,
-            "transport": "anthropic_adaptive"
-          }
         }
       },
       "compatibility": null,
       "enabled": true,
       "base_url": "https://api.anthropic.com",
-      "docs_url": "https://platform.claude.com/docs/en/about-claude/models/overview",
+      "docs_url": "https://platform.claude.com/docs/en/models/overview",
       "request_headers": {}
     },
     "openai": {
@@ -298,10 +197,45 @@ const String _bundledCatalogJson = r'''
         "help_url": null
       },
       "models": {
-        "gpt-5.6-sol": {
-          "id": "gpt-5.6-sol",
-          "name": "GPT-5.6 Sol",
-          "api_id": "gpt-5.6-sol",
+        "gpt-6.3-astra": {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api_id": "gpt-6.3-astra",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1050000,
+          "max_output_tokens": 128000,
+          "speed": "slower",
+          "cost": "premium",
+          "notes": "OpenAI's frontier multimodal and autonomous coding flagship via the Responses API. Reasoning is always on (low through max). $8/$40 per MTok up to 272K input ($16/$60 above 272K).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "responses"
+          }
+        },
+        "gpt-6.2-sol": {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "api_id": "gpt-6.2-sol",
           "recommended": true,
           "default": true,
           "enabled": true,
@@ -317,44 +251,43 @@ const String _bundledCatalogJson = r'''
           "context_window": 1050000,
           "max_output_tokens": 128000,
           "speed": "standard",
-          "cost": "high",
-          "notes": "OpenAI's flagship for complex professional work. The gpt-5.6 alias routes here. Supports reasoning effort none through max. $5/$30 per input/output MTok.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ],
-            "default_effort": "medium",
-            "show_thoughts": false,
-            "transport": "responses"
-          }
-        },
-        "gpt-5.6-terra": {
-          "id": "gpt-5.6-terra",
-          "name": "GPT-5.6 Terra",
-          "api_id": "gpt-5.6-terra",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1050000,
-          "max_output_tokens": 128000,
-          "speed": "standard",
           "cost": "medium",
-          "notes": "Balanced GPT-5.6 model for intelligence and cost. Supports reasoning effort none through max. $2/$12 per input/output MTok.",
+          "notes": "Default OpenAI flagship for everyday coding and reasoning via the Responses API. Reasoning is always on (low through max). $2/$10 per MTok up to 272K input ($4/$15 above 272K).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "responses"
+          }
+        },
+        "gpt-6.1-terra": {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "api_id": "gpt-6.1-terra",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1050000,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "medium",
+          "notes": "Fast visual and computer-use workhorse via the Responses API, supporting reasoning effort off through max. $1/$5 per MTok up to 272K input ($2/$7.50 above 272K).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -370,10 +303,10 @@ const String _bundledCatalogJson = r'''
             "transport": "responses"
           }
         },
-        "gpt-5.6-luna": {
-          "id": "gpt-5.6-luna",
-          "name": "GPT-5.6 Luna",
-          "api_id": "gpt-5.6-luna",
+        "gpt-6-luna": {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "api_id": "gpt-6-luna",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -390,7 +323,7 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": 128000,
           "speed": "fast",
           "cost": "low",
-          "notes": "Cost-sensitive GPT-5.6 model for high-volume workloads. Supports reasoning effort none through max. $0.20/$1.20 per input/output MTok.",
+          "notes": "Default small_model for titles, summaries, and high-volume subagent tasks via the Responses API. $0.10/$0.50 per MTok up to 272K input ($0.20/$0.75 above 272K).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -405,197 +338,6 @@ const String _bundledCatalogJson = r'''
             "show_thoughts": false,
             "transport": "responses"
           }
-        },
-        "gpt-5.5": {
-          "id": "gpt-5.5",
-          "name": "GPT-5.5",
-          "api_id": "gpt-5.5",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1050000,
-          "max_output_tokens": 128000,
-          "speed": "standard",
-          "cost": "high",
-          "notes": "Previous frontier model retained for pinned configurations; prefer the GPT-5.6 family.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "default_effort": "medium",
-            "show_thoughts": false,
-            "transport": "responses"
-          }
-        },
-        "gpt-5.5-pro": {
-          "id": "gpt-5.5-pro",
-          "name": "GPT-5.5 Pro",
-          "api_id": "gpt-5.5-pro",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1050000,
-          "max_output_tokens": 128000,
-          "speed": "slower",
-          "cost": "premium",
-          "notes": "High-compute reasoning variant. Use for hard architecture, proofs, and long-horizon planning.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "default_effort": "high",
-            "show_thoughts": false,
-            "transport": "responses"
-          }
-        },
-        "gpt-5.4": {
-          "id": "gpt-5.4",
-          "name": "GPT-5.4",
-          "api_id": "gpt-5.4",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1050000,
-          "max_output_tokens": 128000,
-          "speed": "standard",
-          "cost": "high",
-          "notes": "Prior frontier model — kept for pinned configs.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "default_effort": "off",
-            "show_thoughts": false,
-            "transport": "responses"
-          }
-        },
-        "gpt-5.4-mini": {
-          "id": "gpt-5.4-mini",
-          "name": "GPT-5.4 Mini",
-          "api_id": "gpt-5.4-mini",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 400000,
-          "max_output_tokens": 128000,
-          "speed": "fast",
-          "cost": "low",
-          "notes": "Default small_model candidate.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "default_effort": "off",
-            "show_thoughts": false,
-            "transport": "responses"
-          }
-        },
-        "gpt-5.4-nano": {
-          "id": "gpt-5.4-nano",
-          "name": "GPT-5.4 Nano",
-          "api_id": "gpt-5.4-nano",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 400000,
-          "max_output_tokens": 128000,
-          "speed": "fast",
-          "cost": "low",
-          "notes": "Cheapest GPT-5.4-class model for high-volume tasks.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "default_effort": "off",
-            "show_thoughts": false,
-            "transport": "responses"
-          }
-        },
-        "o3": {
-          "id": "o3",
-          "name": "o3",
-          "api_id": "o3",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 200000,
-          "max_output_tokens": null,
-          "speed": "slower",
-          "cost": "high",
-          "notes": "Reasoning-specialized flagship. Use for hard debugging, proofs, and multi-step planning.",
-          "reasoning": null
         }
       },
       "compatibility": null,
@@ -614,10 +356,79 @@ const String _bundledCatalogJson = r'''
         "help_url": null
       },
       "models": {
-        "gemini-3.5-flash": {
-          "id": "gemini-3.5-flash",
-          "name": "Gemini 3.5 Flash",
-          "api_id": "gemini-3.5-flash",
+        "gemini-4-carbon": {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "api_id": "gemini-4-carbon",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding",
+            "browser"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 65536,
+          "speed": "slower",
+          "cost": "high",
+          "notes": "Flagship deep-reasoning Gemini 4 model (Paid tier). Supports low through high thinking with 95% implicit cache discount. $4/$20 per input/output MTok.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "gemini_level"
+          }
+        },
+        "gemini-4-neon": {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "api_id": "gemini-4-neon",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding",
+            "browser"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 65536,
+          "speed": "standard",
+          "cost": "high",
+          "notes": "Fast interactive coding and reasoning Gemini 4 flagship (Paid tier). Supports low through xhigh thinking. $3/$15 per input/output MTok.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": "gemini_level"
+          }
+        },
+        "gemini-helium": {
+          "id": "gemini-helium",
+          "name": "Gemini Helium",
+          "api_id": "gemini-helium",
           "recommended": true,
           "default": true,
           "enabled": true,
@@ -631,62 +442,29 @@ const String _bundledCatalogJson = r'''
             "coding",
             "browser"
           ],
-          "context_window": 1000000,
+          "context_window": 1048576,
           "max_output_tokens": 65536,
           "speed": "fast",
-          "cost": "low",
-          "notes": "GA Flash (May 2026). Most intelligent Flash-tier model for agentic and coding tasks. Supports Google Search grounding.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "minimal",
-              "low",
-              "medium",
-              "high"
-            ],
-            "default_effort": "medium",
-            "show_thoughts": false,
-            "transport": "gemini_level"
-          }
-        },
-        "gemini-3.1-pro-preview": {
-          "id": "gemini-3.1-pro-preview",
-          "name": "Gemini 3.1 Pro Preview",
-          "api_id": "gemini-3.1-pro-preview",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding",
-            "browser"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 65536,
-          "speed": "standard",
           "cost": "medium",
-          "notes": "Pro-class preview. Strongest Gemini model for complex reasoning, coding, and research. Supports Google Search grounding.",
+          "notes": "Default GA Gemini model for everyday coding and multistep tool use (Free and Paid tiers). Supports minimal through xhigh thinking. $1.50/$7.50 per input/output MTok.",
           "reasoning": {
             "efforts": [
               "auto",
+              "minimal",
               "low",
               "medium",
-              "high"
+              "high",
+              "xhigh"
             ],
             "default_effort": "high",
             "show_thoughts": false,
             "transport": "gemini_level"
           }
         },
-        "gemini-3-flash-preview": {
-          "id": "gemini-3-flash-preview",
-          "name": "Gemini 3 Flash Preview",
-          "api_id": "gemini-3-flash-preview",
+        "gemini-3.5-flash-lite": {
+          "id": "gemini-3.5-flash-lite",
+          "name": "Gemini 3.5 Flash-Lite",
+          "api_id": "gemini-3.5-flash-lite",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -699,43 +477,11 @@ const String _bundledCatalogJson = r'''
             "reasoning",
             "coding"
           ],
-          "context_window": 1000000,
+          "context_window": 1048576,
           "max_output_tokens": 65536,
           "speed": "fast",
           "cost": "low",
-          "notes": "Fast, balanced, multimodal preview. Strong agentic-coding candidate.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "minimal",
-              "low",
-              "medium",
-              "high"
-            ],
-            "default_effort": "high",
-            "show_thoughts": false,
-            "transport": "gemini_level"
-          }
-        },
-        "gemini-3.1-flash-lite": {
-          "id": "gemini-3.1-flash-lite",
-          "name": "Gemini 3.1 Flash-Lite",
-          "api_id": "gemini-3.1-flash-lite",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "json",
-            "coding"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 65536,
-          "speed": "fast",
-          "cost": "low",
-          "notes": "GA Flash-Lite (May 2026). Cost-efficient, fastest performance for high-frequency, lightweight tasks.",
+          "notes": "Fastest cost-efficient GA Gemini tier (Free and Paid tiers). $0.30/$2.50 per input/output MTok.",
           "reasoning": {
             "efforts": [
               "auto",
@@ -748,52 +494,12 @@ const String _bundledCatalogJson = r'''
             "show_thoughts": false,
             "transport": "gemini_level"
           }
-        },
-        "deep-research-preview-04-2026": {
-          "id": "deep-research-preview-04-2026",
-          "name": "Deep Research Preview (Apr 2026)",
-          "api_id": "deep-research-preview-04-2026",
-          "recommended": false,
-          "default": false,
-          "enabled": false,
-          "capabilities": [
-            "chat",
-            "reasoning",
-            "tools",
-            "browser"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 65536,
-          "speed": "slower",
-          "cost": "high",
-          "notes": "Fast Deep Research agent — interactive use. Requires background runner (not yet wired up in Glue).",
-          "reasoning": null
-        },
-        "deep-research-max-preview-04-2026": {
-          "id": "deep-research-max-preview-04-2026",
-          "name": "Deep Research Max Preview (Apr 2026)",
-          "api_id": "deep-research-max-preview-04-2026",
-          "recommended": false,
-          "default": false,
-          "enabled": false,
-          "capabilities": [
-            "chat",
-            "reasoning",
-            "tools",
-            "browser"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 65536,
-          "speed": "slower",
-          "cost": "high",
-          "notes": "Maximum-comprehensiveness Deep Research agent. Requires background runner (not yet wired up in Glue).",
-          "reasoning": null
         }
       },
       "compatibility": null,
       "enabled": true,
       "base_url": null,
-      "docs_url": "https://ai.google.dev/",
+      "docs_url": "https://aistudio.google.com/docs/models",
       "request_headers": {}
     },
     "mistral": {
@@ -821,26 +527,27 @@ const String _bundledCatalogJson = r'''
             "reasoning",
             "coding"
           ],
-          "context_window": 524288,
-          "max_output_tokens": null,
+          "context_window": 1048576,
+          "max_output_tokens": 262144,
           "speed": "standard",
-          "cost": null,
-          "notes": "General-purpose multimodal model with function calling and adjustable reasoning.",
+          "cost": "medium",
+          "notes": "GA 1M-context multimodal flagship MoE (ZDR-eligible). Reasoning is always on (low, medium, or high). $0.70/$2.10 per input/output MTok.",
           "reasoning": {
             "efforts": [
               "auto",
-              "off",
+              "low",
+              "medium",
               "high"
             ],
-            "default_effort": "auto",
+            "default_effort": "high",
             "show_thoughts": false,
             "transport": "mistral_effort"
           }
         },
-        "mistral-medium-3-5": {
-          "id": "mistral-medium-3-5",
-          "name": "Mistral Medium 3.5",
-          "api_id": "mistral-medium-3-5",
+        "mistral-5-flash": {
+          "id": "mistral-5-flash",
+          "name": "Mistral 5 Flash",
+          "api_id": "mistral-5-flash",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -852,18 +559,51 @@ const String _bundledCatalogJson = r'''
             "reasoning",
             "coding"
           ],
-          "context_window": 262144,
-          "max_output_tokens": null,
-          "speed": "standard",
-          "cost": null,
-          "notes": "Multimodal model with function calling and adjustable reasoning.",
+          "context_window": 1048576,
+          "max_output_tokens": 262144,
+          "speed": "fast",
+          "cost": "low",
+          "notes": "Public Preview coding flagship MoE (422B/24B active) with 1M context and low/high/max reasoning. $0.21/$0.60 per input/output MTok.",
           "reasoning": {
             "efforts": [
               "auto",
-              "off",
-              "high"
+              "low",
+              "high",
+              "max"
             ],
-            "default_effort": "auto",
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": "mistral_effort"
+          }
+        },
+        "mistral-5-nano": {
+          "id": "mistral-5-nano",
+          "name": "Mistral 5 Nano",
+          "api_id": "mistral-5-nano",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 262144,
+          "speed": "fast",
+          "cost": "low",
+          "notes": "Public Preview compact 1M-context MoE (95B/6.7B active) with low/high/max reasoning. $0.105/$0.30 per input/output MTok.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
             "show_thoughts": false,
             "transport": "mistral_effort"
           }
@@ -872,7 +612,7 @@ const String _bundledCatalogJson = r'''
           "id": "mistral-small-2603",
           "name": "Mistral Small 4",
           "api_id": "mistral-small-2603",
-          "recommended": true,
+          "recommended": false,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -886,8 +626,8 @@ const String _bundledCatalogJson = r'''
           "context_window": 262144,
           "max_output_tokens": null,
           "speed": "fast",
-          "cost": null,
-          "notes": "Multimodal model with function calling and adjustable reasoning.",
+          "cost": "low",
+          "notes": "GA ZDR-eligible lightweight fallback supporting off/high reasoning. $0.15/$0.60 per input/output MTok.",
           "reasoning": {
             "efforts": [
               "auto",
@@ -903,7 +643,7 @@ const String _bundledCatalogJson = r'''
       "compatibility": "mistral",
       "enabled": true,
       "base_url": "https://api.mistral.ai/v1",
-      "docs_url": "https://docs.mistral.ai/",
+      "docs_url": "https://docs.mistral.ai/models",
       "request_headers": {}
     },
     "groq": {
@@ -916,33 +656,12 @@ const String _bundledCatalogJson = r'''
         "help_url": null
       },
       "models": {
-        "llama-4-scout-17b-16e-instruct": {
-          "id": "llama-4-scout-17b-16e-instruct",
-          "name": "Llama 4 Scout (17B active / 109B MoE)",
-          "api_id": "meta-llama/llama-4-scout-17b-16e-instruct",
-          "recommended": true,
-          "default": true,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "json",
-            "coding"
-          ],
-          "context_window": 128000,
-          "max_output_tokens": null,
-          "speed": "fast",
-          "cost": "low",
-          "notes": "Native multimodal MoE in production on Groq. Strong speed/quality default as of 2026-04.",
-          "reasoning": null
-        },
         "gpt-oss-120b": {
           "id": "gpt-oss-120b",
           "name": "GPT-OSS 120B",
           "api_id": "openai/gpt-oss-120b",
           "recommended": true,
-          "default": false,
+          "default": true,
           "enabled": true,
           "capabilities": [
             "chat",
@@ -952,10 +671,10 @@ const String _bundledCatalogJson = r'''
             "coding"
           ],
           "context_window": 131072,
-          "max_output_tokens": null,
+          "max_output_tokens": 65536,
           "speed": "fast",
           "cost": "low",
-          "notes": "OpenAI's open-weight reasoning + coding model. 120B weights at Groq speed.",
+          "notes": "Flagship production reasoning and coding model on Groq (~500 tok/s, $0.33/$0.71 per MTok).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -964,6 +683,39 @@ const String _bundledCatalogJson = r'''
               "high"
             ],
             "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "groq_effort"
+          }
+        },
+        "qwen3.8-27b": {
+          "id": "qwen3.8-27b",
+          "name": "Qwen3.8 27B",
+          "api_id": "qwen/qwen3.8-27b",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 131072,
+          "max_output_tokens": 16384,
+          "speed": "fast",
+          "cost": "low",
+          "notes": "Multimodal vision, coding, and reasoning preview model on Groq (~450 tok/s, $0.80/$4.00 per MTok).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "off",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default_effort": "auto",
             "show_thoughts": false,
             "transport": "groq_effort"
           }
@@ -983,10 +735,10 @@ const String _bundledCatalogJson = r'''
             "coding"
           ],
           "context_window": 131072,
-          "max_output_tokens": null,
+          "max_output_tokens": 65536,
           "speed": "fast",
           "cost": "low",
-          "notes": "Coding-optimized, faster/cheaper than 120B.",
+          "notes": "Ultra-fast lightweight reasoning and coding model on Groq (~1,000 tok/s, $0.17/$0.36 per MTok).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -1003,7 +755,7 @@ const String _bundledCatalogJson = r'''
       "compatibility": "groq",
       "enabled": true,
       "base_url": "https://api.groq.com/openai/v1",
-      "docs_url": "https://console.groq.com/docs/",
+      "docs_url": "https://console.groq.com/docs/models",
       "request_headers": {}
     },
     "ollama": {
@@ -1016,54 +768,12 @@ const String _bundledCatalogJson = r'''
         "help_url": null
       },
       "models": {
-        "qwen3-coder:30b": {
-          "id": "qwen3-coder:30b",
-          "name": "Qwen3 Coder 30B (MoE)",
-          "api_id": "qwen3-coder:30b",
+        "qwen3.8:27b": {
+          "id": "qwen3.8:27b",
+          "name": "Qwen3.8 27B",
+          "api_id": "qwen3.8:27b",
           "recommended": true,
           "default": true,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "coding",
-            "local"
-          ],
-          "context_window": 256000,
-          "max_output_tokens": null,
-          "speed": "depends_on_hardware",
-          "cost": "local",
-          "notes": "Consensus local coding agent. 30B/3.3B MoE. ~20 GB VRAM at Q4_K_M.",
-          "reasoning": null
-        },
-        "qwen3-coder-next:latest": {
-          "id": "qwen3-coder-next:latest",
-          "name": "Qwen3 Coder Next (MoE)",
-          "api_id": "qwen3-coder-next:latest",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "coding",
-            "local"
-          ],
-          "context_window": 256000,
-          "max_output_tokens": null,
-          "speed": "depends_on_hardware",
-          "cost": "local",
-          "notes": "2026-04 flagship local coder. Qwen3-Next-80B-A3B; ~52 GB at Q4_K_M, ~85 GB at Q8_0. Needs a workstation GPU or 64 GB+ Mac.",
-          "reasoning": null
-        },
-        "qwen3.6:35b": {
-          "id": "qwen3.6:35b",
-          "name": "Qwen3.6 35B",
-          "api_id": "qwen3.6:35b",
-          "recommended": true,
-          "default": false,
           "enabled": true,
           "capabilities": [
             "chat",
@@ -1078,7 +788,7 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": null,
           "speed": "depends_on_hardware",
           "cost": "local",
-          "notes": "Latest Qwen generalist with agentic coding upgrades. Vision + thinking + tools. ~24 GB at Q4_K_M.",
+          "notes": "Default local coding and agentic generalist. 27B dense with vision, tools, and thinking (~19 GB; fits 24-32 GB machines).",
           "reasoning": {
             "efforts": [
               "auto",
@@ -1092,10 +802,75 @@ const String _bundledCatalogJson = r'''
             "transport": "ollama_think"
           }
         },
+        "qwen4:35b-a3b": {
+          "id": "qwen4:35b-a3b",
+          "name": "Qwen4 35B-A3B (MoE)",
+          "api_id": "qwen4:35b-a3b",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding",
+            "local"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": null,
+          "speed": "depends_on_hardware",
+          "cost": "local",
+          "notes": "Flagship local hybrid MoE (35B total / 3B active, ~37 GB, 1M context, vision + 4-level thinking). Needs 48-64 GB+ unified memory.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "off",
+              "low",
+              "high",
+              "xhigh"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": "ollama_think"
+          }
+        },
         "gemma4:26b": {
           "id": "gemma4:26b",
-          "name": "Gemma 4 26B",
+          "name": "Gemma 4 26B (MoE)",
           "api_id": "gemma4:26b",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding",
+            "local"
+          ],
+          "context_window": 256000,
+          "max_output_tokens": null,
+          "speed": "depends_on_hardware",
+          "cost": "local",
+          "notes": "Fast compact multimodal MoE with native function calling and thinking (~18 GB, 256K context).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "off"
+            ],
+            "default_effort": "auto",
+            "show_thoughts": false,
+            "transport": "ollama_think"
+          }
+        },
+        "devstral-small-2:24b": {
+          "id": "devstral-small-2:24b",
+          "name": "Devstral Small 2 24B",
+          "api_id": "devstral-small-2:24b",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -1107,59 +882,17 @@ const String _bundledCatalogJson = r'''
             "coding",
             "local"
           ],
-          "context_window": 256000,
+          "context_window": 384000,
           "max_output_tokens": null,
           "speed": "depends_on_hardware",
           "cost": "local",
-          "notes": "Google's latest with native function-calling. Multimodal, 256K context. ~18 GB at Q4_K_M.",
+          "notes": "Mistral's fast non-thinking SWE-agent coding model (~15 GB, 384K context, vision + tools).",
           "reasoning": null
         },
-        "devstral:24b": {
-          "id": "devstral:24b",
-          "name": "Devstral 24B",
-          "api_id": "devstral:24b",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "coding",
-            "local"
-          ],
-          "context_window": 128000,
-          "max_output_tokens": null,
-          "speed": "depends_on_hardware",
-          "cost": "local",
-          "notes": "Mistral's agentic coding model. ~14 GB at Q4_K_M.",
-          "reasoning": null
-        },
-        "qwen2.5-coder:32b": {
-          "id": "qwen2.5-coder:32b",
-          "name": "Qwen2.5 Coder 32B",
-          "api_id": "qwen2.5-coder:32b",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "coding",
-            "local"
-          ],
-          "context_window": 32768,
-          "max_output_tokens": null,
-          "speed": "depends_on_hardware",
-          "cost": "local",
-          "notes": "Previous-generation safe fallback. Prefer qwen3-coder:30b.",
-          "reasoning": null
-        },
-        "qwen3:8b": {
-          "id": "qwen3:8b",
-          "name": "Qwen3 8B",
-          "api_id": "qwen3:8b",
+        "mistral-5-nano:95b-a7b": {
+          "id": "mistral-5-nano:95b-a7b",
+          "name": "Mistral 5 Nano 95B-A7B (MoE)",
+          "api_id": "mistral-5-nano:95b-a7b",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -1168,13 +901,46 @@ const String _bundledCatalogJson = r'''
             "tools",
             "json",
             "reasoning",
+            "coding",
+            "local"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": null,
+          "speed": "depends_on_hardware",
+          "cost": "local",
+          "notes": "Workstation-tier local MoE (95B total / 6.7B active, ~54 GB, 1M context, tools + thinking). Needs 64 GB+ RAM.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
+            "show_thoughts": false,
+            "transport": "ollama_think"
+          }
+        },
+        "gemma4:e4b": {
+          "id": "gemma4:e4b",
+          "name": "Gemma 4 E4B",
+          "api_id": "gemma4:e4b",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
             "local"
           ],
           "context_window": 128000,
           "max_output_tokens": null,
           "speed": "depends_on_hardware",
           "cost": "local",
-          "notes": "Low-end floor for tool use. ~5 GB at Q4_K_M. Fits a 16 GB laptop.",
+          "notes": "Compact multimodal laptop tier (~7-9 GB, 128K context, vision + tools + thinking). Fits 16 GB laptops.",
           "reasoning": {
             "efforts": [
               "auto",
@@ -1189,7 +955,7 @@ const String _bundledCatalogJson = r'''
       "compatibility": null,
       "enabled": true,
       "base_url": "http://localhost:11434",
-      "docs_url": "https://ollama.com/",
+      "docs_url": "https://ollama.com/library",
       "request_headers": {}
     },
     "copilot": {
@@ -1202,10 +968,10 @@ const String _bundledCatalogJson = r'''
         "help_url": "https://github.com/login/device"
       },
       "models": {
-        "claude-sonnet-4-6": {
-          "id": "claude-sonnet-4-6",
-          "name": "Claude Sonnet 4.6 (via Copilot)",
-          "api_id": "claude-sonnet-4-6",
+        "claude-sonnet-5.6": {
+          "id": "claude-sonnet-5.6",
+          "name": "Claude Sonnet 5.6 (via Copilot)",
+          "api_id": "claude-sonnet-5.6",
           "recommended": true,
           "default": true,
           "enabled": true,
@@ -1213,20 +979,34 @@ const String _bundledCatalogJson = r'''
             "chat",
             "tools",
             "vision",
+            "files",
             "json",
+            "reasoning",
             "coding"
           ],
           "context_window": 1000000,
-          "max_output_tokens": 64000,
-          "speed": "standard",
+          "max_output_tokens": 128000,
+          "speed": "fast",
           "cost": "subscription",
-          "notes": "Uses your GitHub Copilot subscription.",
-          "reasoning": null
+          "notes": "Default Copilot model across all paid plans (incl. Pro, ZDR-eligible). Uses dotted Copilot Claude ID.",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": null
+          }
         },
-        "claude-opus-4-7": {
-          "id": "claude-opus-4-7",
-          "name": "Claude Opus 4.7 (via Copilot)",
-          "api_id": "claude-opus-4-7",
+        "claude-opus-5.6": {
+          "id": "claude-opus-5.6",
+          "name": "Claude Opus 5.6 (via Copilot)",
+          "api_id": "claude-opus-5.6",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -1243,14 +1023,228 @@ const String _bundledCatalogJson = r'''
           "max_output_tokens": 128000,
           "speed": "slower",
           "cost": "subscription",
-          "notes": "Top-tier Anthropic model via Copilot subscription.",
+          "notes": "Top-tier Anthropic coding model via Copilot (Pro+, Max, Business, Enterprise).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": null
+          }
+        },
+        "gpt-6.3-astra": {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra (via Copilot)",
+          "api_id": "gpt-6.3-astra",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1050000,
+          "max_output_tokens": 128000,
+          "speed": "slower",
+          "cost": "subscription",
+          "notes": "OpenAI autonomous coding flagship via Copilot (Pro+, Max, Business, Enterprise).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": null
+          }
+        },
+        "gpt-6.1-terra": {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra (via Copilot)",
+          "api_id": "gpt-6.1-terra",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1050000,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "subscription",
+          "notes": "Everyday OpenAI model available on all paid Copilot plans (incl. Pro).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "off",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": null
+          }
+        },
+        "gemini-helium": {
+          "id": "gemini-helium",
+          "name": "Gemini Helium (via Copilot)",
+          "api_id": "gemini-helium",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 65536,
+          "speed": "fast",
+          "cost": "subscription",
+          "notes": "Fast Google Gemini flagship available on all paid Copilot plans (incl. Pro).",
           "reasoning": null
         },
-        "claude-opus-4-6": {
-          "id": "claude-opus-4-6",
-          "name": "Claude Opus 4.6 (via Copilot)",
-          "api_id": "claude-opus-4-6",
+        "gemini-4-neon": {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon (via Copilot)",
+          "api_id": "gemini-4-neon",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 65536,
+          "speed": "standard",
+          "cost": "subscription",
+          "notes": "High-capability Google coding model via Copilot (Pro+, Max, Business, Enterprise).",
+          "reasoning": null
+        },
+        "gpt-5.3-codex": {
+          "id": "gpt-5.3-codex",
+          "name": "GPT-5.3 Codex (via Copilot LTS)",
+          "api_id": "gpt-5.3-codex",
           "recommended": false,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "subscription",
+          "notes": "GitHub Copilot Base and LTS fallback model across all paid plans (supported through March 2027).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": null
+          }
+        }
+      },
+      "compatibility": null,
+      "enabled": true,
+      "base_url": "https://api.githubcopilot.com",
+      "docs_url": "https://docs.github.com/en/copilot/reference/ai-models/supported-models",
+      "request_headers": {}
+    },
+    "openrouter": {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "adapter": "openai",
+      "auth": {
+        "kind": "api_key",
+        "env_var": "OPENROUTER_API_KEY",
+        "help_url": null
+      },
+      "models": {
+        "claude-sonnet-5.6": {
+          "id": "claude-sonnet-5.6",
+          "name": "Claude Sonnet 5.6 via OpenRouter",
+          "api_id": "anthropic/claude-sonnet-5.6",
+          "recommended": true,
+          "default": true,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1000000,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "provider_routed",
+          "notes": "Default Anthropic flagship routed through one OpenRouter key ($2/$10 per MTok).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "openrouter_reasoning"
+          }
+        },
+        "claude-opus-5.6": {
+          "id": "claude-opus-5.6",
+          "name": "Claude Opus 5.6 via OpenRouter",
+          "api_id": "anthropic/claude-opus-5.6",
+          "recommended": true,
           "default": false,
           "enabled": true,
           "capabilities": [
@@ -1265,14 +1259,61 @@ const String _bundledCatalogJson = r'''
           "context_window": 1000000,
           "max_output_tokens": 128000,
           "speed": "slower",
-          "cost": "subscription",
-          "notes": "Kept available; superseded by Opus 4.7 for new work.",
-          "reasoning": null
+          "cost": "provider_routed",
+          "notes": "Top-tier Anthropic coding flagship via OpenRouter ($4/$20 per MTok).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "openrouter_reasoning"
+          }
         },
-        "gpt-5.5": {
-          "id": "gpt-5.5",
-          "name": "GPT-5.5 (via Copilot)",
-          "api_id": "gpt-5.5",
+        "gpt-6.3-astra": {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra via OpenRouter",
+          "api_id": "openai/gpt-6.3-astra",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1050000,
+          "max_output_tokens": 128000,
+          "speed": "slower",
+          "cost": "provider_routed",
+          "notes": "OpenAI frontier coding flagship via OpenRouter ($8/$40 per MTok).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "openrouter_reasoning"
+          }
+        },
+        "gpt-6.2-sol": {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol via OpenRouter",
+          "api_id": "openai/gpt-6.2-sol",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -1288,143 +1329,26 @@ const String _bundledCatalogJson = r'''
           "context_window": 1050000,
           "max_output_tokens": 128000,
           "speed": "standard",
-          "cost": "subscription",
-          "notes": "Uses your GitHub Copilot subscription.",
-          "reasoning": null
-        },
-        "gpt-5.3-codex": {
-          "id": "gpt-5.3-codex",
-          "name": "GPT-5.3 Codex (via Copilot)",
-          "api_id": "gpt-5.3-codex",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "json",
-            "coding"
-          ],
-          "context_window": 400000,
-          "max_output_tokens": 128000,
-          "speed": "fast",
-          "cost": "subscription",
-          "notes": "OpenAI's agentic coding model via Copilot subscription.",
-          "reasoning": null
-        },
-        "gemini-2.5-pro": {
-          "id": "gemini-2.5-pro",
-          "name": "Gemini 2.5 Pro (via Copilot)",
-          "api_id": "gemini-2.5-pro",
-          "recommended": false,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": null,
-          "speed": "standard",
-          "cost": "subscription",
-          "notes": "Google option via Copilot subscription.",
-          "reasoning": null
-        }
-      },
-      "compatibility": null,
-      "enabled": true,
-      "base_url": "https://api.githubcopilot.com",
-      "docs_url": "https://docs.github.com/copilot",
-      "request_headers": {}
-    },
-    "openrouter": {
-      "id": "openrouter",
-      "name": "OpenRouter",
-      "adapter": "openai",
-      "auth": {
-        "kind": "api_key",
-        "env_var": "OPENROUTER_API_KEY",
-        "help_url": null
-      },
-      "models": {
-        "claude-sonnet-4-6": {
-          "id": "claude-sonnet-4-6",
-          "name": "Claude Sonnet 4.6 via OpenRouter",
-          "api_id": "anthropic/claude-sonnet-4.6",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "files",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 1000000,
-          "max_output_tokens": 64000,
-          "speed": "standard",
           "cost": "provider_routed",
-          "notes": "Useful when users want one router key.",
+          "notes": "Everyday OpenAI flagship via OpenRouter ($2/$10 per MTok).",
           "reasoning": {
             "efforts": [
               "auto",
-              "off",
               "low",
               "medium",
               "high",
+              "xhigh",
               "max"
             ],
-            "default_effort": "high",
+            "default_effort": "medium",
             "show_thoughts": false,
             "transport": "openrouter_reasoning"
           }
         },
-        "gpt-5.4-mini": {
-          "id": "gpt-5.4-mini",
-          "name": "GPT-5.4 Mini via OpenRouter",
-          "api_id": "openai/gpt-5.4-mini",
-          "recommended": true,
-          "default": false,
-          "enabled": true,
-          "capabilities": [
-            "chat",
-            "tools",
-            "vision",
-            "json",
-            "reasoning",
-            "coding"
-          ],
-          "context_window": 400000,
-          "max_output_tokens": null,
-          "speed": "fast",
-          "cost": "provider_routed",
-          "notes": "Small-model fallback through a router.",
-          "reasoning": {
-            "efforts": [
-              "auto",
-              "off",
-              "low",
-              "medium",
-              "high",
-              "xhigh"
-            ],
-            "default_effort": "off",
-            "show_thoughts": false,
-            "transport": "openrouter_reasoning"
-          }
-        },
-        "gemini-3.5-flash": {
-          "id": "gemini-3.5-flash",
-          "name": "Gemini 3.5 Flash via OpenRouter",
-          "api_id": "google/gemini-3.5-flash",
+        "gpt-6-luna": {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna via OpenRouter",
+          "api_id": "openai/gpt-6-luna",
           "recommended": true,
           "default": false,
           "enabled": true,
@@ -1435,22 +1359,93 @@ const String _bundledCatalogJson = r'''
             "files",
             "json",
             "reasoning",
-            "browser"
+            "coding"
           ],
-          "context_window": 1000000,
-          "max_output_tokens": null,
+          "context_window": 1050000,
+          "max_output_tokens": 128000,
           "speed": "fast",
           "cost": "provider_routed",
-          "notes": "Good for research and extraction workflows.",
+          "notes": "Small-model fallback through OpenRouter ($0.10/$0.50 per MTok).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "off",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "openrouter_reasoning"
+          }
+        },
+        "gemini-helium": {
+          "id": "gemini-helium",
+          "name": "Gemini Helium via OpenRouter",
+          "api_id": "google/gemini-helium",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "files",
+            "json",
+            "reasoning",
+            "coding",
+            "browser"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 65536,
+          "speed": "fast",
+          "cost": "provider_routed",
+          "notes": "Fast multimodal Gemini flagship via OpenRouter ($1.50/$7.50 per MTok).",
           "reasoning": {
             "efforts": [
               "auto",
               "minimal",
               "low",
               "medium",
-              "high"
+              "high",
+              "xhigh"
             ],
             "default_effort": "medium",
+            "show_thoughts": false,
+            "transport": "openrouter_reasoning"
+          }
+        },
+        "deepseek-v4.1-flash": {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash via OpenRouter",
+          "api_id": "deepseek/deepseek-v4.1-flash-1214",
+          "recommended": true,
+          "default": false,
+          "enabled": true,
+          "capabilities": [
+            "chat",
+            "tools",
+            "vision",
+            "json",
+            "reasoning",
+            "coding"
+          ],
+          "context_window": 1048576,
+          "max_output_tokens": 128000,
+          "speed": "fast",
+          "cost": "provider_routed",
+          "notes": "Ultra-low-cost 1M-context open-weight coder via OpenRouter ($0.02/$0.10 per MTok).",
+          "reasoning": {
+            "efforts": [
+              "auto",
+              "off",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_effort": "high",
             "show_thoughts": false,
             "transport": "openrouter_reasoning"
           }

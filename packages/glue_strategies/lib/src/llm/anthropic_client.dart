@@ -32,6 +32,17 @@ class AnthropicClient implements LlmClient {
 
   static const _apiVersion = '2023-06-01';
   static const _defaultBaseUrl = 'https://api.anthropic.com';
+  static const _preservedThinkingModels = <String>{
+    'claude-haiku-5-5',
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
+    'claude-fable-5-2',
+  };
+
+  /// Claude models that enforce strict cryptographic prefix checks on
+  /// preserved thinking blocks across `system`, `tools`, and message history.
+  static bool _usesPreservedThinkingBinding(String model) =>
+      _preservedThinkingModels.contains(model);
 
   AnthropicClient({
     required this.apiKey,
@@ -95,7 +106,7 @@ class AnthropicClient implements LlmClient {
       'anthropic-version': _apiVersion,
       ...extraHeaders.map((key, value) => MapEntry(key.toLowerCase(), value)),
     };
-    if (model == 'claude-haiku-5-5') {
+    if (_usesPreservedThinkingBinding(model)) {
       if (reasoning.effort == ReasoningEffort.off) {
         // Binding controls cannot accompany disabled thinking. Old reasoning
         // may be invalid after a resume, compaction, or tool-set change.

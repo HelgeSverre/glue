@@ -21,7 +21,7 @@ void main() {
       final config = testConfig(env: {'OPENAI_API_KEY': 'sk-openai'});
       final factory = LlmClientFactory(config);
       final client = factory.createFor(
-        ModelRef.parse('openai/gpt-5.4'),
+        ModelRef.parse('openai/gpt-6.2-sol'),
         systemPrompt: 'test',
       );
       expect(client, isA<OpenAiResponsesClient>());

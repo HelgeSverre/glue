@@ -48,10 +48,10 @@ void main() {
     }
 
     test('catalog key resolves and apiId reaches the adapter', () {
-      final config = _load('anthropic/claude-sonnet-4-6');
-      expect(config.activeModel, ModelRef.parse('anthropic/claude-sonnet-4-6'));
+      final config = _load('anthropic/claude-sonnet-5-6');
+      expect(config.activeModel, ModelRef.parse('anthropic/claude-sonnet-5-6'));
       final resolved = config.resolveModel(config.activeModel);
-      expect(resolved.def.apiId, 'claude-sonnet-4-6');
+      expect(resolved.def.apiId, 'claude-sonnet-5-6');
     });
 
     test('bare display-name match resolves (single-provider id)', () {
@@ -88,16 +88,12 @@ void main() {
     });
 
     test('ambiguous bare input lists candidates instead of picking one', () {
-      // claude-sonnet-4-6 is in anthropic, copilot, and openrouter.
+      // gemini-helium is in gemini, copilot, and openrouter.
       expect(
-        () => _load('claude-sonnet-4-6'),
+        () => _load('gemini-helium'),
         throwsA(
           isA<ConfigError>()
-              .having(
-                (e) => e.message,
-                'lists anthropic',
-                contains('anthropic/'),
-              )
+              .having((e) => e.message, 'lists gemini', contains('gemini/'))
               .having(
                 (e) => e.message,
                 'calls out ambiguity',

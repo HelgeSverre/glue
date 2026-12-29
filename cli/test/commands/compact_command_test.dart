@@ -151,7 +151,7 @@ void main() {
 
       final creds = CredentialStore(path: env.credentialsPath, env: const {});
       var cfg = GlueConfig(
-        activeModel: ModelRef.parse('openai/gpt-5.6-sol'),
+        activeModel: ModelRef.parse('openai/gpt-6.2-sol'),
         catalogData: bundledCatalog,
         credentials: creds,
         adapters: buildProviderAdapters(credentialStore: creds),
@@ -197,7 +197,7 @@ void main() {
 
       // Switching model via controller refreshes the ContextBudget!
       final switchResult = controller.selectModel(
-        ModelRef.parse('anthropic/claude-sonnet-5'),
+        ModelRef.parse('anthropic/claude-sonnet-5-6'),
         origin: SettingsChangeOrigin.sessionRestore,
       );
       expect(switchResult.applied, isTrue);

@@ -19,12 +19,12 @@ void main() {
 
     test('has expected version and defaults', () {
       expect(catalog.version, 1);
-      expect(catalog.defaults.model, 'anthropic/claude-sonnet-5');
-      expect(catalog.defaults.smallModel, 'openai/gpt-5.6-luna');
-      expect(catalog.defaults.localModel, isNotEmpty);
+      expect(catalog.defaults.model, 'anthropic/claude-sonnet-5-6');
+      expect(catalog.defaults.smallModel, 'openai/gpt-6-luna');
+      expect(catalog.defaults.localModel, 'ollama/qwen3.8:27b');
     });
 
-    test('declares all 9 capability descriptions', () {
+    test('declares core capability descriptions', () {
       expect(
         catalog.capabilities.keys,
         containsAll(['chat', 'tools', 'vision', 'coding']),
@@ -41,144 +41,215 @@ void main() {
           'mistral',
           'groq',
           'ollama',
+          'copilot',
+          'openrouter',
         ]),
       );
     });
 
-    test('anthropic provider includes Claude 5 and active predecessors', () {
+    test('anthropic provider includes only latest flagship Claude lineup', () {
       final anthropic = catalog.providers['anthropic']!;
-      final fable5 = anthropic.models['claude-fable-5']!;
-      final opus5 = anthropic.models['claude-opus-5']!;
-      final sonnet5 = anthropic.models['claude-sonnet-5']!;
-      final opus47 = anthropic.models['claude-opus-4-7']!;
-      final sonnet46 = anthropic.models['claude-sonnet-4-6']!;
-      final haiku45 = anthropic.models['claude-haiku-4-5']!;
-      expect(fable5.recommended, isTrue);
-      expect(opus5.recommended, isTrue);
-      expect(sonnet5.recommended, isTrue);
-      expect(opus47.recommended, isFalse);
-      expect(sonnet46.recommended, isFalse);
-      expect(haiku45.recommended, isFalse);
-      expect(fable5.capabilities, contains('tools'));
-      // opus-4-6 was moved to Anthropic's Legacy table; the catalog
-      // should not advertise it as a current model.
-      expect(anthropic.models.containsKey('claude-opus-4-6'), isFalse);
+      expect(
+        anthropic.models.keys,
+        unorderedEquals([
+          'claude-fable-5-2',
+          'claude-opus-5-6',
+          'claude-sonnet-5-6',
+          'claude-haiku-5-5',
+        ]),
+      );
+      for (final model in anthropic.models.values) {
+        expect(model.recommended, isTrue);
+        expect(model.contextWindow, 1000000);
+        expect(model.maxOutputTokens, 128000);
+        expect(model.capabilities, containsAll(['chat', 'tools', 'vision']));
+      }
+      // Legacy predecessors are pruned from the trimmed flagship catalog.
+      expect(anthropic.models.containsKey('claude-sonnet-5'), isFalse);
+      expect(anthropic.models.containsKey('claude-sonnet-4-6'), isFalse);
+      expect(anthropic.models.containsKey('claude-haiku-4-5'), isFalse);
+      expect(anthropic.models.containsKey('claude-opus-4-7'), isFalse);
     });
 
-    test('anthropic Claude 5 family advertises native 1M context', () {
+    test('anthropic defaults point at Claude Sonnet 5.6', () {
       final anthropic = catalog.providers['anthropic']!;
-      expect(anthropic.models['claude-fable-5']!.contextWindow, 1000000);
-      expect(anthropic.models['claude-opus-5']!.contextWindow, 1000000);
-      expect(anthropic.models['claude-sonnet-5']!.contextWindow, 1000000);
-      expect(anthropic.models['claude-haiku-4-5']!.contextWindow, 200000);
-    });
-
-    test('anthropic defaults point at the current Sonnet ID', () {
-      final anthropic = catalog.providers['anthropic']!;
-      final sonnet = anthropic.models['claude-sonnet-5']!;
-      expect(catalog.defaults.model, 'anthropic/claude-sonnet-5');
+      final sonnet = anthropic.models['claude-sonnet-5-6']!;
+      expect(catalog.defaults.model, 'anthropic/claude-sonnet-5-6');
       expect(sonnet.isDefault, isTrue);
+      expect(sonnet.apiId, 'claude-sonnet-5-6');
       expect(sonnet.capabilities, contains('tools'));
     });
 
-    test('reasoning efforts are model-specific', () {
+    test('reasoning efforts match provider API constraints', () {
       final anthropic = catalog.providers['anthropic']!;
       final openai = catalog.providers['openai']!;
       final gemini = catalog.providers['gemini']!;
+      // Always-on adaptive thinking models reject `off`.
+      for (final id in [
+        'claude-fable-5-2',
+        'claude-opus-5-6',
+        'claude-sonnet-5-6',
+      ]) {
+        expect(
+          anthropic.models[id]!.reasoning!.efforts,
+          isNot(contains(ReasoningEffort.off)),
+        );
+      }
       expect(
-        anthropic.models['claude-fable-5']!.reasoning!.efforts,
+        anthropic.models['claude-haiku-5-5']!.reasoning!.efforts,
+        contains(ReasoningEffort.off),
+      );
+      // GPT-6.2 Sol & 6.3 Astra require Responses API and reject `off`.
+      expect(openai.models['gpt-6.2-sol']!.reasoning!.transport, 'responses');
+      expect(
+        openai.models['gpt-6.2-sol']!.reasoning!.efforts,
         isNot(contains(ReasoningEffort.off)),
       );
-      expect(openai.models['gpt-5.6-sol']!.reasoning!.transport, 'responses');
       expect(
-        gemini.models['gemini-3.1-pro-preview']!.reasoning!.efforts,
+        openai.models['gpt-6-luna']!.reasoning!.efforts,
+        contains(ReasoningEffort.off),
+      );
+      // Gemini 4 Carbon & Neon omit `minimal`; Helium supports `minimal`..`xhigh`.
+      expect(
+        gemini.models['gemini-4-carbon']!.reasoning!.efforts,
         isNot(contains(ReasoningEffort.minimal)),
+      );
+      expect(
+        gemini.models['gemini-helium']!.reasoning!.efforts,
+        containsAll([ReasoningEffort.minimal, ReasoningEffort.xhigh]),
       );
     });
 
-    test('mistral catalog uses current concrete model IDs', () {
+    test('openai catalog trims retired o3 and legacy GPT-5 models', () {
+      final openai = catalog.providers['openai']!;
+      expect(
+        openai.models.keys,
+        unorderedEquals([
+          'gpt-6.3-astra',
+          'gpt-6.2-sol',
+          'gpt-6.1-terra',
+          'gpt-6-luna',
+        ]),
+      );
+      expect(openai.models['gpt-6.2-sol']!.isDefault, isTrue);
+      expect(openai.models.containsKey('o3'), isFalse);
+      expect(openai.models.containsKey('gpt-5.4-nano'), isFalse);
+    });
+
+    test('gemini catalog trims deprecated 3.5-flash and old previews', () {
+      final gemini = catalog.providers['gemini']!;
+      expect(
+        gemini.models.keys,
+        unorderedEquals([
+          'gemini-4-carbon',
+          'gemini-4-neon',
+          'gemini-helium',
+          'gemini-3.5-flash-lite',
+        ]),
+      );
+      expect(gemini.models['gemini-helium']!.isDefault, isTrue);
+      expect(gemini.models.containsKey('gemini-3.5-flash'), isFalse);
+    });
+
+    test('mistral catalog drops deprecated medium-3-5 and enforces Large 4 reasoning', () {
       final mistral = catalog.providers['mistral']!;
       final large = mistral.models['mistral-large-4']!;
-      final medium = mistral.models['mistral-medium-3-5']!;
+      final flash = mistral.models['mistral-5-flash']!;
+      final nano = mistral.models['mistral-5-nano']!;
       final small = mistral.models['mistral-small-2603']!;
 
       expect(
         mistral.models.keys,
         unorderedEquals([
           'mistral-large-4',
-          'mistral-medium-3-5',
+          'mistral-5-flash',
+          'mistral-5-nano',
           'mistral-small-2603',
         ]),
       );
       expect(large.isDefault, isTrue);
-      expect(large.contextWindow, 524288);
+      expect(large.contextWindow, 1048576);
       expect(large.capabilities, containsAll(['tools', 'vision', 'reasoning']));
       expect(
         large.reasoning!.efforts,
-        containsAll([ReasoningEffort.off, ReasoningEffort.high]),
+        unorderedEquals([
+          ReasoningEffort.auto,
+          ReasoningEffort.low,
+          ReasoningEffort.medium,
+          ReasoningEffort.high,
+        ]),
       );
+      expect(large.reasoning!.efforts, isNot(contains(ReasoningEffort.off)));
       expect(large.reasoning!.transport, 'mistral_effort');
-      expect(medium.contextWindow, 262144);
-      expect(medium.capabilities, contains('coding'));
+      expect(flash.contextWindow, 1048576);
+      expect(nano.contextWindow, 1048576);
       expect(small.contextWindow, 262144);
-      expect(small.capabilities, contains('coding'));
-    });
-
-    test('anthropic catalog does not list the non-existent sonnet-4-7', () {
-      final anthropic = catalog.providers['anthropic']!;
-      expect(anthropic.models.containsKey('claude-sonnet-4-7'), isFalse);
+      expect(mistral.models.containsKey('mistral-medium-3-5'), isFalse);
     });
 
     test(
-      'openai catalog only advertises chat-completions-compatible models',
-      () {
-        final openai = catalog.providers['openai']!;
-        expect(openai.models.containsKey('gpt-5.3-codex'), isFalse);
-        expect(openai.models.containsKey('gpt-5.6-sol'), isTrue);
-        expect(openai.models.containsKey('gpt-5.6-terra'), isTrue);
-        expect(openai.models.containsKey('gpt-5.6-luna'), isTrue);
-        expect(openai.models.containsKey('gpt-5.4'), isTrue);
-        expect(openai.models.containsKey('gpt-5.4-mini'), isTrue);
-      },
-    );
-
-    test('ollama provider uses api_key: none', () {
-      final ollama = catalog.providers['ollama']!;
-      expect(ollama.auth.kind, AuthKind.none);
-      expect(ollama.baseUrl, startsWith('http://localhost:'));
-    });
-
-    test('groq uses openai adapter (not a native groq adapter)', () {
-      final groq = catalog.providers['groq']!;
-      expect(groq.adapter, 'openai');
-      expect(groq.compatibility, 'groq');
-    });
-
-    test(
-      'catalog keys are slug-shaped; slashes move to api_id (groq gpt-oss)',
+      'groq catalog drops shutdown llama-4-scout and defaults to gpt-oss-120b',
       () {
         final groq = catalog.providers['groq']!;
-        final entry = groq.models['gpt-oss-120b'];
-        expect(entry, isNotNull, reason: 'key should be slugified');
+        expect(groq.adapter, 'openai');
+        expect(groq.compatibility, 'groq');
         expect(
-          entry!.apiId,
-          'openai/gpt-oss-120b',
-          reason: 'the upstream slug lives in api_id, not the key',
+          groq.models.keys,
+          unorderedEquals(['gpt-oss-120b', 'qwen3.8-27b', 'gpt-oss-20b']),
+        );
+        final flagship = groq.models['gpt-oss-120b']!;
+        expect(flagship.isDefault, isTrue);
+        expect(flagship.apiId, 'openai/gpt-oss-120b');
+        expect(groq.models['qwen3.8-27b']!.apiId, 'qwen/qwen3.8-27b');
+        expect(
+          groq.models.containsKey('llama-4-scout-17b-16e-instruct'),
+          isFalse,
         );
       },
     );
 
-    test('api_id defaults to the catalog key when omitted', () {
-      final anthropic = catalog.providers['anthropic']!;
-      final sonnet = anthropic.models['claude-sonnet-5']!;
-      expect(sonnet.apiId, 'claude-sonnet-5');
+    test('copilot catalog uses dotted Claude IDs and drops retired models', () {
+      final copilot = catalog.providers['copilot']!;
+      expect(copilot.models['claude-sonnet-5.6']!.isDefault, isTrue);
+      expect(copilot.models.containsKey('claude-opus-5.6'), isTrue);
+      expect(copilot.models.containsKey('gpt-6.3-astra'), isTrue);
+      expect(copilot.models.containsKey('gpt-6.1-terra'), isTrue);
+      expect(copilot.models.containsKey('gemini-helium'), isTrue);
+      expect(copilot.models.containsKey('gpt-5.3-codex'), isTrue);
+      expect(copilot.models.containsKey('claude-sonnet-4-6'), isFalse);
+      expect(copilot.models.containsKey('claude-opus-4-7'), isFalse);
+      expect(copilot.models.containsKey('gpt-5.5'), isFalse);
+      expect(copilot.models.containsKey('gemini-2.5-pro'), isFalse);
     });
 
-    test('openrouter declares required request headers', () {
-      final openrouter = catalog.providers['openrouter'];
-      if (openrouter == null) return; // optional
-      expect(openrouter.requestHeaders, containsPair('HTTP-Referer', anything));
-      expect(openrouter.requestHeaders, containsPair('X-Title', anything));
+    test('ollama provider uses api_key: none and current local lineup', () {
+      final ollama = catalog.providers['ollama']!;
+      expect(ollama.auth.kind, AuthKind.none);
+      expect(ollama.baseUrl, startsWith('http://localhost:'));
+      expect(ollama.models['qwen3.8:27b']!.isDefault, isTrue);
+      expect(ollama.models.containsKey('qwen4:35b-a3b'), isTrue);
+      expect(ollama.models.containsKey('gemma4:26b'), isTrue);
     });
+
+    test(
+      'openrouter declares required request headers and current flagships',
+      () {
+        final openrouter = catalog.providers['openrouter']!;
+        expect(
+          openrouter.requestHeaders,
+          containsPair('HTTP-Referer', anything),
+        );
+        expect(openrouter.requestHeaders, containsPair('X-Title', anything));
+        expect(
+          openrouter.models['claude-sonnet-5.6']!.apiId,
+          'anthropic/claude-sonnet-5.6',
+        );
+        expect(openrouter.models['gpt-6-luna']!.apiId, 'openai/gpt-6-luna');
+        expect(
+          openrouter.models['gemini-helium']!.apiId,
+          'google/gemini-helium',
+        );
+      },
+    );
   });
 }

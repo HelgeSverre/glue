@@ -402,19 +402,19 @@ void main() {
     () async {
       seedSession(
         'settings-target',
-        model: 'anthropic/claude-sonnet-5',
+        model: 'anthropic/claude-opus-5-6',
         reasoningEffort: 'high',
         showThoughts: true,
       );
       const defaults = '''# keep defaults
-active_model: anthropic/claude-sonnet-4-6
+active_model: anthropic/claude-sonnet-5-6
 reasoning:
   effort: low
   show_thoughts: false
 ''';
       File(environment.configYamlPath).writeAsStringSync(defaults);
       var config = testConfig(
-        activeModel: ModelRef.parse('anthropic/claude-sonnet-4-6'),
+        activeModel: ModelRef.parse('anthropic/claude-sonnet-5-6'),
       ).copyWith(reasoning: const ReasoningConfig(effort: ReasoningEffort.low));
       final builtConfigs = <GlueConfig>[];
       final llm = _RecordingLlm(replies: ['again a']);
@@ -435,7 +435,7 @@ reasoning:
       await _runPrint(app);
 
       expect(builtConfigs, isNotEmpty);
-      expect(config.activeModel, ModelRef.parse('anthropic/claude-sonnet-5'));
+      expect(config.activeModel, ModelRef.parse('anthropic/claude-opus-5-6'));
       expect(config.reasoning.effort, ReasoningEffort.high);
       expect(config.reasoning.showThoughts, isTrue);
       expect(File(environment.configYamlPath).readAsStringSync(), defaults);
