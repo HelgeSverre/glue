@@ -20,9 +20,9 @@
       --bg-hover: #1c1c23;
       --bg-active: #22222b;
 
-      --border-subtle: #1b1b22;
-      --border-default: #26262f;
-      --border-strong: #363644;
+      --border-subtle: #141419;
+      --border-default: #1c1c23;
+      --border-strong: #292934;
 
       --text-primary: #ececf0;
       --text-secondary: #9898a6;
@@ -38,7 +38,7 @@
       --danger-tint: rgba(248, 113, 113, 0.08);
 
       --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --mono: "Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
       --ui-font: var(--mono);
       --base-size: 13px;
 
@@ -48,7 +48,7 @@
       --sidebar-w: 236px;
       --topbar-h: 40px;
 
-      --scrollbar-thumb: #292933;
+      --scrollbar-thumb: #202028;
       --scrollbar-track: transparent;
       scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
       accent-color: var(--accent);
@@ -1221,7 +1221,7 @@
     </section>
     <button id="openFontDebug" class="font-debug-toggle hidden" type="button" title="Open font debug overlay (⌘⇧F)">
       <span>Aa</span>
-      <span id="fontDebugLabel">Obel Mono</span>
+      <span id="fontDebugLabel">JetBrains Mono</span>
     </button>
   </aside>
 
@@ -2008,9 +2008,9 @@
 
     /* ─── Font Debug Switcher ───────────────────────────────────────────── */
     const MONO_FONTS = [
+      { id: 'jetbrains', label: 'JetBrains Mono', stack: '"JetBrains Mono", ui-monospace, monospace' },
       { id: 'obel',      label: 'Obel Mono',      stack: '"Obel Mono", ui-monospace, SFMono-Regular, Menlo, monospace' },
       { id: 'fira',      label: 'Fira Code',      stack: '"Fira Code", "FiraCode Nerd Font", ui-monospace, monospace' },
-      { id: 'jetbrains', label: 'JetBrains Mono', stack: '"JetBrains Mono", ui-monospace, monospace' },
       { id: 'plex',      label: 'IBM Plex Mono',  stack: '"IBM Plex Mono", ui-monospace, monospace' },
       { id: 'geist',     label: 'Geist Mono',     stack: '"Geist Mono", ui-monospace, monospace' },
       { id: 'ioskeley',  label: 'Ioskeley Mono',  stack: '"IoskeleyMono Nerd Font", ui-monospace, monospace' },
@@ -2021,7 +2021,7 @@
     ];
 
     const fontState = {
-      fontId: 'obel',
+      fontId: 'jetbrains',
       scope: 'mono',
       size: 13,
       ligatures: true,
