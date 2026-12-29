@@ -19,6 +19,7 @@ class DeviceCodePanel implements PanelOverlay {
     required this.flow,
     required this.environment,
     this.onNeedsRender,
+    this.copyCode,
     PanelSize? width,
     PanelSize? height,
   }) : _width = width ?? PanelFluid(0.7, 56),
@@ -62,6 +63,9 @@ class DeviceCodePanel implements PanelOverlay {
   /// Supplied by [ModalSurface] so the frame refreshes without a keypress.
   final void Function()? onNeedsRender;
 
+  /// Optional clipboard writer override (primarily for tests).
+  final Future<bool> Function(String text)? copyCode;
+
   final PanelSize _width;
   final PanelSize _height;
 
@@ -72,10 +76,9 @@ class DeviceCodePanel implements PanelOverlay {
   bool _copied = false;
 
   Future<void> _copyUserCode() async {
-    final ok = await copyToClipboard(
-      flow.userCode,
-      environment: environment.vars,
-    );
+    final ok =
+        await (copyCode?.call(flow.userCode) ??
+            copyToClipboard(flow.userCode, environment: environment.vars));
     _copied = ok;
     // Surface the "(copied to clipboard)" hint on the next frame.
     if (ok) onNeedsRender?.call();
@@ -136,29 +139,38 @@ class DeviceCodePanel implements PanelOverlay {
 
     final statusLine = switch (_latest) {
       AuthFlowPolling() =>
-        '${_spinner[_spinnerFrame]}  Waiting for approval...  ($remainingLabel)',
-      AuthFlowSucceeded() => '✓  Connected.',
-      AuthFlowFailed(:final reason) => '✗  Failed: $reason',
+        '${_spinner[_spinnerFrame].styled.yellow}  '
+            '${'Waiting for approval...'.styled.fg256(245)}  '
+            '${'($remainingLabel)'.styled.fg256(240)}',
+      AuthFlowSucceeded() =>
+        '${'✓'.styled.fg256(78)}  ${'Connected.'.styled.fg256(252)}',
+      AuthFlowFailed(:final reason) =>
+        '${'✗'.styled.fg256(203)}  ${'Failed: $reason'.styled.fg256(203)}',
     };
 
     final linkedUri = osc8Link(
       flow.verificationUri,
       flow.verificationUri,
-    ).styled.cyan;
-    final copiedHint = _copied ? '  (copied to clipboard)'.styled.dim : '';
+    ).styled.fg256(252).underline;
+    final copiedHint = _copied
+        ? '  ${'(copied to clipboard)'.styled.fg256(240)}'
+        : '';
+    final codeLine =
+        ' ${'2.'.styled.fg256(240)} ${'Enter code'.styled.fg256(245)}  '
+        '${flow.userCode.styled.bold.brightWhite}$copiedHint';
     final content = <String>[
       '',
-      ' 1. Open  $linkedUri',
-      ' 2. Enter code  ${flow.userCode.styled.bold}$copiedHint',
-      ' 3. Approve in your browser',
+      ' ${'1.'.styled.fg256(240)} ${'Open'.styled.fg256(245)}  $linkedUri',
+      codeLine,
+      ' ${'3.'.styled.fg256(240)} ${'Approve in your browser'.styled.fg256(245)}',
       '',
-      ' ${statusLine.styled.dim}',
+      ' $statusLine',
     ];
-    while (content.length < panelH - 2) {
+    while (content.length < panelH - 3) {
       content.add('');
     }
     content.add(
-      ' ${'Enter open in browser · c copy code · Esc cancel'.styled.dim}',
+      ' ${'Enter open in browser · c copy code · Esc cancel'.styled.fg256(240)}',
     );
 
     return composeModal(

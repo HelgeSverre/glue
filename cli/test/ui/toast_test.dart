@@ -108,8 +108,9 @@ void main() {
       expect(line, contains('\x1b[48;5;236m'));
       // Yellow glyph fg (256-colour 220).
       expect(line, contains('\x1b[38;5;220m'));
-      // Reset at end so styling doesn't leak.
-      expect(line, endsWith('\x1b[0m'));
+      // Targeted fg+bg reset at end so styling doesn't leak or wipe outer attrs.
+      expect(line, endsWith('\x1b[39m\x1b[49m'));
+      expect(line, isNot(contains('\x1b[0m')));
       // The visible glyph itself.
       expect(stripAnsi(line), equals(' ✓ ok '));
       toast.dismiss();

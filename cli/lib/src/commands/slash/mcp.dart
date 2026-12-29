@@ -273,11 +273,13 @@ class McpSlashCommand extends SlashCommand {
       gap: ' ',
       includeHeaderInWidth: true,
       getValues: (s) => {
-        'id': s.id.styled.cyan.toString(),
-        'kind': _kindLabel(s.spec),
-        'state': _stateLabel(s.state).styled.dim.toString(),
-        'tools': s.toolCount.toString(),
-        'detail': (s.lastError ?? _detailFor(s.spec)).styled.dim.toString(),
+        'id': s.id.styled.bold.brightWhite.toString(),
+        'kind': _kindLabel(s.spec).styled.fg256(245).toString(),
+        'state': _styledStateLabel(s.state),
+        'tools': s.toolCount.toString().styled.fg256(245).toString(),
+        'detail': (s.lastError ?? _detailFor(s.spec)).styled
+            .fg256(240)
+            .toString(),
       },
     );
 
@@ -471,6 +473,18 @@ class McpSlashCommand extends SlashCommand {
     McpDead(:final reason) => 'dead — $reason',
     McpAwaitingAuth() => 'needs auth',
   };
+
+  String _styledStateLabel(McpConnectionState state) {
+    final label = _stateLabel(state);
+    return switch (state) {
+      McpConnected() => label.styled.fg256(78).toString(),
+      McpAwaitingAuth() ||
+      McpReconnecting() => label.styled.fg256(214).toString(),
+      McpDead() => label.styled.fg256(203).toString(),
+      McpDisconnected() ||
+      McpConnecting() => label.styled.fg256(240).toString(),
+    };
+  }
 
   String _authTag(McpServerSnapshot s) {
     final spec = s.spec;

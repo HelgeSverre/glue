@@ -253,6 +253,51 @@ void main() {
       expect(result, 'No conversation history.');
     });
 
+    test('/help opens obsidian panel with yellow section dots and no cyan', () {
+      final fx = _CommandTestFixture();
+      final registry = createRegistry(fixture: fx);
+      final result = registry.execute('/help');
+      expect(result, '');
+      expect(fx.panelStack, hasLength(1));
+      final rendered = fx.panelStack.single
+          .render(100, 30, const [])
+          .join('\n');
+      expect(rendered, contains('\x1b[48;5;234m'));
+      expect(rendered, contains('\x1b[33m●\x1b[39m'));
+      expect(rendered, contains('COMMANDS'));
+      expect(rendered, isNot(contains('\x1b[36m')));
+    });
+
+    test(
+      '/resume picker uses yellow fork badge and monochrome IDs without cyan',
+      () {
+        final fx = _CommandTestFixture();
+        final meta = SessionMeta(
+          id: const SessionId('sess-1'),
+          cwd: fx.environment.cwd,
+          modelRef: 'anthropic/claude-sonnet-4.6',
+          startTime: DateTime.now(),
+          title: 'Refactored modal',
+          forkedFrom: 'sess-0',
+        );
+        SessionStore(
+          sessionDir: fx.environment.sessionDir(meta.id),
+          meta: meta,
+        );
+        final registry = createRegistry(fixture: fx);
+        final result = registry.execute('/resume');
+        expect(result, '');
+        expect(fx.panelStack, hasLength(1));
+        final rendered = fx.panelStack.single
+            .render(100, 24, const [])
+            .join('\n');
+        expect(rendered, contains('\x1b[48;5;234m'));
+        expect(rendered, contains('\x1b[33m[F]\x1b[39m'));
+        expect(rendered, contains('Refactored modal'));
+        expect(rendered, isNot(contains('\x1b[36m')));
+      },
+    );
+
     test('/resume with empty session list posts the empty notice', () {
       final fx = _CommandTestFixture();
       final registry = createRegistry(fixture: fx);

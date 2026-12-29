@@ -151,6 +151,12 @@ void main() {
         reason: 'panel mode returns empty; the panel is pushed instead',
       );
       expect(fx.panelStack, hasLength(1));
+      final rendered = fx.panelStack.single
+          .render(100, 20, const [])
+          .join('\n');
+      expect(rendered, contains('\x1b[48;5;234m'));
+      expect(rendered, contains('\x1b[1m\x1b[97mfs'));
+      expect(rendered, isNot(contains('\x1b[36m')));
     });
 
     test('/mcp tools with no args groups all servers (incl. disabled)', () {

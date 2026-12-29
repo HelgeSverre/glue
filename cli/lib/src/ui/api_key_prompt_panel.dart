@@ -99,20 +99,24 @@ class ApiKeyPromptPanel implements PanelOverlay {
     final dimmed = applyBarrier(BarrierStyle.dim, backgroundLines);
     final content = <String>[];
     content.add('');
-    content.add(' ${'API key:'.styled.dim} ${_maskedInput(innerW - 12)}');
+    content.add(
+      ' ${'API key:'.styled.fg256(245)} ${_maskedInput(innerW - 12)}',
+    );
     content.add('');
     if (hasEnvPresent) {
-      content.add(' ${'[using \$$envVar — leave blank to keep]'.styled.dim}');
+      content.add(
+        ' ${'[using \$$envVar — leave blank to keep]'.styled.fg256(240)}',
+      );
     } else if (helpUrl != null) {
       final url = helpUrl!;
       content.add(
-        ' ${'Get one at'.styled.dim} ${osc8Link(url, url).styled.cyan}',
+        ' ${'Get one at'.styled.fg256(245)} ${osc8Link(url, url).styled.fg256(248).underline}',
       );
     }
-    while (content.length < panelH - 2) {
+    while (content.length < panelH - 3) {
       content.add('');
     }
-    content.add(' ${'Enter submit · Esc cancel'.styled.dim}');
+    content.add(' ${'Enter submit · Esc cancel'.styled.fg256(240)}');
 
     return composeModal(
       title: 'Connect $providerName',
@@ -126,12 +130,10 @@ class ApiKeyPromptPanel implements PanelOverlay {
   }
 
   String _maskedInput(int width) {
-    final len = _buffer.length;
-    final mask = '•' * len;
-    const cursor = '\x1b[7m \x1b[0m'; // inverse-video block cursor
-    final visible = mask + cursor;
-    return visible.length > width
-        ? visible.substring(visible.length - width)
-        : visible;
+    final maxMask = max(0, width - 1);
+    final shown = min(_buffer.length, maxMask);
+    final mask = ('•' * shown).styled.fg256(252).toString();
+    final cursor = '▏'.styled.yellow.toString();
+    return '$mask$cursor';
   }
 }

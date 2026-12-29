@@ -59,18 +59,25 @@ class Box {
   /// Render a complete border frame: top line with title, empty interior rows,
   /// and bottom line. Returns [height] lines, each [width] visible columns.
   ///
-  /// [color] is the ANSI escape for the border characters (e.g. `'\x1b[2m'`
-  /// for dim, `'\x1b[36m'` for cyan); [titleColor] styles the title. The
-  /// `PanelStyle` borders in `panel_modal.dart` delegate here so there is one
-  /// rectangular-frame renderer.
+  /// [color] is the ANSI escape for the border characters (defaulting to dim
+  /// hairline `fg256(238)`); [titleColor] styles the title (defaulting to
+  /// `bold.brightWhite`). Optional [background] paints a continuous surface
+  /// fill across every frame row and closes cleanly with `\x1b[49m`. Uses
+  /// targeted fg/intensity close codes (`\x1b[39m\x1b[22m`) instead of raw
+  /// `\x1b[0m` so borders compose cleanly on obsidian surfaces without
+  /// wiping outer backgrounds. The `PanelStyle` borders in `panel_modal.dart`
+  /// delegate here so there is one rectangular-frame renderer.
   List<String> renderFrame(
     int width,
     int height,
     String title, {
-    String color = '\x1b[2m',
-    String titleColor = '\x1b[33m',
+    String color = '\x1b[38;5;238m',
+    String titleColor = '\x1b[1m\x1b[97m',
+    String? background,
   }) {
-    const rst = '\x1b[0m';
+    const fgRst = '\x1b[39m\x1b[22m';
+    final bgOpen = background ?? '';
+    final bgClose = background != null ? '\x1b[49m' : '';
     final innerWidth = width - 2;
     final titleStr = ' $title ';
     final fillCount = max(innerWidth - titleStr.length - 1, 0);
@@ -79,28 +86,33 @@ class Box {
 
     // Top border with title
     lines.add(
-      '$color$topLeft$top$rst'
-      '$titleColor$titleStr$rst'
-      '$color${top * fillCount}$topRight$rst',
+      '$bgOpen$color$topLeft$top$fgRst'
+      '$titleColor$titleStr$fgRst'
+      '$color${top * fillCount}$topRight$fgRst$bgClose',
     );
 
     // Interior (empty rows with side borders)
     final interior =
-        '$color$left$rst'
+        '$bgOpen$color$left$fgRst'
         '${' ' * innerWidth}'
-        '$color$right$rst';
+        '$color$right$fgRst$bgClose';
     for (var i = 1; i < height - 1; i++) {
       lines.add(interior);
     }
 
     // Bottom border
-    lines.add('$color$bottomLeft${bottom * innerWidth}$bottomRight$rst');
+    lines.add(
+      '$bgOpen$color$bottomLeft${bottom * innerWidth}$bottomRight$fgRst$bgClose',
+    );
     return lines;
   }
 
   /// ANSI-styled left and right border strings for content rows.
-  (String, String) styledSides({String color = '\x1b[2m'}) {
-    const rst = '\x1b[0m';
-    return ('$color$left$rst', '$color$right$rst');
+  ///
+  /// Uses targeted fg/intensity close codes (`\x1b[39m\x1b[22m`) so surrounding
+  /// surface backgrounds remain intact.
+  (String, String) styledSides({String color = '\x1b[38;5;238m'}) {
+    const fgRst = '\x1b[39m\x1b[22m';
+    return ('$color$left$fgRst', '$color$right$fgRst');
   }
 }

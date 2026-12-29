@@ -85,7 +85,7 @@ class Toast {
     if (!_visible) return '';
     const bg = '\x1b[48;5;236m'; // charcoal background
     const dim = '\x1b[38;5;250m'; // dim grey text
-    const reset = '\x1b[0m';
+    const reset = '\x1b[39m\x1b[49m';
     final glyph = _kind == ToastKind.success ? '✓' : '!';
     final glyphFg = _kind == ToastKind.success
         ? '\x1b[38;5;220m'

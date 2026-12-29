@@ -60,7 +60,7 @@ class SelectPanel<T> implements PanelOverlay {
     this.searchEnabled = true,
     this.searchHint = 'Type to filter',
     this.box = Box.light,
-    this.borderColor = '\x1b[2m',
+    this.borderColor = _hairlineFg,
     this.barrier = BarrierStyle.dim,
     PanelSize? width,
     PanelSize? height,
@@ -207,7 +207,14 @@ class SelectPanel<T> implements PanelOverlay {
       (i) => i < dimmed.length ? dimmed[i] : '',
     );
 
-    final border = box.renderFrame(panelW, panelH, title, color: borderColor);
+    final border = box.renderFrame(
+      panelW,
+      panelH,
+      title,
+      color: borderColor,
+      background: _obsidianBg,
+    );
+    final (leftBorder, rightBorder) = box.styledSides(color: borderColor);
     final topRow = (termHeight - panelH) ~/ 2;
     final leftCol = (termWidth - panelW) ~/ 2;
 
@@ -222,7 +229,12 @@ class SelectPanel<T> implements PanelOverlay {
       if (r == panelH - 1) {
         panelLines.add(
           hasOverflow
-              ? splicePageIndicator(border.last, currentPage, totalPages)
+              ? splicePageIndicator(
+                  border.last,
+                  currentPage,
+                  totalPages,
+                  borderColor: borderColor,
+                )
               : border.last,
         );
         continue;
@@ -238,10 +250,16 @@ class SelectPanel<T> implements PanelOverlay {
         selectedGlobalIndex: selectedGlobalIndex,
       );
       final padded = ansiFit(raw.$1, contentW);
-      final styledContent = raw.$2 ? '${padded.styled.bg256(237)}' : padded;
-      final (leftBorder, rightBorder) = box.styledSides(color: borderColor);
-      final gutter = raw.$2 ? '${'▸'.styled.yellow}' : ' ';
-      panelLines.add('$leftBorder$gutter$styledContent $rightBorder');
+      if (raw.$2) {
+        final inner = restoreSurfaceBg(padded, 237);
+        final gutter = '▸'.styled.yellow.toString();
+        panelLines.add(
+          '$_obsidianBg$leftBorder$_slateBg$gutter$inner $_obsidianBg$rightBorder$_bgReset',
+        );
+      } else {
+        final inner = restoreSurfaceBg(padded, 234);
+        panelLines.add('$_obsidianBg$leftBorder $inner $rightBorder$_bgReset');
+      }
     }
 
     for (var r = 0; r < panelH; r++) {
@@ -292,10 +310,10 @@ class SelectPanel<T> implements PanelOverlay {
     }
 
     if (filtered.isEmpty && listRow == 0) {
-      return ('${emptyText.styled.dim}', false);
+      return ('${emptyText.styled.fg256(240)}', false);
     }
     if (listRow == 0 && options.isEmpty) {
-      return ('${'No items available.'.styled.dim}', false);
+      return ('${'No items available.'.styled.fg256(240)}', false);
     }
     return ('', false);
   }
@@ -303,9 +321,9 @@ class SelectPanel<T> implements PanelOverlay {
   String _renderSearchRow(int filteredCount) {
     if (!searchEnabled) return '';
     if (_query.isEmpty) {
-      return '${'/$searchHint'.styled.dim} ${'(${options.length})'.styled.gray}';
+      return '${'/$searchHint'.styled.fg256(240)} ${'(${options.length})'.styled.fg256(240)}';
     }
-    return '${'/$_query'.styled.dim} ${'($filteredCount/${options.length})'.styled.gray}';
+    return '${'/$_query'.styled.fg256(252)} ${'($filteredCount/${options.length})'.styled.fg256(240)}';
   }
 
   List<int> _filteredIndices() {
@@ -364,4 +382,9 @@ class SelectPanel<T> implements PanelOverlay {
     final rune = char.runes.first;
     return rune >= 0x20 && rune != 0x7f;
   }
+
+  static const String _obsidianBg = '\x1b[48;5;234m';
+  static const String _slateBg = '\x1b[48;5;237m';
+  static const String _hairlineFg = '\x1b[38;5;238m';
+  static const String _bgReset = '\x1b[49m';
 }

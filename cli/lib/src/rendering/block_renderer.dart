@@ -208,10 +208,10 @@ class BlockRenderer {
     return '$header\n$colored';
   }
 
-  /// Render a subagent activity entry (indented + dimmed to show hierarchy).
+  /// Render a subagent activity entry (indented + muted slate to show hierarchy).
   String renderSubagent(String text) {
     final lines = linkifyUrls(text).split('\n');
-    return lines.map((l) => '      ${l.styled.dim.cyan}').join('\n');
+    return lines.map((l) => '      ${l.styled.dim.fg256(245)}').join('\n');
   }
 
   /// Render a system / meta notice block.

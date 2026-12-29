@@ -158,6 +158,27 @@ void main() {
     });
   });
 
+  group('renderSubagent', () {
+    test('uses muted slate gray with dim instead of bright cyan', () {
+      final output = renderer.renderSubagent('searching repository');
+      expect(output, contains('\x1b[2m'));
+      expect(output, contains('\x1b[38;5;245m'));
+      expect(output, isNot(contains('\x1b[36m')));
+      expect(stripAnsi(output), equals('      searching repository'));
+    });
+
+    test('indents and styles every line independently', () {
+      final output = renderer.renderSubagent('line one\nline two');
+      final lines = output.split('\n');
+      expect(lines, hasLength(2));
+      for (final line in lines) {
+        expect(line, startsWith('      '));
+        expect(line, contains('\x1b[38;5;245m'));
+        expect(line, isNot(contains('\x1b[36m')));
+      }
+    });
+  });
+
   group('renderSystem', () {
     test('wraps text in gray ANSI', () {
       final output = renderer.renderSystem('System info');

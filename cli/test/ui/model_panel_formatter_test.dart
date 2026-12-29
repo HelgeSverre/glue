@@ -132,6 +132,16 @@ void main() {
       ], currentRef: const ModelRef(providerId: 'x', modelId: 'y'));
       expect(builder.renderHeader(80), isNotEmpty);
     });
+
+    test('styles provider headers in bold brightWhite and current dot in yellow without cyan', () {
+      final builder = buildModelPanel([
+        entry,
+      ], currentRef: _ref('anthropic/claude-sonnet-4.6'));
+      final row = builder.renderRow(0, 80);
+      expect(row, contains('\x1b[1m\x1b[97mAnthropic'));
+      expect(row, contains('\x1b[33m●\x1b[39m'));
+      expect(row, isNot(contains('\x1b[36m')));
+    });
   });
 
   group('flattenCatalog', () {

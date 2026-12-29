@@ -139,7 +139,7 @@ void main() {
       expect(widths.first, isNot(widths.last));
     });
 
-    test('selected row uses dim-gray background, not inverse video', () {
+    test('renders obsidian interior, hairline border, and slate selected row with yellow indicator', () {
       final panel = SelectPanel<String>(
         title: 'Pick',
         options: [
@@ -150,9 +150,46 @@ void main() {
       );
       final grid = panel.render(80, 20, const []);
       final joined = grid.join();
+      expect(joined, contains('\x1b[48;5;234m'));
       expect(joined, contains('\x1b[48;5;237m'));
+      expect(joined, contains('\x1b[38;5;238m'));
+      expect(joined, contains('\x1b[33m▸\x1b[39m'));
       expect(joined, isNot(contains('\x1b[7m')));
+      expect(joined, isNot(contains('\x1b[0m')));
     });
+
+    test(
+      'preserves obsidian/slate surface when inner spans contain resets',
+      () {
+        final panel = SelectPanel<String>(
+          title: 'Pick',
+          headerLines: const ['\x1b[90mCOL\x1b[0m'],
+          options: [
+            SelectOption(
+              value: 'alpha',
+              label: '\x1b[38;5;252malpha\x1b[39m \x1b[90mmeta\x1b[0m',
+            ),
+            SelectOption(
+              value: 'beta',
+              label: '\x1b[38;5;252mbeta\x1b[39m \x1b[48;5;236mpill\x1b[49m',
+            ),
+          ],
+          searchEnabled: false,
+        );
+        final grid = panel.render(80, 20, const []);
+        final headerRow = grid.firstWhere((r) => stripAnsi(r).contains('COL'));
+        final alphaRow = grid.firstWhere((r) => stripAnsi(r).contains('alpha'));
+        final betaRow = grid.firstWhere((r) => stripAnsi(r).contains('beta'));
+        expect(headerRow, contains('\x1b[0;48;5;234m'));
+        expect(headerRow, isNot(contains('\x1b[0m')));
+        expect(alphaRow, contains('\x1b[0;48;5;237m'));
+        expect(alphaRow, contains('\x1b[39m'));
+        expect(alphaRow, isNot(contains('\x1b[0m')));
+        // Inner bg close (\x1b[49m) after pill is rewritten back to obsidian
+        // while the row still closes cleanly with \x1b[49m at the panel edge.
+        expect(betaRow, contains('pill\x1b[48;5;234m'));
+      },
+    );
 
     test('headerBuilder output appears above options in rendered grid', () {
       final panel = SelectPanel<String>(

@@ -63,12 +63,16 @@ class ResumeCommand extends SlashCommand {
       getValues: (s) {
         final displayId = s.title ?? s.id.value;
         return {
-          'fork': s.forkedFrom != null ? '[F]'.styled.cyan.toString() : '',
-          'id': displayId.styled.cyan.toString(),
-          'model': s.modelRef,
-          'messages': s.messageCount.toString(),
-          'dir': ctx.environment.shortenPath(s.cwd).styled.dim.toString(),
-          'age': s.startTime.timeAgo.styled.dim.toString(),
+          'fork': s.forkedFrom != null ? '[F]'.styled.yellow.toString() : '',
+          'id': displayId.styled.fg256(252).toString(),
+          'model': s.modelRef.styled.fg256(245).toString(),
+          'messages': s.messageCount.toString().styled.fg256(245).toString(),
+          'dir': ctx.environment
+              .shortenPath(s.cwd)
+              .styled
+              .fg256(240)
+              .toString(),
+          'age': s.startTime.timeAgo.styled.fg256(240).toString(),
         };
       },
     );

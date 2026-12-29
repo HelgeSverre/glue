@@ -134,6 +134,22 @@ void main() {
         expect(interior[1], ' ');
         expect(interior[interior.length - 2], ' ');
       });
+      test('uses targeted ANSI resets instead of raw \\x1b[0m', () {
+        final lines = Box.light.renderFrame(
+          24,
+          4,
+          'Title',
+          background: '\x1b[48;5;234m',
+        );
+        final joined = lines.join('\n');
+        expect(joined, contains('\x1b[48;5;234m'));
+        expect(joined, contains('\x1b[38;5;238m'));
+        expect(joined, contains('\x1b[39m\x1b[22m'));
+        expect(joined, isNot(contains('\x1b[0m')));
+        final (left, right) = Box.light.styledSides();
+        expect(left, isNot(contains('\x1b[0m')));
+        expect(right, isNot(contains('\x1b[0m')));
+      });
     });
 
     group('heavy', () {
@@ -158,28 +174,46 @@ void main() {
   });
 
   group('renderBorder', () {
-    test('simple uses light corners and a cyan title', () {
+    test('simple uses light corners, obsidian surface, hairline border, and brightWhite title', () {
       final lines = renderBorder(PanelStyle.simple, 20, 3, 'T');
       final top = stripAnsi(lines.first);
       expect(top[0], '┌');
       expect(top[top.length - 1], '┐');
       expect(top, contains('T'));
-      expect(lines.first, contains('\x1b[36m'));
+      expect(lines.first, contains('\x1b[48;5;234m'));
+      expect(lines.first, contains('\x1b[38;5;238m'));
+      expect(lines.first, contains('\x1b[1m\x1b[97m'));
+      expect(lines.first, isNot(contains('\x1b[36m')));
+      expect(lines.first, isNot(contains('\x1b[0m')));
     });
 
-    test('heavy uses double corners', () {
+    test('heavy uses double corners without cyan chrome', () {
       final lines = renderBorder(PanelStyle.heavy, 20, 3, 'T');
       final top = stripAnsi(lines.first);
       expect(top[0], '╔');
       expect(top[top.length - 1], '╗');
       expect(stripAnsi(lines.last)[0], '╚');
+      expect(lines.join(), contains('\x1b[48;5;234m'));
+      expect(lines.join(), contains('\x1b[38;5;238m'));
+      expect(lines.join(), isNot(contains('\x1b[36m')));
+      expect(lines.join(), isNot(contains('\x1b[0m')));
     });
 
-    test('tape fills the frame with its pattern', () {
-      final lines = renderBorder(PanelStyle.tape, 20, 3, 'T');
-      expect(stripAnsi(lines.first), contains('▚'));
-      expect(stripAnsi(lines.last), matches(RegExp(r'^[▚▞]+$')));
-    });
+    test(
+      'tape fills the frame with its pattern on obsidian/slate surfaces',
+      () {
+        final lines = renderBorder(PanelStyle.tape, 20, 3, 'T');
+        expect(stripAnsi(lines.first), contains('▚'));
+        expect(stripAnsi(lines.last), matches(RegExp(r'^[▚▞]+$')));
+        final joined = lines.join();
+        expect(joined, contains('\x1b[48;5;234m'));
+        expect(joined, contains('\x1b[48;5;237m'));
+        expect(joined, contains('\x1b[38;5;238m'));
+        expect(joined, isNot(contains('\x1b[36m')));
+        expect(joined, isNot(contains('\x1b[30;46m')));
+        expect(joined, isNot(contains('\x1b[0m')));
+      },
+    );
 
     for (final style in PanelStyle.values) {
       test(
@@ -189,6 +223,8 @@ void main() {
           expect(lines, hasLength(5));
           for (final line in lines) {
             expect(visibleLength(line), 24);
+            expect(line, isNot(contains('\x1b[0m')));
+            expect(line, isNot(contains('\x1b[36m')));
           }
         },
       );
@@ -375,6 +411,31 @@ void main() {
     });
 
     test(
+      'render uses obsidian surface, hairline border, and no raw resets',
+      () {
+        final bg = List.generate(24, (i) => '');
+        final rendered = panel.render(80, 24, bg);
+        final joined = rendered.join('\n');
+        expect(joined, contains('\x1b[48;5;234m'));
+        expect(joined, contains('\x1b[38;5;238m'));
+        expect(joined, contains('\x1b[1m\x1b[97m'));
+        expect(joined, isNot(contains('\x1b[36m')));
+        expect(joined, isNot(contains('\x1b[0m')));
+      },
+    );
+
+    test('restoreSurfaceBg preserves surface fill across inner resets', () {
+      final restored = restoreSurfaceBg(
+        '\x1b[90mHEAD\x1b[0m \x1b[48;5;236mbadge\x1b[49m \x1b[38;5;252mtext\x1b[39m',
+        234,
+      );
+      expect(restored, contains('\x1b[0;48;5;234m'));
+      expect(restored, isNot(contains('\x1b[0m')));
+      expect(restored, isNot(contains('\x1b[49m')));
+      expect(restored, contains('\x1b[39m'));
+    });
+
+    test(
       'render with barrier none preserves ANSI background outside panel',
       () {
         final noBarrier = PanelModal(
@@ -451,13 +512,18 @@ void main() {
       expect(panel.scrollOffset, greaterThan(0));
     });
 
-    test('render highlights selected row with a dim-gray background', () {
-      final bg = List.generate(24, (i) => '');
-      final rendered = panel.render(80, 24, bg);
-      final allText = rendered.join();
-      expect(allText, contains('\x1b[48;5;237m'));
-      expect(allText, isNot(contains('\x1b[7m')));
-    });
+    test(
+      'render highlights selected row with dark-slate bg and yellow indicator',
+      () {
+        final bg = List.generate(24, (i) => '');
+        final rendered = panel.render(80, 24, bg);
+        final allText = rendered.join();
+        expect(allText, contains('\x1b[48;5;234m'));
+        expect(allText, contains('\x1b[48;5;237m'));
+        expect(allText, contains('\x1b[33m▸\x1b[39m'));
+        expect(allText, isNot(contains('\x1b[7m')));
+      },
+    );
 
     test('non-selectable panel has no selection future', () async {
       final plain = PanelModal(

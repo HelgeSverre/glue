@@ -19,21 +19,21 @@ selected list items, and prompt rows.
 
 ### Token styling
 
-| Token           | Minimal             | High contrast      | Description                                      |
-| --------------- | ------------------- | ------------------ | ------------------------------------------------ |
-| `textPrimary`   | `unstyled`          | `brightWhite`      | Main transcript text.                            |
-| `textSecondary` | `gray`              | `white`            | Supporting text (timestamps, inline meta).       |
-| `textMuted`     | `dim`               | `gray`             | De-emphasised, dim, or placeholder copy.         |
-| `accent`        | `bold.yellow`       | `bold.yellow`      | Brand accent — prompts, highlights, active chip. |
-| `accentSubtle`  | `fg256(229)`        | `brightYellow`     | Quieter accent — borders, focused backgrounds.   |
-| `surfaceBorder` | `gray`              | `brightWhite`      | Panel and divider lines.                         |
-| `surfaceMuted`  | `bg256(236).white`  | `bg256(236).white` | Subtle panel fill.                               |
-| `focus`         | `underline`         | `inverse`          | Focus indicator.                                 |
-| `selection`     | `bg256(236).yellow` | `bgYellow.black`   | Selected text / row.                             |
-| `info`          | `cyan`              | `brightCyan`       | Informational messages.                          |
-| `success`       | `green`             | `brightGreen`      | Successful tool calls, passing tests.            |
-| `warning`       | `yellow`            | `brightYellow`     | Non-fatal warnings.                              |
-| `danger`        | `red`               | `brightRed`        | Errors and destructive prompts.                  |
+| Token           | Minimal                       | High contrast                  | Description                                      |
+| --------------- | ----------------------------- | ------------------------------ | ------------------------------------------------ |
+| `textPrimary`   | `fg256(252)`                  | `brightWhite`                  | Main transcript text.                            |
+| `textSecondary` | `fg256(245)`                  | `fg256(252)`                   | Supporting text (timestamps, inline meta).       |
+| `textMuted`     | `fg256(240)`                  | `fg256(245)`                   | De-emphasised, dim, or placeholder copy.         |
+| `accent`        | `bold.yellow`                 | `bold.brightYellow`            | Brand accent — prompts, highlights, active chip. |
+| `accentSubtle`  | `yellow`                      | `yellow`                       | Quieter accent — borders, focused backgrounds.   |
+| `surfaceBorder` | `fg256(238)`                  | `fg256(245)`                   | Panel and divider lines.                         |
+| `surfaceMuted`  | `bg256(234).fg256(252)`       | `bg256(234).brightWhite`       | Subtle panel fill.                               |
+| `focus`         | `underline`                   | `bold.underline`               | Focus indicator.                                 |
+| `selection`     | `bg256(237).bold.brightWhite` | `bg256(237).bold.brightYellow` | Selected text / row.                             |
+| `info`          | `fg256(248)`                  | `brightWhite`                  | Informational messages.                          |
+| `success`       | `fg256(78)`                   | `brightGreen`                  | Successful tool calls, passing tests.            |
+| `warning`       | `fg256(214)`                  | `brightYellow`                 | Non-fatal warnings.                              |
+| `danger`        | `fg256(203)`                  | `brightRed`                    | Errors and destructive prompts.                  |
 
 ### Tones
 

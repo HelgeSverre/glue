@@ -49,29 +49,49 @@ class PanelFluid extends PanelSize {
   }
 }
 
+const String _obsidianBg = '\x1b[48;5;234m';
+const String _slateBg = '\x1b[48;5;237m';
+const String _hairlineFg = '\x1b[38;5;238m';
+const String _titleStyle = '\x1b[1m\x1b[97m';
+const String _fgReset = '\x1b[39m\x1b[22m';
+const String _bgReset = '\x1b[49m';
+
+/// Re-applies 256-color background [bgCode] after any inner full reset
+/// (`\x1b[0m`) or background close (`\x1b[49m`) so embedded styled spans
+/// (such as table headers or truncated rows) never punch holes in a panel's
+/// obsidian or slate surface fill. Foreground closes (`\x1b[39m`) naturally
+/// preserve the active background and are left untouched.
+String restoreSurfaceBg(String text, int bgCode) {
+  final bgSeq = '\x1b[48;5;${bgCode}m';
+  return text
+      .replaceAll('\x1b[0m', '\x1b[0;48;5;${bgCode}m')
+      .replaceAll('\x1b[49m', bgSeq);
+}
+
 List<String> renderBorder(
   PanelStyle style,
   int width,
   int height,
   String title,
 ) {
-  const dim = '\x1b[2m';
-  const cyan = '\x1b[36m';
   return switch (style) {
-    // Rectangular frames all come from [Box]; only the colours differ.
+    // Rectangular frames all come from [Box]; all use the obsidian surface
+    // with dim hairline borders and crisp bold brightWhite titles.
     PanelStyle.simple => Box.light.renderFrame(
       width,
       height,
       title,
-      color: dim,
-      titleColor: cyan,
+      color: _hairlineFg,
+      titleColor: _titleStyle,
+      background: _obsidianBg,
     ),
     PanelStyle.heavy => Box.heavy.renderFrame(
       width,
       height,
       title,
-      color: cyan,
-      titleColor: cyan,
+      color: _hairlineFg,
+      titleColor: _titleStyle,
+      background: _obsidianBg,
     ),
     PanelStyle.tape => _renderTape(width, height, title),
   };
@@ -88,21 +108,21 @@ List<String> _renderTape(int width, int height, String title) {
   final prefixTape = _repeatTape(tapePattern, prefixLen);
   final suffixTape = _repeatTape(tapePattern, suffixLen);
   final top =
-      '\x1b[36m$prefixTape\x1b[0m'
-      '\x1b[30;46m$titleStr\x1b[0m'
-      '\x1b[36m$suffixTape\x1b[0m';
+      '$_obsidianBg$_hairlineFg$prefixTape$_fgReset'
+      '$_slateBg$_titleStyle$titleStr$_fgReset'
+      '$_obsidianBg$_hairlineFg$suffixTape$_fgReset$_bgReset';
   lines.add(top);
 
   final interior =
-      '\x1b[36m│\x1b[0m'
+      '$_obsidianBg$_hairlineFg│$_fgReset'
       '${' ' * innerWidth}'
-      '\x1b[36m│\x1b[0m';
+      '$_hairlineFg│$_fgReset$_bgReset';
   for (var i = 1; i < height - 1; i++) {
     lines.add(interior);
   }
 
   final bottomTape = _repeatTape(tapePattern, width);
-  final bottom = '\x1b[36m$bottomTape\x1b[0m';
+  final bottom = '$_obsidianBg$_hairlineFg$bottomTape$_fgReset$_bgReset';
   lines.add(bottom);
   return lines;
 }
@@ -142,7 +162,12 @@ String applyBarrierStyle(BarrierStyle style, String text) {
 /// Splice a `current/total` page indicator into the bottom [borderLine] of a
 /// panel, right-aligned with a two-column gutter. Returns [borderLine]
 /// unchanged when there isn't room for the indicator.
-String splicePageIndicator(String borderLine, int currentPage, int totalPages) {
+String splicePageIndicator(
+  String borderLine,
+  int currentPage,
+  int totalPages, {
+  String borderColor = _hairlineFg,
+}) {
   final indicator = '$currentPage/$totalPages';
   final insertPos = stripAnsi(borderLine).length - indicator.length - 2;
   if (insertPos <= 0) return borderLine;
@@ -153,7 +178,8 @@ String splicePageIndicator(String borderLine, int currentPage, int totalPages) {
   final after = borderLine.substring(
     ansiColumnToIndex(borderLine, insertPos + indicator.length),
   );
-  return '$before$indicator$after';
+  final styledIndicator = '\x1b[38;5;245m$indicator\x1b[39m$borderColor';
+  return '$before$styledIndicator$after';
 }
 
 abstract class PanelOverlay {
@@ -190,7 +216,7 @@ class PanelModal implements PanelOverlay {
     required this.title,
     required List<String> lines,
     this.box = Box.light,
-    this.borderColor = '\x1b[2m',
+    this.borderColor = _hairlineFg,
     this.barrier = BarrierStyle.dim,
     PanelSize? width,
     PanelSize? height,
@@ -212,7 +238,7 @@ class PanelModal implements PanelOverlay {
     required this.title,
     required this.linesBuilder,
     this.box = Box.light,
-    this.borderColor = '\x1b[2m',
+    this.borderColor = _hairlineFg,
     this.barrier = BarrierStyle.dim,
     PanelSize? width,
     PanelSize? height,
@@ -343,7 +369,14 @@ class PanelModal implements PanelOverlay {
       (i) => i < dimmed.length ? dimmed[i] : '',
     );
 
-    final border = box.renderFrame(panelW, panelH, title, color: borderColor);
+    final border = box.renderFrame(
+      panelW,
+      panelH,
+      title,
+      color: borderColor,
+      background: _obsidianBg,
+    );
+    final (leftBorder, rightBorder) = box.styledSides(color: borderColor);
 
     final topRow = (termHeight - panelH) ~/ 2;
     final leftCol = (termWidth - panelW) ~/ 2;
@@ -365,7 +398,12 @@ class PanelModal implements PanelOverlay {
       } else if (r == panelH - 1) {
         panelLines.add(
           hasOverflow
-              ? splicePageIndicator(border.last, currentPage, totalPages)
+              ? splicePageIndicator(
+                  border.last,
+                  currentPage,
+                  totalPages,
+                  borderColor: borderColor,
+                )
               : border.last,
         );
       } else {
@@ -377,13 +415,18 @@ class PanelModal implements PanelOverlay {
 
         final isSelected =
             selectable && (contentIdx + _scrollOffset) == _selectedIndex;
-        final styledContent = isSelected
-            ? '${padded.styled.bg256(237)}'
-            : padded;
-
-        final (leftBorder, rightBorder) = box.styledSides(color: borderColor);
-
-        panelLines.add('$leftBorder $styledContent $rightBorder');
+        if (isSelected) {
+          final inner = restoreSurfaceBg(padded, 237);
+          final gutter = '▸'.styled.yellow.toString();
+          panelLines.add(
+            '$_obsidianBg$leftBorder$_slateBg$gutter$inner $_obsidianBg$rightBorder$_bgReset',
+          );
+        } else {
+          final inner = restoreSurfaceBg(padded, 234);
+          panelLines.add(
+            '$_obsidianBg$leftBorder $inner $rightBorder$_bgReset',
+          );
+        }
       }
     }
 
@@ -405,8 +448,10 @@ class PanelModal implements PanelOverlay {
   }
 }
 
-String _borderedRow(String content, int innerW) =>
-    '\x1b[2m│\x1b[0m${ansiFit(content, innerW)}\x1b[2m│\x1b[0m';
+String _borderedRow(String content, int innerW) {
+  final fitted = restoreSurfaceBg(ansiFit(content, innerW), 234);
+  return '$_obsidianBg$_hairlineFg│$_fgReset$fitted$_hairlineFg│$_fgReset$_bgReset';
+}
 
 /// Paint [content] inside a simple bordered panel and center it over
 /// [background], returning a full [termHeight]-row frame.

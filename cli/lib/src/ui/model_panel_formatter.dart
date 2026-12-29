@@ -69,7 +69,7 @@ ModelPanelBuilder buildModelPanel(
     }
     headers.add(
       row.providerId != lastProvider
-          ? row.providerName.styled.cyan.toString()
+          ? row.providerName.styled.bold.brightWhite.toString()
           : '',
     );
     lastProvider = row.providerId;
@@ -91,8 +91,8 @@ ModelPanelBuilder buildModelPanel(
           row.model.id == currentRef.modelId;
       return {
         'provider': headers[i],
-        'marker': isCurrent ? '\u25cf ' : '  ',
-        'name': row.model.name,
+        'marker': isCurrent ? '${'\u25cf'.styled.yellow} ' : '  ',
+        'name': row.model.name.styled.fg256(252).toString(),
         'tag': _renderNotesWithAvailability(row),
       };
     },
@@ -184,5 +184,6 @@ String _renderNotesWithAvailability(CatalogRow row) {
     ModelAvailability.installedOnly => '[local] ',
     ModelAvailability.installed || ModelAvailability.unknown => '',
   };
-  return '$prefix$notes'.styled.dim.toString();
+  if (prefix.isEmpty && notes.isEmpty) return '';
+  return '$prefix$notes'.styled.fg256(245).toString();
 }
