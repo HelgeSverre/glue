@@ -92,7 +92,7 @@ function cellLabel(c: Cell) {
 .rm-wrap {
   overflow-x: auto;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--glue-surface);
 }
 

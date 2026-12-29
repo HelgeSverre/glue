@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 
-type SurfaceId = "tui" | "web";
-
-interface ShowcaseView {
+interface MediaItem {
   id: string;
+  group: "Terminal UI" | "Web UI";
   label: string;
   src: string;
   staticSrc?: string;
@@ -14,303 +13,176 @@ interface ShowcaseView {
   height: number;
 }
 
-const surfaces: Record<
-  SurfaceId,
+const mediaItems: MediaItem[] = [
   {
-    label: string;
-    cmd: string;
-    views: ShowcaseView[];
-  }
-> = {
-  tui: {
-    label: "Terminal UI",
-    cmd: "glue",
-    views: [
-      {
-        id: "tui-chat",
-        label: "Chat & diff",
-        src: "/media/glue-tui-chat.png",
-        alt: "Glue terminal UI showing live thinking, read_file, edit_file inline diff, bash test pass, and minimal B2 footer",
-        caption: "In-place tool diffs and minimal footer.",
-        width: 1440,
-        height: 860,
-      },
-      {
-        id: "tui-walkthrough",
-        label: "Walkthrough ▶",
-        src: "/media/glue-demo.webp",
-        staticSrc: "/media/glue-tui-chat.png",
-        alt: "Glue terminal UI walkthrough showing @image attachment, live in-place tool diffs, floating slash menu, /context, /skills, and /rewind",
-        caption: "Image attach, inline diff, /, /context, /skills, /rewind.",
-        width: 1280,
-        height: 764,
-      },
-      {
-        id: "tui-slash",
-        label: "Slash overlay",
-        src: "/media/glue-tui-slash.png",
-        alt: "Glue floating slash command palette overlaid over the active terminal transcript",
-        caption: "Floating / command palette.",
-        width: 1440,
-        height: 860,
-      },
-      {
-        id: "tui-skills",
-        label: "/skills sheet",
-        src: "/media/glue-tui-skills.png",
-        alt: "Glue bottom floating obsidian /skills sheet showing discovered project skills and details",
-        caption: "Docked /skills browser.",
-        width: 1440,
-        height: 860,
-      },
-    ],
+    id: "tui-walkthrough",
+    group: "Terminal UI",
+    label: "TUI Walkthrough ▶",
+    src: "/media/glue-demo.webp",
+    staticSrc: "/media/glue-tui-chat.png",
+    alt: "Glue terminal UI walkthrough showing @image attachment, live inline diff, floating slash menu, /context, /skills, and /rewind",
+    caption: "Image attach, inline diff, /, /context, /skills, /rewind.",
+    width: 1280,
+    height: 764,
   },
-  web: {
-    label: "Web UI",
-    cmd: "glue web",
-    views: [
-      {
-        id: "web-workspace",
-        label: "Workspace",
-        src: "/media/glue-web.png",
-        alt: "Glue Web UI workspace showing project-grouped sessions, attached image preview, unified diff, and floating Context & Stats card",
-        caption: "Shared sessions, inline images, diffs, and live stats.",
-        width: 1520,
-        height: 900,
-      },
-      {
-        id: "web-walkthrough",
-        label: "Walkthrough ▶",
-        src: "/media/glue-web-demo.webp",
-        staticSrc: "/media/glue-web.png",
-        alt: "Glue Web UI walkthrough showing grouped sidebar, inline image lightbox, expanded unified diff, Context & Stats panel, and /skills dialog",
-        caption: "Sidebar, image lightbox, diff, and /skills in browser.",
-        width: 1280,
-        height: 800,
-      },
-      {
-        id: "web-skills",
-        label: "Skills modal",
-        src: "/media/glue-web-skills.png",
-        alt: "Glue Web UI skills dialog showing project skills, filter input, and activation control",
-        caption: "Filter and activate Agent Skills.",
-        width: 1520,
-        height: 900,
-      },
-    ],
+  {
+    id: "tui-chat",
+    group: "Terminal UI",
+    label: "Chat & diff",
+    src: "/media/glue-tui-chat.png",
+    alt: "Glue terminal UI showing live thinking, read_file, edit_file inline diff, bash test pass, and minimal B2 footer",
+    caption: "In-place tool diffs and minimal B2 footer.",
+    width: 1440,
+    height: 860,
   },
-};
+  {
+    id: "tui-slash",
+    group: "Terminal UI",
+    label: "Slash menu",
+    src: "/media/glue-tui-slash.png",
+    alt: "Glue floating slash command palette overlaid over the active terminal transcript",
+    caption: "Zero-shift floating / command palette.",
+    width: 1440,
+    height: 860,
+  },
+  {
+    id: "tui-skills",
+    group: "Terminal UI",
+    label: "/skills sheet",
+    src: "/media/glue-tui-skills.png",
+    alt: "Glue bottom floating obsidian /skills sheet showing discovered project skills and details",
+    caption: "Bottom docked /skills browser.",
+    width: 1440,
+    height: 860,
+  },
+  {
+    id: "web-walkthrough",
+    group: "Web UI",
+    label: "Web Walkthrough ▶",
+    src: "/media/glue-web-demo.webp",
+    staticSrc: "/media/glue-web.png",
+    alt: "Glue Web UI walkthrough showing grouped sidebar, inline image lightbox, expanded unified diff, Context & Stats panel, and /skills dialog",
+    caption: "Sidebar, image lightbox, diff, Context & Stats, /skills.",
+    width: 1280,
+    height: 800,
+  },
+  {
+    id: "web-workspace",
+    group: "Web UI",
+    label: "Web Workspace",
+    src: "/media/glue-web.png",
+    alt: "Glue Web UI workspace showing project-grouped sessions, attached image preview, unified diff, and floating Context & Stats card",
+    caption: "Shared sessions, inline images, diffs, and live stats.",
+    width: 1520,
+    height: 900,
+  },
+  {
+    id: "web-skills",
+    group: "Web UI",
+    label: "Web /skills",
+    src: "/media/glue-web-skills.png",
+    alt: "Glue Web UI skills dialog showing project skills, filter input, and activation control",
+    caption: "Browse and activate Agent Skills in browser.",
+    width: 1520,
+    height: 900,
+  },
+];
 
-const activeSurface = ref<SurfaceId>("tui");
-const activeViewBySurface = ref<Record<SurfaceId, string>>({
-  tui: "tui-chat",
-  web: "web-workspace",
-});
 const reducedMotion = ref(false);
 const lightboxRef = ref<HTMLDialogElement | null>(null);
+const activeMediaId = ref<string>("tui-walkthrough");
+const copiedInstall = ref(false);
 
-const currentSurface = computed(() => surfaces[activeSurface.value]);
-const currentView = computed(() => {
-  const id = activeViewBySurface.value[activeSurface.value];
-  return (
-    currentSurface.value.views.find((v) => v.id === id) ??
-    currentSurface.value.views[0]
-  );
-});
-const currentSrc = computed(() =>
-  reducedMotion.value && currentView.value.staticSrc
-    ? currentView.value.staticSrc
-    : currentView.value.src,
+const activeMedia = computed(
+  () => mediaItems.find((m) => m.id === activeMediaId.value) ?? mediaItems[0],
 );
 
-function selectSurface(id: SurfaceId) {
-  activeSurface.value = id;
-}
+const activeMediaSrc = computed(() =>
+  reducedMotion.value && activeMedia.value.staticSrc
+    ? activeMedia.value.staticSrc
+    : activeMedia.value.src,
+);
 
-function selectView(viewId: string) {
-  activeViewBySurface.value = {
-    ...activeViewBySurface.value,
-    [activeSurface.value]: viewId,
-  };
-}
-
-function onSurfaceKeydown(e: KeyboardEvent) {
-  if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
-    e.preventDefault();
-    const next: SurfaceId =
-      e.key === "Home"
-        ? "tui"
-        : e.key === "End"
-          ? "web"
-          : activeSurface.value === "tui"
-            ? "web"
-            : "tui";
-    selectSurface(next);
-    const btn = document.getElementById(`surface-tab-${next}`);
-    btn?.focus();
-  }
-}
-
-function openLightbox() {
+function openMedia(id: string) {
+  activeMediaId.value = id;
   lightboxRef.value?.showModal();
 }
 
-// ── Capabilities (3×2 hairline obsidian grid) ────────────────────────────
-interface Capability {
-  num: string;
-  title: string;
-  desc: string;
-  links: { label: string; href: string }[];
-}
-
-const capabilities: Capability[] = [
-  {
-    num: "01",
-    title: "TUI & Web UI",
-    desc: "Obsidian terminal UI plus glue web (:4583) over the same local sessions.",
-    links: [
-      { label: "TUI", href: "/docs/using-glue/interactive-mode" },
-      { label: "Web UI", href: "/docs/using-glue/web-ui" },
-    ],
-  },
-  {
-    num: "02",
-    title: "Lean context",
-    desc: "Lazy tool search, /context breakdown, /compact, and /rewind file checkpoints.",
-    links: [
-      { label: "Tools", href: "/docs/using-glue/tools" },
-      { label: "Approval", href: "/docs/using-glue/tool-approval" },
-    ],
-  },
-  {
-    num: "03",
-    title: "Web tooling",
-    desc: "Search, HTML/PDF fetch with vision OCR, and Chrome over CDP.",
-    links: [
-      { label: "Web tools", href: "/web" },
-      { label: "Browser", href: "/docs/advanced/browser-automation" },
-    ],
-  },
-  {
-    num: "04",
-    title: "Multimodal & local",
-    desc: "Paste or @-attach images, fork from /history, export standalone /share HTML.",
-    links: [
-      { label: "Sessions", href: "/sessions" },
-      { label: "File refs", href: "/docs/using-glue/file-references" },
-    ],
-  },
-  {
-    num: "05",
-    title: "MCP, Skills & ACP",
-    desc: "MCP servers with OAuth, Agent Skills, and glue acp for editors.",
-    links: [
-      { label: "MCP", href: "/docs/advanced/mcp" },
-      { label: "Skills", href: "/docs/advanced/skills" },
-      { label: "ACP", href: "/docs/advanced/acp-server" },
-    ],
-  },
-  {
-    num: "06",
-    title: "Any model",
-    desc: "Native adapters for Anthropic, OpenAI, Gemini, Copilot, Ollama, and custom endpoints.",
-    links: [
-      { label: "Models", href: "/models" },
-      { label: "Providers", href: "/docs/using-glue/models-and-providers" },
-    ],
-  },
-];
-
-// ── Interactive config switcher (Runtimes & setup) ───────────────────────
-type ConfigTabId = "model" | "docker" | "cloud" | "web";
-
-const configTabs: { id: ConfigTabId; label: string; path: string; code: string }[] = [
-  {
-    id: "model",
-    label: "Model & context",
-    path: "~/.glue/config.yaml",
-    code: `active_model: anthropic/claude-sonnet-5-6
-approval_mode: confirm
-
-reasoning:
-  effort: medium            # auto | off | low | medium | high | max
-
-context:
-  auto_compact: true
-  lazy_tools: auto          # defer MCP & heavy schemas to tool_search
-  skill_prompt_mode: auto`,
-  },
-  {
-    id: "docker",
-    label: "Docker sandbox",
-    path: "~/.glue/config.yaml",
-    code: `runtime: docker
-
-docker:
-  image: ubuntu:24.04
-  shell: sh
-  fallback_to_host: true    # stay usable if Docker daemon is stopped
-  mounts:
-    - /path/to/shared:ro`,
-  },
-  {
-    id: "cloud",
-    label: "Cloud sandbox",
-    path: "~/.glue/config.yaml",
-    code: `# Pick daytona, sprites (Fly.io), or modal
-runtime: daytona
-
-daytona:
-  api_key: env:DAYTONA_API_KEY
-  # api_base_url: https://app-eu.daytona.io/api
-
-# Pull remote git commits back to your repo afterward:
-#   glue session diff <id> && glue session apply <id>`,
-  },
-  {
-    id: "web",
-    label: "Web & browser",
-    path: "~/.glue/config.yaml",
-    code: `web:
-  search:
-    provider: brave         # brave | tavily | firecrawl | duckduckgo
-  pdf:
-    enable_ocr_fallback: true
-    ocr_provider: mistral   # mistral | openai
-  browser:
-    backend: local          # local | docker | browserbase | steel | ...
-    headed: false`,
-  },
-];
-
-const activeConfig = ref<ConfigTabId>("model");
-const currentConfig = computed(
-  () => configTabs.find((t) => t.id === activeConfig.value) ?? configTabs[0],
-);
-
-function onConfigKeydown(e: KeyboardEvent) {
-  const idx = configTabs.findIndex((t) => t.id === activeConfig.value);
-  if (idx === -1) return;
-  let nextIdx: number | null = null;
-  if (e.key === "ArrowRight") nextIdx = (idx + 1) % configTabs.length;
-  else if (e.key === "ArrowLeft")
-    nextIdx = (idx - 1 + configTabs.length) % configTabs.length;
-  else if (e.key === "Home") nextIdx = 0;
-  else if (e.key === "End") nextIdx = configTabs.length - 1;
-  if (nextIdx !== null) {
-    e.preventDefault();
-    activeConfig.value = configTabs[nextIdx].id;
-    document.getElementById(`cfg-tab-${configTabs[nextIdx].id}`)?.focus();
+async function copyInstall() {
+  try {
+    await navigator.clipboard.writeText(
+      "curl -fsSL https://getglue.dev/install.sh | sh",
+    );
+    copiedInstall.value = true;
+    setTimeout(() => (copiedInstall.value = false), 1400);
+  } catch {
+    /* clipboard blocked */
   }
 }
 
-// ── Real conversation-event-v1 JSONL excerpt ─────────────────────────────
-const sessionSample = [
-  `{"type":"user_message","sequence":1,"text":"Fix edge hyphens","images":[{"path":"attachments/a8f2.png"}]}`,
-  `{"type":"tool_call","sequence":2,"id":"c1","name":"edit_file","arguments":{"path":"lib/slugify.dart"}}`,
-  `{"type":"tool_result","sequence":3,"call_id":"c1","success":true,"summary":"+5 -1"}`,
-  `{"type":"assistant_message","sequence":4,"model_ref":"anthropic/claude-sonnet-5-6","text":"5/5 passed."}`,
-  `{"type":"title_generated","sequence":5,"title":"Fix edge-hyphen bug in slugify"}`,
+const features = [
+  {
+    title: "Any model",
+    desc: "Five native adapters across Anthropic, OpenAI, Gemini, Copilot, Ollama, and custom gateways.",
+  },
+  {
+    title: "Terminal & Web UI",
+    desc: "Use glue in your shell or glue web on :4583 over the exact same local session store.",
+  },
+  {
+    title: "Inline diffs",
+    desc: "Tool calls update in place with syntax-colored diffs and compact execution summaries.",
+  },
+  {
+    title: "Web & browser",
+    desc: "Search, HTML/PDF fetch with vision OCR, and Chrome automation over CDP.",
+  },
+  {
+    title: "MCP servers",
+    desc: "Connect stdio, Streamable HTTP/SSE, and WebSocket MCP tools with OAuth 2.1.",
+  },
+  {
+    title: "Agent skills",
+    desc: "Load agentskills.io SKILL.md workflows with /skills and compact prompt indexes.",
+  },
+  {
+    title: "Lean context",
+    desc: "Lazy tool_search lookup, live /context breakdown, and automatic /compact.",
+  },
+  {
+    title: "File checkpoints",
+    desc: "Roll back workspace edits per turn with /rewind without touching git history.",
+  },
+  {
+    title: "Multimodal images",
+    desc: "Paste or @-attach screenshots; stored in attachments/ and inlined in /share HTML.",
+  },
+  {
+    title: "Permissions",
+    desc: "Confirm mode on by default; approve once, trust per tool, or toggle with Shift+Tab.",
+  },
+];
+
+const providers = [
+  { name: "Anthropic", model: "claude-sonnet-5-6" },
+  { name: "OpenAI", model: "gpt-6.2-sol" },
+  { name: "Google Gemini", model: "gemini-helium" },
+  { name: "OpenCode Go", model: "deepseek-v4.1-flash" },
+  { name: "Mistral", model: "mistral-large-4" },
+  { name: "Groq", model: "gpt-oss-120b" },
+  { name: "GitHub Copilot", model: "OAuth device flow" },
+  { name: "Ollama", model: "qwen3.8:27b" },
+];
+
+const toolsAndRuntimes = [
+  { name: "Host shell", sub: "Default runtime", href: "/runtimes" },
+  { name: "Docker", sub: "Ephemeral sandbox", href: "/docs/using-glue/docker-sandbox" },
+  { name: "Daytona", sub: "Cloud sandbox", href: "/docs/using-glue/daytona" },
+  { name: "Sprites", sub: "Fly.io VM", href: "/docs/using-glue/sprites" },
+  { name: "Modal", sub: "Auto-capped sandbox", href: "/docs/using-glue/modal" },
+  { name: "MCP", sub: "stdio · HTTP · OAuth", href: "/docs/advanced/mcp" },
+  { name: "Agent Skills", sub: "SKILL.md workflows", href: "/docs/advanced/skills" },
+  { name: "Chrome CDP", sub: "7 browser backends", href: "/docs/advanced/browser-automation" },
 ];
 
 onMounted(() => {
@@ -318,7 +190,6 @@ onMounted(() => {
   reducedMotion.value =
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-  // Fallback for browsers without <dialog closedby="any"> (modern-web-guidance).
   const dialog = lightboxRef.value;
   if (dialog && !("closedBy" in HTMLDialogElement.prototype)) {
     const isOutside = (e: PointerEvent) => {
@@ -342,275 +213,339 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="home">
-    <!-- ─── Hero + Live Showcase ──────────────────────────────────────── -->
-    <section class="hero">
-      <div class="wrap">
-        <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="eyebrow-dot" aria-hidden="true" />
-            <span>terminal · web ui · acp</span>
-          </div>
+  <main class="oc-home">
+    <!-- ─── Hero ──────────────────────────────────────────────────────── -->
+    <section class="oc-hero">
+      <h1 class="oc-h1">The local coding agent</h1>
+      <p class="oc-lead">
+        Bring any provider or local Ollama. Edits code, runs shell, and drives a
+        browser from your terminal, <code>glue web</code>, or editor over ACP.
+      </p>
 
-          <h1 class="headline">A small coding agent for the terminal.</h1>
-
-          <p class="sub">
-            Edits code, runs shell, drives a browser. Local sessions and an
-            optional <code>glue web</code> UI.
-          </p>
-
-          <div class="hero-actions">
-            <div class="install-box">
-              <InstallSnippet />
-            </div>
-            <div class="btn-row">
-              <a class="btn btn-primary" href="/docs/getting-started/quick-start"
-                >Quick start →</a
-              >
-              <a class="btn btn-ghost" href="/features">Features</a>
-              <a class="btn btn-ghost" href="/why">Why Glue</a>
-            </div>
-          </div>
-        </div>
-
-        <!-- ── Live Interactive Showcase Stage ── -->
-        <div class="stage">
-          <div class="stage-bar">
-            <div
-              class="stage-tabs"
-              role="tablist"
-              aria-label="Glue interface previews"
-              @keydown="onSurfaceKeydown"
-            >
-              <button
-                id="surface-tab-tui"
-                type="button"
-                role="tab"
-                class="stage-tab"
-                :aria-selected="activeSurface === 'tui'"
-                :tabindex="activeSurface === 'tui' ? 0 : -1"
-                @click="selectSurface('tui')"
-              >
-                Terminal UI
-              </button>
-              <button
-                id="surface-tab-web"
-                type="button"
-                role="tab"
-                class="stage-tab"
-                :aria-selected="activeSurface === 'web'"
-                :tabindex="activeSurface === 'web' ? 0 : -1"
-                @click="selectSurface('web')"
-              >
-                Web UI
-              </button>
-            </div>
-
-            <div class="stage-meta">
-              <code class="stage-cmd">$ {{ currentSurface.cmd }}</code>
-              <button
-                type="button"
-                class="stage-expand"
-                @click="openLightbox"
-                aria-label="Inspect full-size preview"
-              >
-                Expand ⤢
-              </button>
-            </div>
-          </div>
-
-          <div
-            class="stage-panel"
-            role="tabpanel"
-            :aria-labelledby="`surface-tab-${activeSurface}`"
+      <!-- 4-column surface strip -->
+      <div class="surfaces">
+        <!-- 1. Terminal -->
+        <article class="surface">
+          <button
+            type="button"
+            class="surface-media"
+            @click="openMedia('tui-walkthrough')"
+            aria-label="Open Terminal UI walkthrough"
           >
+            <img
+              src="/media/glue-tui-chat.png"
+              alt="Glue Obsidian TUI with inline unified diff and minimal B2 footer"
+              width="1440"
+              height="860"
+              fetchpriority="high"
+              class="surface-img surface-img-tui"
+            />
+            <span class="surface-play">▶ walkthrough</span>
+          </button>
+          <h2 class="surface-title">Terminal</h2>
+          <p class="surface-desc">
+            Obsidian TUI with inline diffs, floating overlays, and
+            <code>/rewind</code>.
+          </p>
+          <div class="surface-cta">
             <button
               type="button"
-              class="stage-media-btn"
-              @click="openLightbox"
-              :aria-label="`Open full-size view: ${currentView.label}`"
+              class="sq-btn sq-btn-light"
+              @click="copyInstall"
             >
-              <img
-                :key="currentSrc"
-                :src="currentSrc"
-                :alt="currentView.alt"
-                :width="currentView.width"
-                :height="currentView.height"
-                fetchpriority="high"
-                decoding="async"
-                class="stage-img"
-              />
+              {{ copiedInstall ? "Copied install ✓" : "Copy install" }}
+            </button>
+            <button
+              type="button"
+              class="sq-btn sq-btn-icon"
+              @click="openMedia('tui-walkthrough')"
+              aria-label="Watch TUI walkthrough"
+              title="Watch walkthrough"
+            >
+              ▶
             </button>
           </div>
+        </article>
 
-          <div class="stage-foot">
-            <div class="view-pills" role="group" aria-label="Select screenshot">
-              <button
-                v-for="view in currentSurface.views"
-                :key="view.id"
-                type="button"
-                class="view-pill"
-                :class="{ active: currentView.id === view.id }"
-                @click="selectView(view.id)"
-              >
-                {{ view.label }}
-              </button>
-            </div>
-            <p class="stage-caption">{{ currentView.caption }}</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ─── Capabilities (hairline 3×2 grid) ──────────────────────────── -->
-    <section class="section">
-      <div class="wrap">
-        <header class="sec-head">
-          <div class="kicker">built in</div>
-          <h2 class="sec-title">One binary. No account.</h2>
-        </header>
-
-        <div class="cap-grid">
-          <article v-for="c in capabilities" :key="c.num" class="cap-cell">
-            <div class="cap-num">{{ c.num }}</div>
-            <h3 class="cap-title">{{ c.title }}</h3>
-            <p class="cap-desc">{{ c.desc }}</p>
-            <div class="cap-links">
-              <a v-for="l in c.links" :key="l.href" :href="l.href"
-                >{{ l.label }} →</a
-              >
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ─── Runtimes & Configuration ──────────────────────────────────── -->
-    <section class="section">
-      <div class="wrap split">
-        <div class="split-copy">
-          <div class="kicker">runtimes</div>
-          <h2 class="sec-title">Host, Docker, or cloud.</h2>
-          <p class="sec-lede">
-            Swap execution or browser backends with a single config line.
+        <!-- 2. Web UI -->
+        <article class="surface">
+          <button
+            type="button"
+            class="surface-media"
+            @click="openMedia('web-walkthrough')"
+            aria-label="Open Web UI walkthrough"
+          >
+            <img
+              src="/media/glue-web.png"
+              alt="Glue Web UI workspace showing sessions, inline image attachment, diff, and live Context & Stats"
+              width="1520"
+              height="900"
+              fetchpriority="high"
+              class="surface-img surface-img-web"
+            />
+            <span class="surface-play">▶ walkthrough</span>
+          </button>
+          <h2 class="surface-title">Web UI</h2>
+          <p class="surface-desc">
+            Local browser workspace on <code>:4583</code> over the same
+            sessions.
           </p>
-
-          <dl class="ladder-list">
-            <div>
-              <dt><code>host</code></dt>
-              <dd>Your shell and local tools.</dd>
-            </div>
-            <div>
-              <dt><code>docker</code></dt>
-              <dd>Ephemeral container at <code>/workspace</code>.</dd>
-            </div>
-            <div>
-              <dt><code>daytona · sprites · modal</code></dt>
-              <dd>Remote sandboxes; pull patches via <code>glue session apply</code>.</dd>
-            </div>
-          </dl>
-
-          <div class="inline-links">
-            <a href="/runtimes">Runtime matrix →</a>
-            <a href="/web">Browser backends →</a>
-            <a href="/docs/getting-started/configuration">Config →</a>
-          </div>
-        </div>
-
-        <div class="code-card">
-          <div class="code-head">
-            <div
-              class="code-tabs"
-              role="tablist"
-              aria-label="Configuration examples"
-              @keydown="onConfigKeydown"
+          <div class="surface-cta">
+            <a href="/docs/using-glue/web-ui" class="sq-btn sq-btn-light">
+              Web UI docs
+            </a>
+            <button
+              type="button"
+              class="sq-btn sq-btn-icon"
+              @click="openMedia('web-walkthrough')"
+              aria-label="Watch Web UI walkthrough"
+              title="Watch walkthrough"
             >
-              <button
-                v-for="tab in configTabs"
-                :id="`cfg-tab-${tab.id}`"
-                :key="tab.id"
-                type="button"
-                role="tab"
-                class="code-tab"
-                :aria-selected="activeConfig === tab.id"
-                :tabindex="activeConfig === tab.id ? 0 : -1"
-                @click="activeConfig = tab.id"
-              >
-                {{ tab.label }}
-              </button>
-            </div>
+              ▶
+            </button>
           </div>
-          <div
-            class="code-panel"
-            role="tabpanel"
-            :aria-labelledby="`cfg-tab-${currentConfig.id}`"
-          >
-            <div class="code-path">{{ currentConfig.path }}</div>
-            <pre class="code-pre"><code>{{ currentConfig.code }}</code></pre>
-          </div>
-        </div>
-      </div>
-    </section>
+        </article>
 
-    <!-- ─── Plain-Text Sessions ───────────────────────────────────────── -->
-    <section class="section">
-      <div class="wrap split">
-        <div class="split-copy">
-          <div class="kicker">sessions</div>
-          <h2 class="sec-title">Plain-text local history.</h2>
-          <p class="sec-lede">
-            Append-only JSONL and attachments in <code>~/.glue/sessions/</code>.
-            No SaaS, no telemetry.
+        <!-- 3. Editor (ACP) -->
+        <article class="surface">
+          <a href="/docs/advanced/acp-server" class="surface-media surface-code-tile">
+            <pre class="tile-code"><code><span class="tk-dim">$</span> glue acp --stdio --persist
+
+<span class="tk-accent">→</span> session/new
+<span class="tk-dim">←</span> agent_message_chunk
+<span class="tk-dim">←</span> tool_call <span class="tk-fg">edit_file</span>
+<span class="tk-ok">✓</span> tool_call_update</code></pre>
+          </a>
+          <h2 class="surface-title">Editor (ACP)</h2>
+          <p class="surface-desc">
+            Plug Glue into ACP editors over stdio or WebSocket.
           </p>
-
-          <ul class="cli-list">
-            <li><code>glue --continue</code> <span>resume latest</span></li>
-            <li><code>glue web</code> <span>open browser workspace</span></li>
-            <li><code>glue session diff &lt;id&gt;</code> <span>inspect cloud patch</span></li>
-            <li><code>glue acp --persist</code> <span>save editor runs</span></li>
-          </ul>
-
-          <div class="inline-links">
-            <a href="/sessions">Session format →</a>
-            <a href="/docs/using-glue/sessions">Guide →</a>
+          <div class="surface-cta">
+            <a href="/docs/advanced/acp-server" class="sq-btn sq-btn-light">
+              ACP docs
+            </a>
           </div>
-        </div>
+        </article>
 
-        <div class="code-card">
-          <div class="code-head code-head-static">
-            <span class="code-path-label">~/.glue/sessions/1798550634760/conversation.jsonl</span>
+        <!-- 4. Sandboxes -->
+        <article class="surface">
+          <a href="/runtimes" class="surface-media surface-code-tile">
+            <pre class="tile-code"><code><span class="tk-dim"># ~/.glue/config.yaml</span>
+runtime: <span class="tk-accent">docker</span>
+<span class="tk-dim"># host · daytona · sprites · modal</span>
+
+web:
+  browser:
+    backend: <span class="tk-fg">local</span></code></pre>
+          </a>
+          <h2 class="surface-title">Sandboxes</h2>
+          <p class="surface-desc">
+            Isolate shell and Chrome in Docker, Daytona, Sprites, or Modal.
+          </p>
+          <div class="surface-cta">
+            <a href="/runtimes" class="sq-btn sq-btn-light">
+              Runtimes
+            </a>
           </div>
-          <pre
-            class="code-pre jsonl-pre"
-          ><code v-for="(line, idx) in sessionSample" :key="idx">{{ line }}
-</code></pre>
-        </div>
+        </article>
       </div>
+
+      <p class="oc-trust">
+        Plain-text JSONL sessions · 5 native adapters · MIT licensed
+      </p>
     </section>
 
-    <!-- ─── Quiet Bottom CTA ──────────────────────────────────────────── -->
-    <section class="section section-cta">
-      <div class="wrap cta-wrap">
-        <h2 class="cta-title">Try Glue.</h2>
-        <p class="cta-sub">
-          macOS, Linux, Windows. Bring any API key or Ollama.
+    <!-- ─── Band 1: What is Glue? ─────────────────────────────────────── -->
+    <section class="band">
+      <div class="band-label">What is Glue?</div>
+      <div class="band-body">
+        <p class="band-lead">
+          Glue is a local-first coding agent with deeper web tooling than usual.
+          Use it in the terminal, in your browser with
+          <a href="/docs/using-glue/web-ui">glue web</a>, or from an editor over
+          <a href="/docs/advanced/acp-server">ACP</a>.
+          <a href="/docs/getting-started/installation">Read the docs</a>.
         </p>
-        <div class="cta-install">
-          <InstallSnippet />
-        </div>
-        <div class="btn-row btn-row-center">
-          <a class="btn btn-primary" href="/docs/getting-started/quick-start"
-            >Quick start →</a
+
+        <dl class="feat-list">
+          <div v-for="f in features" :key="f.title" class="feat-item">
+            <dt>{{ f.title }}</dt>
+            <dd>{{ f.desc }}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- ─── Band 2: Get started ───────────────────────────────────────── -->
+    <section class="band">
+      <div class="band-label">Get started</div>
+      <div class="band-body">
+        <p class="band-lead">
+          Install the single binary and bring any API key, GitHub Copilot OAuth,
+          or local Ollama. No account required.
+        </p>
+
+        <ol class="steps">
+          <li class="step step-install">
+            <span class="step-num">01</span>
+            <div class="step-info">
+              <div class="step-title">Install</div>
+              <p class="step-desc">macOS, Linux, or Windows.</p>
+              <div class="step-snippet">
+                <InstallSnippet />
+              </div>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="step-num">02</span>
+            <div class="step-info">
+              <div class="step-title">Connect a model</div>
+              <p class="step-desc">
+                Export an API key, run <code>/provider add</code>, or use local
+                Ollama.
+              </p>
+            </div>
+            <a href="/models" class="sq-btn sq-btn-dark">Model catalog →</a>
+          </li>
+
+          <li class="step">
+            <span class="step-num">03</span>
+            <div class="step-info">
+              <div class="step-title">Run it</div>
+              <p class="step-desc">
+                Launch <code>glue</code> in any repo, or <code>glue web</code>
+                in your browser.
+              </p>
+            </div>
+            <a href="/docs/getting-started/quick-start" class="sq-btn sq-btn-dark"
+              >Quick start →</a
+            >
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ─── Band 3: Bring your models ─────────────────────────────────── -->
+    <section class="band">
+      <div class="band-label">Bring your models</div>
+      <div class="band-body">
+        <p class="band-lead">
+          Curated catalog addressed as <code>provider/model</code>. Add any
+          OpenAI-compatible endpoint in <code>~/.glue/models.yaml</code>.
+          <a href="/models">Full catalog</a>.
+        </p>
+
+        <div class="cell-grid">
+          <a
+            v-for="p in providers"
+            :key="p.name"
+            href="/models"
+            class="grid-cell"
           >
-          <a class="btn btn-ghost" href="/docs/getting-started/installation"
-            >Build from source</a
-          >
-          <a class="btn btn-ghost" href="/models">Model catalog</a>
+            <span class="cell-name">{{ p.name }}</span>
+            <span class="cell-sub">{{ p.model }}</span>
+          </a>
         </div>
       </div>
     </section>
 
-    <!-- ─── Native Full-Resolution Lightbox (<dialog closedby="any">) ── -->
+    <!-- ─── Band 4: Bring your tools & runtimes ───────────────────────── -->
+    <section class="band">
+      <div class="band-label">Tools &amp; runtimes</div>
+      <div class="band-body">
+        <p class="band-lead">
+          Connect <a href="/docs/advanced/mcp">MCP servers</a>, teach workflows
+          with <a href="/docs/advanced/skills">skills</a>, drive Chrome over
+          <a href="/web">CDP</a>, or move execution into a
+          <a href="/runtimes">sandbox</a>.
+        </p>
+
+        <div class="cell-grid">
+          <a
+            v-for="t in toolsAndRuntimes"
+            :key="t.name"
+            :href="t.href"
+            class="grid-cell"
+          >
+            <span class="cell-name">{{ t.name }}</span>
+            <span class="cell-sub">{{ t.sub }}</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Band 5: Local-first & open source ─────────────────────────── -->
+    <section class="band">
+      <div class="band-label">Local-first</div>
+      <div class="band-body">
+        <p class="band-lead">
+          Every run writes plain-text JSONL under
+          <code>~/.glue/sessions/</code>. Inspect with <code>tail -f</code>,
+          export via <code>/share</code>, or browse in <code>glue web</code>. No
+          SaaS dashboard, no telemetry upload.
+          <a href="/sessions">Session format</a>.
+        </p>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-val">5</div>
+            <div class="stat-label">Native adapters</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val">5</div>
+            <div class="stat-label">Execution runtimes</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val">0</div>
+            <div class="stat-label">Cloud accounts</div>
+          </div>
+          <div class="stat">
+            <div class="stat-val">MIT</div>
+            <div class="stat-label">Open source</div>
+          </div>
+        </div>
+
+        <div class="band-actions">
+          <a
+            href="https://github.com/helgesverre/glue"
+            class="sq-btn sq-btn-light"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub ↗
+          </a>
+          <a href="/why" class="sq-btn sq-btn-dark">Why Glue</a>
+          <a href="/features" class="sq-btn sq-btn-dark">Feature status</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Closing Feature Block (Glue Web) ──────────────────────────── -->
+    <section class="closing">
+      <div class="closing-box">
+        <div class="closing-kicker">GLUE WEB</div>
+        <h2 class="closing-title">Same harness, in your browser.</h2>
+        <p class="closing-sub">
+          Browse grouped sessions, inspect unified diffs, preview pasted
+          screenshots, and connect providers locally on port 4583.
+        </p>
+        <div class="closing-actions">
+          <a href="/docs/using-glue/web-ui" class="sq-btn sq-btn-accent">
+            Explore Web UI
+          </a>
+          <button
+            type="button"
+            class="sq-btn sq-btn-dark"
+            @click="openMedia('web-walkthrough')"
+          >
+            Watch walkthrough ▶
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Native Full-Resolution Media Lightbox ─────────────────────── -->
     <dialog
       ref="lightboxRef"
       class="lightbox"
@@ -619,690 +554,572 @@ onMounted(() => {
     >
       <div class="lb-head">
         <h1 id="lightbox-title" class="lb-title">
-          {{ currentSurface.label }} · {{ currentView.label }}
+          {{ activeMedia.group }} · {{ activeMedia.label }}
         </h1>
         <form method="dialog">
           <button type="submit" class="lb-close" autofocus>Close</button>
         </form>
       </div>
+
+      <div class="lb-strip" role="group" aria-label="Switch preview">
+        <button
+          v-for="item in mediaItems"
+          :key="item.id"
+          type="button"
+          class="lb-pill"
+          :class="{ active: activeMedia.id === item.id }"
+          @click="activeMediaId = item.id"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+
       <div class="lb-body">
         <img
-          :src="currentSrc"
-          :alt="currentView.alt"
-          :width="currentView.width"
-          :height="currentView.height"
+          :key="activeMediaSrc"
+          :src="activeMediaSrc"
+          :alt="activeMedia.alt"
+          :width="activeMedia.width"
+          :height="activeMedia.height"
           class="lb-img"
         />
       </div>
-      <p class="lb-caption">{{ currentView.caption }}</p>
+
+      <p class="lb-caption">{{ activeMedia.caption }}</p>
     </dialog>
   </main>
 </template>
 
 <style scoped>
-.home {
-  --fg: var(--vp-c-text-1);
-  --fg-2: var(--vp-c-text-2);
-  --fg-3: var(--vp-c-text-3);
-  --border: var(--vp-c-divider);
-  --border-strong: var(--glue-border-strong);
-  --surface: var(--glue-surface);
-  --canvas: var(--glue-canvas);
+.oc-home {
+  --fg: #f4f4f6;
+  --fg-2: #9a9aa8;
+  --fg-3: #686876;
+  --line: #1c1c23;
+  --line-strong: #2b2b35;
+  --tile: #101014;
   --accent: var(--glue-accent);
 
   color: var(--fg);
   font-family: var(--vp-font-family-base);
 }
 
-.home :deep(a) {
-  text-decoration: none;
-}
-
-.home :deep(code) {
+.oc-home code {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.9em;
+  font-size: 0.88em;
+  color: var(--fg);
   background: transparent;
   padding: 0;
-  color: var(--fg);
-}
-
-.wrap {
-  max-inline-size: 1140px;
-  margin-inline: auto;
-  padding-inline: 1.75rem;
-}
-
-@media (max-width: 680px) {
-  .wrap {
-    padding-inline: 1.15rem;
-  }
 }
 
 /* ── Hero ─────────────────────────────────────────────────────────────── */
-.hero {
-  padding-block: calc(var(--vp-nav-height, 64px) + 1.75rem) 3.5rem;
+.oc-hero {
+  padding-block: 0.25rem 3.5rem;
 }
 
-@media (max-width: 680px) {
-  .hero {
-    padding-block: calc(var(--vp-nav-height, 64px) + 1.25rem) 2.5rem;
-  }
-}
-
-.hero-copy {
-  max-inline-size: 920px;
-}
-
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
+.oc-h1 {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.74rem;
-  color: var(--fg-3);
-  margin-block-end: 0.85rem;
-}
-
-.eyebrow-dot {
-  inline-size: 7px;
-  block-size: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.headline {
-  font-size: clamp(2rem, 3.8vw, 2.95rem);
-  line-height: 1.08;
+  font-size: clamp(2.15rem, 4.4vw, 3.5rem);
+  font-weight: 400;
+  line-height: 1.06;
   letter-spacing: -0.03em;
-  font-weight: 600;
-  margin: 0 0 0.9rem;
+  margin: 0 0 1.25rem;
   color: var(--fg);
 }
 
-.sub {
-  font-size: clamp(0.98rem, 1.15vw, 1.06rem);
+.oc-lead {
+  font-size: clamp(0.98rem, 1.15vw, 1.08rem);
   line-height: 1.6;
   color: var(--fg-2);
-  margin: 0 0 1.35rem;
-  max-inline-size: 74ch;
+  max-inline-size: 62ch;
+  margin: 0 0 2.75rem;
 }
 
-.hero-actions {
+/* ── 4-column Surface Strip ───────────────────────────────────────────── */
+.surfaces {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 1080px) {
+  .surfaces {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem 1.25rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .surfaces {
+    grid-template-columns: 1fr;
+  }
+}
+
+.surface {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.7rem;
-}
-
-.install-box {
-  flex: 1 1 300px;
+  flex-direction: column;
   min-inline-size: 0;
+}
+
+.surface-media {
+  position: relative;
+  display: block;
   inline-size: 100%;
-  max-inline-size: 470px;
+  aspect-ratio: 4 / 4.4;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--tile);
+  overflow: hidden;
+  cursor: pointer;
+  text-decoration: none;
+  margin-block-end: 1rem;
+  transition: border-color 140ms ease;
 }
 
-.install-box :deep(.is-wrap) {
-  margin: 0;
+.surface-media:hover {
+  border-color: var(--line-strong);
 }
 
-.btn-row {
+.surface-img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  transition: transform 240ms ease;
+}
+
+.surface-img-tui {
+  object-position: left top;
+}
+
+.surface-img-web {
+  object-position: center top;
+}
+
+.surface-media:hover .surface-img {
+  transform: scale(1.02);
+}
+
+.surface-play {
+  position: absolute;
+  inset-inline-end: 0.65rem;
+  inset-block-end: 0.65rem;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.7rem;
+  color: var(--fg);
+  background: rgba(9, 9, 11, 0.86);
+  border: 1px solid var(--line-strong);
+  padding: 0.22rem 0.5rem;
+}
+
+.surface-code-tile {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
   align-items: center;
+  padding: 1.25rem;
+  text-align: left;
+  background: #0d0d11;
 }
 
-.btn-row-center {
-  justify-content: center;
+.tile-code {
+  margin: 0;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.74rem;
+  line-height: 1.75;
+  color: var(--fg-2);
+  white-space: pre;
+  overflow: hidden;
 }
 
-.btn {
+.tk-dim {
+  color: var(--fg-3);
+}
+.tk-fg {
+  color: var(--fg);
+}
+.tk-accent {
+  color: var(--accent);
+}
+.tk-ok {
+  color: var(--glue-success);
+}
+
+.surface-title {
+  margin: 0 0 0.4rem;
+  font-family: var(--vp-font-family-base);
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.surface-desc {
+  margin: 0 0 1.1rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  flex: 1;
+}
+
+.surface-cta {
+  display: flex;
+  gap: 2px;
+}
+
+/* ── Sharp OpenCode-style Square Buttons ──────────────────────────────── */
+.sq-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.66rem 1.05rem;
-  border-radius: 5px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.25;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.52rem 0.9rem;
+  border-radius: 0;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
   transition:
     background-color 120ms ease,
     border-color 120ms ease,
     color 120ms ease;
 }
 
-.btn-primary {
+.sq-btn-light {
+  background: #ececf0;
+  color: #09090b;
+  border-color: #ececf0;
+}
+
+.sq-btn-light:hover {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.sq-btn-accent {
   background: var(--accent);
   color: #09090b;
-  border: 1px solid var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 
-.btn-primary:hover {
+.sq-btn-accent:hover {
   background: #fde047;
   border-color: #fde047;
-  color: #09090b;
 }
 
-.btn-ghost {
+.sq-btn-dark {
   background: transparent;
   color: var(--fg-2);
-  border: 1px solid var(--border);
+  border-color: var(--line-strong);
 }
 
-.btn-ghost:hover {
+.sq-btn-dark:hover {
   color: var(--fg);
-  border-color: var(--border-strong);
-  background: var(--surface);
+  border-color: #464656;
+  background: var(--tile);
 }
 
-/* ── Live Showcase Stage ──────────────────────────────────────────────── */
-.stage {
-  margin-block-start: 1.85rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  overflow: hidden;
+.sq-btn-icon {
+  background: #1a1a21;
+  color: var(--fg-2);
+  border-color: #24242e;
+  padding-inline: 0.65rem;
 }
 
-.stage-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-inline: 1rem;
-  border-block-end: 1px solid var(--border);
-  background: var(--canvas);
+.sq-btn-icon:hover {
+  color: var(--accent);
+  border-color: var(--line-strong);
 }
 
-.stage-tabs {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.stage-tab {
-  position: relative;
-  border: none;
-  background: transparent;
-  color: var(--fg-3);
+.oc-trust {
+  margin: 3.5rem 0 0;
   font-family: var(--vp-font-family-mono);
-  font-size: 0.8rem;
-  padding: 0.72rem 0.85rem;
-  cursor: pointer;
-  transition: color 120ms ease;
-}
-
-.stage-tab:hover {
-  color: var(--fg-2);
-}
-
-.stage-tab[aria-selected="true"] {
-  color: var(--fg);
-}
-
-.stage-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  border-block-end: 2px solid var(--accent);
-}
-
-.stage-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-}
-
-.stage-cmd {
   font-size: 0.76rem;
   color: var(--fg-3);
 }
 
-@media (max-width: 560px) {
-  .stage-cmd {
-    display: none;
+/* ── Editorial 2-Column Bands ─────────────────────────────────────────── */
+.band {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 2.5rem;
+  padding-block: 4rem;
+  border-block-start: 1px solid var(--line);
+}
+
+@media (max-width: 820px) {
+  .band {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    padding-block: 3rem;
   }
 }
 
-.stage-expand {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg-3);
+.band-label {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
-  padding: 0.28rem 0.58rem;
-  border-radius: 4px;
-  cursor: pointer;
-  transition:
-    color 120ms ease,
-    border-color 120ms ease;
-}
-
-.stage-expand:hover {
+  font-size: 0.84rem;
   color: var(--fg);
-  border-color: var(--border-strong);
+  padding-block-start: 0.12rem;
 }
 
-.stage-panel {
-  background: #09090b;
+.band-body {
+  min-inline-size: 0;
 }
 
-.stage-media-btn {
-  display: block;
-  inline-size: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: zoom-in;
-}
-
-.stage-img {
-  display: block;
-  inline-size: 100%;
-  block-size: auto;
-  aspect-ratio: 16 / 9.6;
-  object-fit: contain;
-  background: #09090b;
-}
-
-.stage-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1.25rem;
-  padding: 0.75rem 1rem;
-  border-block-start: 1px solid var(--border);
-  background: var(--canvas);
-}
-
-.view-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.view-pill {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg-3);
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.74rem;
-  padding: 0.3rem 0.65rem;
-  border-radius: 4px;
-  cursor: pointer;
-  transition:
-    color 120ms ease,
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.view-pill:hover {
-  color: var(--fg-2);
-  border-color: var(--border-strong);
-}
-
-.view-pill.active {
-  color: var(--fg);
-  background: var(--vp-c-bg-soft);
-  border-color: var(--border-strong);
-}
-
-.stage-caption {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--fg-3);
-  line-height: 1.45;
-}
-
-/* ── Shared Section Rhythm ────────────────────────────────────────────── */
-.section {
-  padding-block: 4.5rem;
-  border-block-start: 1px solid var(--border);
-}
-
-@media (max-width: 680px) {
-  .section {
-    padding-block: 3.25rem;
-  }
-}
-
-.sec-head {
-  max-inline-size: 640px;
-  margin-block-end: 2.25rem;
-}
-
-.kicker {
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--fg-3);
-  margin-block-end: 0.65rem;
-}
-
-.sec-title {
-  font-size: clamp(1.55rem, 2.8vw, 2.1rem);
-  line-height: 1.15;
-  letter-spacing: -0.025em;
-  font-weight: 600;
-  margin: 0 0 0.75rem;
-  color: var(--fg);
-}
-
-.sec-lede {
-  margin: 0;
-  color: var(--fg-2);
+.band-lead {
+  margin: 0 0 2.25rem;
   font-size: 0.98rem;
   line-height: 1.6;
+  color: var(--fg-2);
+  max-inline-size: 62ch;
 }
 
-.sec-lede strong {
+.band-lead a {
   color: var(--fg);
-  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.24em;
+  text-decoration-color: var(--line-strong);
+  transition: text-decoration-color 120ms ease;
 }
 
-/* ── Capabilities 3×2 Hairline Grid ───────────────────────────────────── */
-.cap-grid {
+.band-lead a:hover {
+  text-decoration-color: var(--accent);
+}
+
+/* ── Borderless 2-Column Feature List ─────────────────────────────────── */
+.feat-list {
+  margin: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--border);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.75rem 2.5rem;
 }
 
-@media (max-width: 960px) {
-  .cap-grid {
+@media (max-width: 620px) {
+  .feat-list {
+    grid-template-columns: 1fr;
+    gap: 1.35rem;
+  }
+}
+
+.feat-item dt {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--fg);
+  margin-block-end: 0.3rem;
+}
+
+.feat-item dd {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+
+/* ── Numbered Steps (01 / 02 / 03) ────────────────────────────────────── */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding-block: 1.25rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.step-install {
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .step {
+    grid-template-columns: 2.2rem minmax(0, 1fr);
+    align-items: start;
+  }
+  .step > .sq-btn {
+    grid-column: 2;
+    justify-self: start;
+    margin-block-start: 0.5rem;
+  }
+}
+
+.step-num {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.78rem;
+  color: var(--fg-3);
+  padding-block-start: 0.15rem;
+}
+
+.step-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--fg);
+  margin-block-end: 0.25rem;
+}
+
+.step-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+.step-snippet {
+  margin-block-start: 0.75rem;
+  max-inline-size: 480px;
+}
+
+.step-snippet :deep(.is-wrap) {
+  margin: 0;
+  border-radius: 0;
+}
+
+/* ── Hairline Architectural Grid (Providers / Tools) ──────────────────── */
+.cell-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-inline-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .cell-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 620px) {
-  .cap-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.cap-cell {
-  background: var(--surface);
-  padding: 1.4rem 1.45rem;
+.grid-cell {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 1.35rem 1rem;
+  border-inline-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  text-decoration: none;
+  transition: background-color 120ms ease;
 }
 
-.cap-num {
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.72rem;
-  color: var(--fg-3);
+.grid-cell:hover {
+  background: var(--tile);
 }
 
-.cap-title {
-  margin: 0;
-  font-size: 1.02rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--fg);
-}
-
-.cap-desc {
-  margin: 0;
-  font-size: 0.89rem;
-  line-height: 1.55;
-  color: var(--fg-2);
-  flex: 1;
-}
-
-.cap-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem;
-  margin-block-start: 0.45rem;
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.76rem;
-}
-
-.cap-links a {
-  color: var(--fg-3);
-  transition: color 120ms ease;
-}
-
-.cap-links a:hover {
-  color: var(--accent);
-}
-
-/* ── Split Sections (Runtimes & Sessions) ─────────────────────────────── */
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  gap: 3rem;
-  align-items: start;
-}
-
-@media (max-width: 920px) {
-  .split {
-    grid-template-columns: 1fr;
-    gap: 2rem;
-  }
-}
-
-.ladder-list {
-  margin: 1.5rem 0 0;
-  border-block-start: 1px solid var(--border);
-}
-
-.ladder-list > div {
-  display: grid;
-  grid-template-columns: 12.5rem 1fr;
-  gap: 0.4rem 1rem;
-  padding-block: 0.72rem;
-  border-block-end: 1px solid var(--border);
-  align-items: baseline;
-}
-
-@media (max-width: 540px) {
-  .ladder-list > div {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ladder-list dt {
-  font-size: 0.82rem;
-  color: var(--fg);
-}
-
-.ladder-list dd {
-  margin: 0;
+.cell-name {
   font-size: 0.88rem;
-  color: var(--fg-2);
-  line-height: 1.5;
-}
-
-.cli-list {
-  list-style: none;
-  padding: 0;
-  margin: 1.5rem 0 0;
-  border-block-start: 1px solid var(--border);
-}
-
-.cli-list li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.35rem 1rem;
-  padding-block: 0.65rem;
-  border-block-end: 1px solid var(--border);
-  font-size: 0.86rem;
-}
-
-.cli-list li code {
+  font-weight: 500;
   color: var(--fg);
 }
 
-.cli-list li span {
-  color: var(--fg-3);
-}
-
-.inline-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.15rem;
-  margin-block-start: 1.35rem;
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.8rem;
-}
-
-.inline-links a {
-  color: var(--accent);
-}
-
-.inline-links a:hover {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
-
-/* ── Code Card + Config Switcher ──────────────────────────────────────── */
-.code-card {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  overflow: hidden;
-  min-inline-size: 0;
-}
-
-.code-head {
-  border-block-end: 1px solid var(--border);
-  background: var(--canvas);
-  padding-inline: 0.5rem;
-  overflow-x: auto;
-}
-
-.code-head-static {
-  padding: 0.65rem 1rem;
-}
-
-.code-path-label {
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.74rem;
-  color: var(--fg-3);
-}
-
-.code-tabs {
-  display: flex;
-  gap: 0.15rem;
-  white-space: nowrap;
-}
-
-.code-tab {
-  position: relative;
-  border: none;
-  background: transparent;
-  color: var(--fg-3);
-  font-family: var(--vp-font-family-mono);
-  font-size: 0.75rem;
-  padding: 0.68rem 0.75rem;
-  cursor: pointer;
-  flex: none;
-  transition: color 120ms ease;
-}
-
-.code-tab:hover {
-  color: var(--fg-2);
-}
-
-.code-tab[aria-selected="true"] {
-  color: var(--fg);
-}
-
-.code-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  border-block-end: 2px solid var(--accent);
-}
-
-.code-panel {
-  padding: 0.9rem 1.1rem 1.1rem;
-}
-
-.code-path {
+.cell-sub {
   font-family: var(--vp-font-family-mono);
   font-size: 0.72rem;
   color: var(--fg-3);
-  margin-block-end: 0.65rem;
 }
 
-.code-pre {
-  margin: 0;
+/* ── Monospace Metrics ────────────────────────────────────────────────── */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-block-end: 2rem;
+}
+
+@media (max-width: 640px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat-val {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.8rem;
-  line-height: 1.65;
+  font-size: clamp(1.85rem, 3.2vw, 2.5rem);
+  font-weight: 400;
+  line-height: 1.05;
   color: var(--fg);
-  white-space: pre;
-  overflow-x: auto;
+  margin-block-end: 0.3rem;
 }
 
-.jsonl-pre {
-  padding: 1rem 1.1rem;
-  font-size: 0.74rem;
-  line-height: 1.85;
-  color: var(--fg-2);
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--fg-3);
 }
 
-.jsonl-pre code {
-  display: block;
-  color: var(--fg-2);
+.band-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
-/* ── Quiet CTA ────────────────────────────────────────────────────────── */
-.section-cta {
-  padding-block: 5rem 5.5rem;
+/* ── Closing Feature Block ────────────────────────────────────────────── */
+.closing {
+  padding-block-start: 2rem;
 }
 
-.cta-wrap {
-  text-align: center;
-  max-inline-size: 620px;
+.closing-box {
+  background: #101014;
+  border: 1px solid var(--line-strong);
+  padding: clamp(2rem, 4vw, 3.25rem);
 }
 
-.cta-title {
-  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
-  line-height: 1.12;
+.closing-kicker {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: var(--fg-3);
+  margin-block-end: 0.85rem;
+}
+
+.closing-title {
+  font-family: var(--vp-font-family-mono);
+  font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+  font-weight: 400;
+  line-height: 1.15;
   letter-spacing: -0.025em;
-  font-weight: 600;
-  margin: 0 0 0.65rem;
+  margin: 0 0 0.85rem;
+  color: var(--fg);
 }
 
-.cta-sub {
-  margin: 0 0 1.5rem;
+.closing-sub {
+  margin: 0 0 1.75rem;
+  font-size: 0.94rem;
+  line-height: 1.6;
   color: var(--fg-2);
-  font-size: 0.98rem;
+  max-inline-size: 56ch;
 }
 
-.cta-install {
-  max-inline-size: 500px;
-  margin: 0 auto 1.25rem;
+.closing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 }
 
-/* ── Native Lightbox Dialog ───────────────────────────────────────────── */
+/* ── Native Media Lightbox ────────────────────────────────────────────── */
 .lightbox {
   max-inline-size: min(94vw, 1360px);
   max-block-size: 92dvb;
   padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: #09090b;
   color: var(--fg);
   margin: auto;
 }
 
 .lightbox[open] {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 
 .lightbox::backdrop {
-  background: rgba(5, 5, 7, 0.82);
+  background: rgba(5, 5, 7, 0.86);
   backdrop-filter: blur(4px);
 }
 
@@ -1311,32 +1128,61 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.7rem 1rem;
-  border-block-end: 1px solid var(--border);
+  padding: 0.75rem 1rem;
+  border-block-end: 1px solid var(--line);
 }
 
 .lb-title {
   margin: 0;
   font-family: var(--vp-font-family-mono);
-  font-size: 0.82rem;
-  font-weight: 500;
+  font-size: 0.8rem;
+  font-weight: 400;
   color: var(--fg-2);
 }
 
 .lb-close {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line-strong);
   background: transparent;
   color: var(--fg-2);
   font-family: var(--vp-font-family-mono);
   font-size: 0.74rem;
-  padding: 0.3rem 0.68rem;
-  border-radius: 4px;
+  padding: 0.3rem 0.7rem;
   cursor: pointer;
 }
 
 .lb-close:hover {
   color: var(--fg);
-  border-color: var(--border-strong);
+  border-color: #464656;
+}
+
+.lb-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.6rem 1rem;
+  border-block-end: 1px solid var(--line);
+  background: #0d0d11;
+}
+
+.lb-pill {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg-3);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  padding: 0.28rem 0.6rem;
+  cursor: pointer;
+}
+
+.lb-pill:hover {
+  color: var(--fg-2);
+  border-color: var(--line-strong);
+}
+
+.lb-pill.active {
+  color: #09090b;
+  background: #ececf0;
+  border-color: #ececf0;
 }
 
 .lb-body {
@@ -1350,17 +1196,17 @@ onMounted(() => {
 .lb-img {
   display: block;
   max-inline-size: 100%;
-  max-block-size: 76dvb;
+  max-block-size: 72dvb;
   inline-size: auto;
   block-size: auto;
-  border-radius: 4px;
 }
 
 .lb-caption {
   margin: 0;
   padding: 0.65rem 1rem;
-  border-block-start: 1px solid var(--border);
-  font-size: 0.8rem;
+  border-block-start: 1px solid var(--line);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.74rem;
   color: var(--fg-3);
 }
 </style>

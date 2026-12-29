@@ -35,7 +35,7 @@ async function copy() {
   display: flex;
   align-items: stretch;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
+  border-radius: 2px;
   background: var(--glue-surface);
   color: var(--glue-term-fg);
   font-family: var(--vp-font-family-mono);

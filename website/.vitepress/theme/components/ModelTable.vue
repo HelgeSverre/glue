@@ -65,7 +65,7 @@ function displayCaps(caps?: string[]) {
   overflow-x: auto;
   margin: 1rem 0 1.5rem;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--glue-surface);
 }
 

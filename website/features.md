@@ -7,303 +7,195 @@ outline: false
 pageClass: page-marketing
 ---
 
-<div class="features-hero">
-
 # Features
 
 Every feature carries a status —
 <FeatureStatus status="shipping" /> is in the binary today,
-<FeatureStatus status="experimental" /> works but rough,
-<FeatureStatus status="planned" /> not yet shipped.
+<FeatureStatus status="experimental" /> works with rough edges,
+<FeatureStatus status="planned" /> is not yet shipped.
 
+<section class="f-band">
+<div class="f-label">Core</div>
+<div class="f-grid">
+
+<div class="f-item">
+<div class="f-head"><h3>Agent loop</h3><FeatureStatus status="shipping" /></div>
+<p>Streamed, interruptible ReAct loop with parallel tool execution and full local logging.</p>
 </div>
 
-## The important parts
-
-These are the pieces that define Glue: a terminal agent that edits code, runs commands, keeps local sessions, and can operate the web.
-
-<div class="feature-grid">
-
-<article class="feature-card">
-<div class="fc-icon">›</div>
-<div class="fc-head">
-<h3>Agent loop</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>The core ReAct loop — prompt, reason, tool, result, next step. Streamed, interruptible, and fully logged.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">✎</div>
-<div class="fc-head">
-<h3>File editing</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Targeted patches, multi-file edits, new files. Every change lands in the transcript as a diff summary.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">⏵</div>
-<div class="fc-head">
-<h3>Command execution</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Run shell commands through your <code>$SHELL</code>. Output is captured, streamed back, and written to the session log.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">◐</div>
-<div class="fc-head">
-<h3>Web tools</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Fetch, search, extract, PDF OCR, browser automation. The CDP backend is <FeatureStatus status="experimental" />. <a href="/web">Web →</a></p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">⌘</div>
-<div class="fc-head">
-<h3>Sessions &amp; replay</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Append-only JSONL logs under <code>~/.glue/sessions/</code>. Resumable across runs, browsable and replayable in <code>glue web</code>, and exportable to HTML or Markdown via <code>/share</code>. <a href="/sessions">How it works →</a></p>
-</article>
-
+<div class="f-item">
+<div class="f-head"><h3>File editing</h3><FeatureStatus status="shipping" /></div>
+<p>Targeted find-and-replace, multi-edit batches, and new files rendered inline as diffs.</p>
 </div>
 
-## Also ships with
-
-Everything else you need to wire Glue into your setup.
-
-<div class="feature-grid">
-
-<article class="feature-card">
-<div class="fc-icon">◆</div>
-<div class="fc-head">
-<h3>Models &amp; providers</h3>
-<FeatureStatus status="shipping" />
+<div class="f-item">
+<div class="f-head"><h3>Shell execution</h3><FeatureStatus status="shipping" /></div>
+<p>Run commands through your <code>$SHELL</code> or inside an ephemeral container with streamed output.</p>
 </div>
-<p>Curated catalog. <code>provider/model</code> IDs. <code>adapter: openai</code> for any compatible endpoint. Credentials stay out of project config. <a href="/models">Catalog →</a></p>
-</article>
 
-<article class="feature-card">
-<div class="fc-icon">⌂</div>
-<div class="fc-head">
-<h3>Host runtime</h3>
-<FeatureStatus status="shipping" />
+<div class="f-item">
+<div class="f-head"><h3>Web tools</h3><FeatureStatus status="shipping" /></div>
+<p>Search, HTML/PDF fetch with vision OCR, and Chrome over CDP (<FeatureStatus status="experimental" />). <a href="/web">Web →</a></p>
 </div>
-<p>Commands run in your shell on your machine — fastest path, uses the tools you already have installed.</p>
-</article>
 
-<article class="feature-card">
-<div class="fc-icon">⊟</div>
-<div class="fc-head">
-<h3>Docker sandbox</h3>
-<FeatureStatus status="shipping" />
+<div class="f-item">
+<div class="f-head"><h3>Sessions &amp; replay</h3><FeatureStatus status="shipping" /></div>
+<p>Append-only JSONL under <code>~/.glue/sessions/</code>, resumable from CLI or <code>glue web</code>, exportable via <code>/share</code>. <a href="/sessions">Sessions →</a></p>
 </div>
-<p>Ephemeral containers for risky work. Workspace mounted in, container torn down with the session. Sandbox polish is <FeatureStatus status="experimental" />.</p>
-</article>
 
-<article class="feature-card">
-<div class="fc-icon">☁</div>
-<div class="fc-head">
-<h3>Cloud runtimes</h3>
-<FeatureStatus status="shipping" />
+<div class="f-item">
+<div class="f-head"><h3>Models &amp; providers</h3><FeatureStatus status="shipping" /></div>
+<p>Five native adapters, <code>provider/model</code> IDs, reasoning effort controls, and <code>adapter: openai</code> overrides. <a href="/models">Catalog →</a></p>
 </div>
-<p>Offload commands to a remote sandbox. Daytona, Sprites, and Modal are available today via the same <code>RuntimeFactory</code> adapter pattern. <a href="/runtimes">Runtimes →</a></p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">⇶</div>
-<div class="fc-head">
-<h3>Subagents</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Delegate a sub-task to a separate agent with its own context and tool set. Useful for parallel search or independent investigations.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">◇</div>
-<div class="fc-head">
-<h3>Skills</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Discoverable, runnable skill definitions the agent can invoke as first-class tools.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">⌁</div>
-<div class="fc-head">
-<h3>MCP integration</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Talk to any MCP server as a tool source. stdio, HTTP+SSE, and WebSocket transports. Bearer and OAuth 2.1 auth, namespaced tools, live status in the TUI.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">◫</div>
-<div class="fc-head">
-<h3>Local Web UI</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Run <code>glue web</code> to open a local browser workspace on port <code>4583</code> backed by the exact same harness — browse and replay sessions, review diffs, attach images, and manage providers. <a href="/docs/using-glue/web-ui">Web UI guide →</a></p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">⇄</div>
-<div class="fc-head">
-<h3>ACP editor server</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Run <code>glue acp</code> to expose Glue over the Agent Client Protocol via stdio or WebSocket for ACP-capable editors. Add <code>--persist</code> to save editor runs to <code>~/.glue/sessions/</code>. <a href="/docs/advanced/acp-server">ACP guide →</a></p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">◒</div>
-<div class="fc-head">
-<h3>Context management</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Inspect live token budgets with <code>/context</code>, compact long threads on demand or automatically with <code>/compact</code>, and keep schemas lean with lazy <code>tool_search</code> / <code>call_tool</code> lookup.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">↺</div>
-<div class="fc-head">
-<h3>File checkpoints</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Every turn snapshots files before edits land. List checkpoints or roll back recent workspace edits cleanly with <code>/rewind</code> without touching git history.</p>
-</article>
-
-<article class="feature-card">
-<div class="fc-icon">◲</div>
-<div class="fc-head">
-<h3>Multimodal image attachments</h3>
-<FeatureStatus status="shipping" />
-</div>
-<p>Paste screenshots or attach PNG, JPEG, WebP, or GIF images from the TUI (<code>/paste</code> / <code>@image</code>), <code>glue web</code>, or ACP. Stored content-addressed per session and inlined in <code>/share</code> HTML exports.</p>
-</article>
 
 </div>
+</section>
+
+<section class="f-band">
+<div class="f-label">Workspace &amp; context</div>
+<div class="f-grid">
+
+<div class="f-item">
+<div class="f-head"><h3>Local Web UI</h3><FeatureStatus status="shipping" /></div>
+<p>Browser workspace on port <code>4583</code> backed by the same harness, sessions, diffs, and auth. <a href="/docs/using-glue/web-ui">Web UI →</a></p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>Context management</h3><FeatureStatus status="shipping" /></div>
+<p>Live <code>/context</code> breakdown, automatic &amp; manual <code>/compact</code>, and lazy <code>tool_search</code> / <code>call_tool</code> lookup.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>File checkpoints</h3><FeatureStatus status="shipping" /></div>
+<p>Pre-turn snapshots let you roll back workspace edits with <code>/rewind</code> without touching git.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>Multimodal images</h3><FeatureStatus status="shipping" /></div>
+<p>Paste or <code>@</code>-attach PNG/JPEG/WebP/GIF images; stored in <code>attachments/</code> and inlined in <code>/share</code> HTML.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>Subagents</h3><FeatureStatus status="shipping" /></div>
+<p>Delegate read-only investigations to single or parallel child agents with isolated context.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>Skills</h3><FeatureStatus status="shipping" /></div>
+<p>Discover and invoke <code>agentskills.io</code> definitions via <code>/skills</code> with compact prompt indexes.</p>
+</div>
+
+</div>
+</section>
+
+<section class="f-band">
+<div class="f-label">Runtimes &amp; protocols</div>
+<div class="f-grid">
+
+<div class="f-item">
+<div class="f-head"><h3>Host runtime</h3><FeatureStatus status="shipping" /></div>
+<p>Default path — runs directly in your shell with zero container overhead.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>Docker sandbox</h3><FeatureStatus status="shipping" /></div>
+<p>Ephemeral containers with workspace mounted in. Sandbox polish is <FeatureStatus status="experimental" />.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>Cloud runtimes</h3><FeatureStatus status="shipping" /></div>
+<p>Daytona, Sprites, and Modal adapters with patch capture via <code>glue session apply</code>. <a href="/runtimes">Runtimes →</a></p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>MCP integration</h3><FeatureStatus status="shipping" /></div>
+<p>stdio, Streamable HTTP/SSE, and WebSocket transports with Bearer and OAuth 2.1 auth.</p>
+</div>
+
+<div class="f-item">
+<div class="f-head"><h3>ACP editor server</h3><FeatureStatus status="shipping" /></div>
+<p>Serve Glue over stdio or WebSocket for ACP editors; pass <code>--persist</code> to save runs. <a href="/docs/advanced/acp-server">ACP →</a></p>
+</div>
+
+</div>
+</section>
 
 <style scoped>
-.features-hero {
-max-width: 700px;
-margin: 0 0 3rem;
+.f-band {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 2rem;
+  padding-block: 2.75rem;
+  border-block-start: 1px solid var(--vp-c-divider);
+  margin-block-start: 2.25rem;
 }
 
-.features-hero h1 {
-font-size: clamp(2.5rem, 5vw, 3.5rem);
-line-height: 1.05;
-letter-spacing: -0.025em;
-margin: 0 0 1.25rem;
-font-weight: 600;
+.f-band + .f-band {
+  margin-block-start: 0;
 }
 
-.features-hero p {
-font-size: 1.05rem;
-line-height: 1.55;
-color: var(--vp-c-text-2);
-margin: 0;
-max-width: none;
+@media (max-width: 760px) {
+  .f-band {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    padding-block: 2rem;
+  }
 }
 
-.feature-grid {
-display: grid;
-grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-gap: 1rem;
-margin: 2rem 0 3rem;
+.f-label {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.82rem;
+  color: var(--vp-c-text-1);
+  padding-block-start: 0.15rem;
 }
 
-h2 {
-font-size: clamp(1.4rem, 2.5vw, 1.8rem);
-line-height: 1.15;
-letter-spacing: -0.02em;
-font-weight: 600;
-margin: 3rem 0 0;
-border: none;
-padding: 0;
-color: var(--vp-c-text-1);
+.f-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.85rem 2.25rem;
 }
 
-h2:first-of-type {
-margin-top: 0;
+@media (max-width: 620px) {
+  .f-grid {
+    grid-template-columns: 1fr;
+    gap: 1.35rem;
+  }
 }
 
-h2 + p {
-max-width: 680px;
-color: var(--vp-c-text-2);
-font-size: 1.05rem;
-line-height: 1.55;
-margin: 0.75rem 0 0;
+.f-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  margin-block-end: 0.35rem;
 }
 
-.feature-card {
-border: 1px solid var(--vp-c-divider);
-border-radius: 6px;
-padding: 1.25rem 1.35rem;
-background: var(--glue-surface);
-transition: border-color 140ms ease;
-min-height: 152px;
-display: grid;
-grid-template-rows: auto auto 1fr;
-gap: 0.5rem;
+.f-head h3 {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-family: var(--vp-font-family-base);
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
 }
 
-.feature-card:hover {
-border-color: var(--glue-border-strong);
+.f-item p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--vp-c-text-2);
+  max-inline-size: none;
 }
 
-.fc-icon {
-font-family: var(--vp-font-family-mono);
-font-size: 0.95rem;
-line-height: 1;
-color: var(--vp-c-text-3);
-margin-bottom: 0.1rem;
+.f-item p :deep(a) {
+  color: var(--vp-c-text-1);
+  text-decoration: underline;
+  text-underline-offset: 0.24em;
+  text-decoration-color: var(--glue-border-strong);
 }
 
-.fc-head {
-display: flex;
-align-items: center;
-gap: 0.6rem;
-flex-wrap: wrap;
-}
-
-.fc-head h3 {
-margin: 0;
-font-size: 1.08rem;
-font-weight: 600;
-letter-spacing: -0.005em;
-color: var(--vp-c-text-1);
-border: none;
-padding: 0;
-}
-
-.feature-card p {
-margin: 0;
-color: var(--vp-c-text-2);
-font-size: 0.94rem;
-line-height: 1.55;
-max-width: none;
-}
-
-.feature-card p :deep(a) {
-color: var(--glue-accent);
-border-bottom: 1px dashed color-mix(in srgb, var(--glue-accent) 40%, transparent);
-padding-bottom: 1px;
-text-decoration: none;
-}
-
-.feature-card p :deep(a):hover {
-border-bottom-style: solid;
-}
-
-.feature-card :deep(code) {
-font-family: var(--vp-font-family-mono);
-background: var(--vp-c-bg-alt);
-padding: 0.1rem 0.35rem;
-border-radius: 4px;
-font-size: 0.85em;
+.f-item p :deep(a:hover) {
+  text-decoration-color: var(--glue-accent);
 }
 </style>

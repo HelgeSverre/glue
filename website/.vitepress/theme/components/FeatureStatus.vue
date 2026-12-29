@@ -17,8 +17,8 @@ defineProps<{
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.1rem 0.45rem;
-  border-radius: 4px;
+  padding: 0.08rem 0.42rem;
+  border-radius: 2px;
   font-family: var(--vp-font-family-mono);
   font-size: 0.7rem;
   font-weight: 500;

@@ -182,46 +182,46 @@ Still curious?
 
 <style scoped>
 .why-hero {
-  max-width: 780px;
-  margin: 0 0 4rem;
+  max-width: 720px;
+  margin: 0 0 3rem;
 }
 
 .why-kicker {
   font-family: var(--vp-font-family-mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.18em;
+  font-size: 0.74rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--vp-c-text-3);
-  margin: 0 0 1.5rem;
+  margin: 0 0 0.85rem;
 }
 
 .why-hero h1 {
-  font-size: clamp(2.5rem, 5.5vw, 4rem);
-  line-height: 1;
+  font-family: var(--vp-font-family-mono);
+  font-size: clamp(2rem, 4vw, 3.15rem);
+  line-height: 1.08;
   letter-spacing: -0.03em;
-  font-weight: 600;
-  margin: 0 0 1.25rem;
+  font-weight: 400;
+  margin: 0 0 1rem;
 }
 
 .why-lede {
-  font-size: clamp(1.05rem, 1.3vw, 1.2rem);
+  font-size: 0.98rem;
   line-height: 1.6;
   color: var(--vp-c-text-2);
   margin: 0;
-  max-width: 620px;
+  max-width: 62ch;
 }
 
 .why-lede em {
-  color: var(--glue-accent);
-  font-style: normal;
-  border-bottom: 1px dashed color-mix(in srgb, var(--glue-accent) 50%, transparent);
-  padding-bottom: 2px;
+  color: var(--vp-c-text-1);
+  font-style: italic;
 }
 
 .tradeoffs {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-inline-size: none;
   counter-reset: tradeoff;
 }
 
@@ -246,11 +246,12 @@ Still curious?
 }
 
 .td-title {
-  font-size: clamp(1.5rem, 2.8vw, 2rem);
-  line-height: 1.1;
+  font-family: var(--vp-font-family-mono);
+  font-size: clamp(1.25rem, 2.2vw, 1.6rem);
+  line-height: 1.15;
   letter-spacing: -0.02em;
-  font-weight: 600;
-  margin: 0 0 1.5rem;
+  font-weight: 400;
+  margin: 0 0 1.35rem;
   border: none;
   padding: 0;
   max-width: none;
@@ -279,10 +280,8 @@ Still curious?
 }
 
 .td-grid em {
-  font-style: normal;
+  font-style: italic;
   color: var(--vp-c-text-1);
-  border-bottom: 1px dashed color-mix(in srgb, var(--glue-accent) 45%, transparent);
-  padding-bottom: 1px;
 }
 
 .td-label {

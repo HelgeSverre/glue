@@ -52,10 +52,10 @@ async function copy() {
 <style scoped>
 .cs-wrap {
   border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
+  border-radius: 2px;
   overflow: hidden;
   margin: 1rem 0;
-  background: var(--vp-c-bg-soft);
+  background: var(--glue-surface);
 }
 
 .cs-head {
