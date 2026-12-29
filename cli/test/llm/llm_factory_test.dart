@@ -58,5 +58,38 @@ void main() {
         throwsA(isA<ConfigError>()),
       );
     });
+
+    test(
+      'threads stable default and explicit promptCacheKey to OpenAI clients',
+      () {
+        final config = testConfig(
+          activeModel: ModelRef.parse('openai/gpt-6.2-sol'),
+          env: {'OPENAI_API_KEY': 'sk-openai'},
+        );
+        final factoryA = LlmClientFactory(config);
+        final factoryB = LlmClientFactory(config);
+
+        final first = factoryA.createFromConfig(
+          systemPrompt: 'sys',
+        ) as OpenAiResponsesClient;
+        final second = factoryA.createFor(
+          ModelRef.parse('openai/gpt-6.2-sol'),
+          systemPrompt: 'sys',
+        ) as OpenAiResponsesClient;
+        final otherFactory = factoryB.createFromConfig(
+          systemPrompt: 'sys',
+        ) as OpenAiResponsesClient;
+        final explicit = factoryA.createFromConfig(
+          systemPrompt: 'sys',
+          promptCacheKey: 'session-custom-key',
+        ) as OpenAiResponsesClient;
+
+        expect(first.promptCacheKey, isNotNull);
+        expect(first.promptCacheKey, isNotEmpty);
+        expect(second.promptCacheKey, first.promptCacheKey);
+        expect(otherFactory.promptCacheKey, isNot(first.promptCacheKey));
+        expect(explicit.promptCacheKey, 'session-custom-key');
+      },
+    );
   });
 }

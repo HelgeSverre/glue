@@ -36,6 +36,7 @@ class OpenAiCompatibleAdapter extends ProviderAdapter {
     required ResolvedProvider provider,
     required ResolvedModel model,
     required String systemPrompt,
+    String? promptCacheKey,
   }) {
     final baseUrl = provider.baseUrl;
     if (baseUrl == null || baseUrl.isEmpty) {
@@ -46,6 +47,7 @@ class OpenAiCompatibleAdapter extends ProviderAdapter {
         'overlaid from a remote catalog must re-declare it locally.',
       );
     }
+    final effectivePromptCacheKey = promptCacheKey ?? model.promptCacheKey;
     final profile = CompatibilityProfile.fromString(provider.compatibility);
     if (provider.compatibility == 'openai' &&
         model.def.reasoning?.transport == 'responses') {
@@ -56,6 +58,7 @@ class OpenAiCompatibleAdapter extends ProviderAdapter {
         baseUrl: baseUrl,
         reasoning: model.reasoning,
         maxOutputTokens: model.def.maxOutputTokens,
+        promptCacheKey: effectivePromptCacheKey,
         extraHeaders: provider.requestHeaders,
         requestClientFactory: _requestClientFactory,
       );
@@ -67,6 +70,7 @@ class OpenAiCompatibleAdapter extends ProviderAdapter {
       baseUrl: baseUrl,
       profile: profile,
       maxOutputTokens: model.def.maxOutputTokens,
+      promptCacheKey: effectivePromptCacheKey,
       extraHeaders: provider.requestHeaders,
       requestClientFactory: _requestClientFactory,
       reasoning: model.reasoning,

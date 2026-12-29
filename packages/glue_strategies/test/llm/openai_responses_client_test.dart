@@ -404,6 +404,90 @@ void main() {
       expect(input[1], {'role': 'user', 'content': 'hi'});
     },
   );
+
+  test(
+    'sends prompt_cache_key when non-empty and omits when null or empty',
+    () async {
+      for (final (key, expected) in [
+        ('glue-resp-cache-1', 'glue-resp-cache-1'),
+        (null, null),
+        ('', null),
+      ]) {
+        Map<String, dynamic>? capturedBody;
+        final transport = _CapturingResponsesClient((body) {
+          capturedBody = body;
+          return Stream.value(
+            _sse({
+              'type': 'response.completed',
+              'response': <String, dynamic>{},
+            }),
+          );
+        });
+        final client = OpenAiResponsesClient(
+          apiKey: 'test',
+          model: 'gpt-6.2-sol',
+          systemPrompt: 'You are Glue.',
+          baseUrl: 'https://example.test/v1',
+          promptCacheKey: key,
+          requestClientFactory: () => transport,
+        );
+
+        await client.stream([Message.user('hi')]).toList();
+
+        if (expected != null) {
+          expect(capturedBody?['prompt_cache_key'], expected);
+        } else {
+          expect(capturedBody?.containsKey('prompt_cache_key'), isFalse);
+        }
+      }
+    },
+  );
+
+  test('serializes multimodal user contentParts with input_text, input_image, and ResourceLinkPart', () async {
+    Map<String, dynamic>? capturedBody;
+    final transport = _CapturingResponsesClient((body) {
+      capturedBody = body;
+      return Stream.value(
+        _sse({'type': 'response.completed', 'response': <String, dynamic>{}}),
+      );
+    });
+    final client = OpenAiResponsesClient(
+      apiKey: 'test',
+      model: 'gpt-6.2-sol',
+      systemPrompt: '',
+      baseUrl: 'https://example.test/v1',
+      requestClientFactory: () => transport,
+    );
+
+    final imageBytes = [0x89, 0x50, 0x4e, 0x47];
+    await client.stream([
+      Message.user(
+        'Inspect this screenshot',
+        contentParts: [
+          const TextPart('Extra note'),
+          ImagePart(bytes: imageBytes, mimeType: 'image/png'),
+          const ResourceLinkPart(uri: 'https://example.com/spec', name: 'Spec'),
+        ],
+      ),
+      Message.user('Plain text follow-up'),
+    ]).toList();
+
+    final input = (capturedBody?['input'] as List).cast<Map<String, dynamic>>();
+    expect(input, hasLength(2));
+    expect(input[0], {
+      'role': 'user',
+      'content': [
+        {'type': 'input_text', 'text': 'Inspect this screenshot'},
+        {'type': 'input_text', 'text': 'Extra note'},
+        {
+          'type': 'input_image',
+          'image_url': 'data:image/png;base64,${base64Encode(imageBytes)}',
+        },
+        {'type': 'input_text', 'text': '[Spec](https://example.com/spec)'},
+      ],
+    });
+    expect(input[1], {'role': 'user', 'content': 'Plain text follow-up'});
+  });
 }
 
 class _CapturingResponsesClient extends http.BaseClient {

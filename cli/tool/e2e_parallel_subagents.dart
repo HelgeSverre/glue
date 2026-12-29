@@ -144,7 +144,11 @@ void main() async {
 
 class _OllamaFactory implements LlmClientFactory {
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) {
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) {
     return OllamaClient(
       model: ref.modelId,
       systemPrompt: systemPrompt,
@@ -153,8 +157,10 @@ class _OllamaFactory implements LlmClientFactory {
   }
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) =>
-      throw UnimplementedError();
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => throw UnimplementedError();
 
   @override
   LlmClient createSmall({required String systemPrompt}) =>

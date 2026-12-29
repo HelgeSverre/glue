@@ -26,22 +26,166 @@ import 'dart:async';
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_server/glue_server.dart';
+import 'package:glue_strategies/glue_strategies.dart';
 import 'package:meta/meta.dart';
+
+/// Parses raw ACP `session/new` `mcpServers` entries into typed
+/// [McpServerSpec] definitions.
+///
+/// Supports both `stdio` (when `type == 'stdio'` or `command` is present) and
+/// `http` / `sse` / `ws` (when `type` is `'http'` / `'sse'` / `'ws'` /
+/// `'websocket'` or `url` is present). Accepts both the canonical ACP array of
+/// `{name, value}` objects and plain `{key: value}` maps for `env` and
+/// `headers`. Malformed entries are skipped gracefully so a single bad entry
+/// never crashes `session/new`.
+List<McpServerSpec> parseAcpMcpServers(List<Map<String, Object?>> rawServers) {
+  final specs = <McpServerSpec>[];
+  final seenIds = <String>{};
+
+  for (final raw in rawServers) {
+    final id = _nonEmptyString(raw['name']) ?? _nonEmptyString(raw['id']);
+    if (id == null || !seenIds.add(id)) continue;
+
+    final type = _nonEmptyString(raw['type'])?.toLowerCase();
+    final command = _nonEmptyString(raw['command']);
+    final urlStr = _nonEmptyString(raw['url']);
+
+    final isStdio =
+        type == 'stdio' || (type == null && command != null && urlStr == null);
+    final isUrl =
+        type == 'http' ||
+        type == 'sse' ||
+        type == 'ws' ||
+        type == 'websocket' ||
+        (type == null && urlStr != null && command == null);
+
+    if (isStdio) {
+      if (command == null) continue;
+      final rawArgs = raw['args'];
+      if (rawArgs != null && rawArgs is! List) continue;
+      final args = rawArgs is List
+          ? [
+              for (final item in rawArgs)
+                if (item is String) item,
+            ]
+          : const <String>[];
+      final env = _parseKeyValueEntries(raw['env']);
+      final workingDirectory =
+          _nonEmptyString(raw['cwd']) ??
+          _nonEmptyString(raw['workingDirectory']) ??
+          _nonEmptyString(raw['working_directory']);
+      specs.add(
+        McpStdioServerSpec(
+          id: id,
+          command: command,
+          args: args,
+          env: env,
+          workingDirectory: workingDirectory,
+        ),
+      );
+      continue;
+    }
+
+    if (isUrl) {
+      if (urlStr == null) continue;
+      final uri = Uri.tryParse(urlStr);
+      if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
+      final scheme = uri.scheme.toLowerCase();
+      if (scheme != 'http' &&
+          scheme != 'https' &&
+          scheme != 'ws' &&
+          scheme != 'wss') {
+        continue;
+      }
+      final headers = _parseKeyValueEntries(raw['headers']);
+      final auth = _extractBearerAuth(headers);
+      specs.add(
+        McpUrlServerSpec(
+          id: id,
+          url: uri,
+          isWebSocket: scheme == 'ws' || scheme == 'wss',
+          auth: auth,
+          headers: headers,
+        ),
+      );
+    }
+  }
+
+  return specs;
+}
+
+String? _nonEmptyString(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+Map<String, String> _parseKeyValueEntries(Object? raw) {
+  if (raw == null) return const {};
+  final result = <String, String>{};
+  if (raw is Map) {
+    for (final entry in raw.entries) {
+      final key = _nonEmptyString(entry.key);
+      if (key == null || entry.value == null) continue;
+      result[key] = entry.value.toString();
+    }
+    return result;
+  }
+  if (raw is List) {
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final key = _nonEmptyString(item['name']) ?? _nonEmptyString(item['key']);
+      final value = item['value'];
+      if (key == null || value == null) continue;
+      result[key] = value.toString();
+    }
+    return result;
+  }
+  return const {};
+}
+
+McpAuthSpec _extractBearerAuth(Map<String, String> headers) {
+  for (final entry in headers.entries) {
+    if (entry.key.toLowerCase() != 'authorization') continue;
+    final value = entry.value.trim();
+    if (value.length > 7 && value.substring(0, 7).toLowerCase() == 'bearer ') {
+      final token = value.substring(7).trim();
+      if (token.isNotEmpty) return McpBearerAuth(token: token);
+    }
+  }
+  return const McpNoAuth();
+}
 
 class CliAcpDelegate extends AcpServerDelegate {
   // Keep the public `services:` parameter name (production call sites use it)
   // while storing into the nullable `_services` backing field.
-  CliAcpDelegate({required AppServices services, this.persistSessions = false})
-    : _services = services; // ignore: prefer_initializing_formals
+  CliAcpDelegate({
+    required AppServices services,
+    this.persistSessions = false,
+    this.mcpClientFactory,
+    this.mcpConnectTimeout = const Duration(seconds: 10),
+  }) : _services = services; // ignore: prefer_initializing_formals
 
   /// Test-only constructor that builds a delegate without harness services.
   /// Pair with [debugInstallSession] to drive [prompt]'s permission flow
   /// against a hand-built [AgentCore] + [PermissionGate]. Production wiring
   /// always uses the default constructor.
   @visibleForTesting
-  CliAcpDelegate.forTest({this.persistSessions = false}) : _services = null;
+  CliAcpDelegate.forTest({
+    this.persistSessions = false,
+    this.mcpClientFactory,
+    this.mcpConnectTimeout = const Duration(seconds: 10),
+  }) : _services = null;
 
   final AppServices? _services;
+
+  /// Optional factory override for per-session MCP clients (used by tests to
+  /// inject in-memory transports).
+  final McpClientFactory? mcpClientFactory;
+
+  /// Bounded wait for initial per-session MCP server discovery during
+  /// `session/new` so a slow or unreachable server never hangs session creation.
+  final Duration mcpConnectTimeout;
 
   /// When `true`, lazily persists ACP conversations to `~/.glue/sessions/` on
   /// their first prompt so they appear in `glue session list`, `glue --resume`,
@@ -64,6 +208,7 @@ class CliAcpDelegate extends AcpServerDelegate {
     required AgentCore agent,
     required PermissionGate gate,
     SessionManager? sessionManager,
+    McpClientPool? mcpPool,
     String cwd = '/tmp',
     String modelRef = 'test/model',
   }) {
@@ -71,10 +216,21 @@ class CliAcpDelegate extends AcpServerDelegate {
       agent: agent,
       gate: gate,
       sessionManager: sessionManager,
+      mcpPool: mcpPool,
       cwd: cwd,
       modelRef: modelRef,
     );
   }
+
+  /// Test-only accessor for inspecting tools registered on a created session.
+  @visibleForTesting
+  Map<String, Tool>? debugSessionTools(String sessionId) =>
+      _sessions[sessionId]?.agent.tools;
+
+  /// Test-only accessor for inspecting a session's per-session [McpClientPool].
+  @visibleForTesting
+  McpClientPool? debugSessionMcpPool(String sessionId) =>
+      _sessions[sessionId]?.mcpPool;
 
   @override
   Future<String> createSession(SessionNewParams params) async {
@@ -85,52 +241,114 @@ class CliAcpDelegate extends AcpServerDelegate {
     // intentionally omitted in v1 — subagents in particular need their own
     // permission flow per spawned child. The list itself is shared with the
     // TUI so a new core tool can never land in only one surface.
-    //
-    // TODO(mcp): `params.mcpServers` is currently ignored. Honouring it
-    // means parsing each map into an [McpServerSpec], spinning up a
-    // per-session [McpClientPool], waiting for tools, and adding them
-    // to `tools`. Plus event routing into ACP's `session/update` as
-    // a `glue_mcp_status` extension payload. See
-    // `docs/plans/2026-05-15-mcp-implementation.md` § B7 ACP.
     final tools = buildCoreTools(
       workspace: services.workspace,
       executor: services.executor,
     );
 
-    final llm = services.llmFactory.createFromConfig(
-      systemPrompt: services.systemPrompt,
-    );
-    final agent = AgentCore(
-      llm: llm,
-      tools: tools,
-      modelId: services.config.activeModel.modelId,
-      obs: services.obs,
-    );
+    McpClientPool? sessionMcpPool;
+    StreamSubscription<McpPoolEvent>? mcpEventsSub;
+    final mcpSpecs = parseAcpMcpServers(params.mcpServers);
+    if (mcpSpecs.isNotEmpty) {
+      final mcpConfig = McpConfig(
+        servers: mcpSpecs,
+        toolPolicy: services.config.mcp.toolPolicy,
+        reconnect: const McpReconnectPolicy(enabled: false),
+        callTimeoutSeconds: services.config.mcp.callTimeoutSeconds,
+        subprocessEnv: services.config.mcp.subprocessEnv,
+      );
+      final pool = McpClientPool(
+        config: mcpConfig,
+        credentials: services.config.credentials,
+        reservedToolNames: tools.keys.toSet(),
+        clientFactory: mcpClientFactory,
+      );
+      sessionMcpPool = pool;
 
-    // Permission gate: confirm-mode unless the client allowlists tools
-    // via a future capability. v1 always asks for mutating tools.
-    final gate = PermissionGate(
-      approvalMode: ApprovalMode.confirm,
-      trustedTools: services.trustedTools,
-      tools: tools,
-      cwd: params.cwd,
-    );
+      final pending = mcpSpecs.map((s) => s.id).toSet();
+      final settled = Completer<void>();
 
-    final sessionManager = persistSessions
-        ? SessionManager(
-            environment: services.environment,
-            observability: services.obs,
-          )
-        : null;
+      mcpEventsSub = pool.events.listen((event) {
+        switch (event) {
+          case McpPoolServerConnectedEvent(:final serverId):
+            final server = pool.server(serverId);
+            if (server != null) {
+              for (final tool in server.tools) {
+                tools[tool.name] = tool;
+              }
+            }
+            pending.remove(serverId);
+          case McpPoolServerDisconnectedEvent(:final serverId):
+            tools.removeWhere((_, t) => t is McpTool && t.serverId == serverId);
+            pending.remove(serverId);
+          case McpPoolToolListChangedEvent(:final serverId):
+            tools.removeWhere((_, t) => t is McpTool && t.serverId == serverId);
+            final server = pool.server(serverId);
+            if (server != null) {
+              for (final tool in server.tools) {
+                tools[tool.name] = tool;
+              }
+            }
+          case McpPoolServerErrorEvent(:final serverId):
+          case McpPoolServerAuthRequiredEvent(:final serverId):
+            pending.remove(serverId);
+        }
+        if (pending.isEmpty && !settled.isCompleted) {
+          settled.complete();
+        }
+      });
 
-    _sessions[id] = _AcpSession(
-      agent: agent,
-      gate: gate,
-      sessionManager: sessionManager,
-      cwd: params.cwd.isNotEmpty ? params.cwd : services.environment.cwd,
-      modelRef: services.config.activeModel.toString(),
-    );
-    return id;
+      pool.connectAll();
+      if (pending.isNotEmpty) {
+        await settled.future.timeout(mcpConnectTimeout, onTimeout: () {});
+      }
+      for (final tool in pool.allTools) {
+        tools[tool.name] = tool;
+      }
+    }
+
+    try {
+      final llm = services.llmFactory.createFromConfig(
+        systemPrompt: services.systemPrompt,
+      );
+      final agent = AgentCore(
+        llm: llm,
+        tools: tools,
+        modelId: services.config.activeModel.modelId,
+        obs: services.obs,
+      );
+
+      // Permission gate: confirm-mode unless the client allowlists tools
+      // via a future capability. v1 always asks for mutating tools.
+      final gate = PermissionGate(
+        approvalMode: ApprovalMode.confirm,
+        trustedTools: services.trustedTools,
+        tools: tools,
+        cwd: params.cwd,
+      );
+
+      final sessionManager = persistSessions
+          ? SessionManager(
+              environment: services.environment,
+              observability: services.obs,
+            )
+          : null;
+
+      _sessions[id] = _AcpSession(
+        agent: agent,
+        gate: gate,
+        sessionManager: sessionManager,
+        mcpPool: sessionMcpPool,
+        mcpEventsSub: mcpEventsSub,
+        cwd: params.cwd.isNotEmpty ? params.cwd : services.environment.cwd,
+        modelRef: services.config.activeModel.toString(),
+      );
+      return id;
+    } catch (_) {
+      await mcpEventsSub?.cancel();
+      await sessionMcpPool?.close();
+      rethrow;
+    }
   }
 
   @override
@@ -352,16 +570,29 @@ class CliAcpDelegate extends AcpServerDelegate {
   @override
   Future<void> closeSession(String sessionId) async {
     final session = _sessions.remove(sessionId);
-    final controller = session?.activeController;
+    if (session == null) return;
+    final controller = session.activeController;
     if (controller != null && !controller.isClosed) {
       await controller.close();
     }
-    await session?.sessionManager?.closeCurrent();
+    final mcpEventsSub = session.mcpEventsSub;
+    if (mcpEventsSub != null) {
+      await mcpEventsSub.cancel();
+    }
+    final mcpPool = session.mcpPool;
+    if (mcpPool != null) {
+      await mcpPool.close();
+    }
+    final sessionManager = session.sessionManager;
+    if (sessionManager != null) {
+      await sessionManager.closeCurrent();
+    }
     // Tool resources (browsers, executors) are owned by AppServices;
     // closing them is the harness's responsibility on process exit.
   }
 
-  /// Closes all open sessions and releases any acquired session locks.
+  /// Closes all open sessions, shuts down per-session MCP pools, and releases
+  /// any acquired session locks.
   Future<void> dispose() async {
     for (final id in _sessions.keys.toList()) {
       await closeSession(id);
@@ -374,12 +605,16 @@ class _AcpSession {
     required this.agent,
     required this.gate,
     this.sessionManager,
+    this.mcpPool,
+    this.mcpEventsSub,
     this.cwd = '',
     this.modelRef = '',
   });
   final AgentCore agent;
   final PermissionGate gate;
   final SessionManager? sessionManager;
+  final McpClientPool? mcpPool;
+  final StreamSubscription<McpPoolEvent>? mcpEventsSub;
   final String cwd;
   final String modelRef;
   StreamController<AgentEvent>? activeController;

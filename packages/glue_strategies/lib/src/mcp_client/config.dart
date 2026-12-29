@@ -71,6 +71,7 @@ class McpUrlServerSpec extends McpServerSpec {
     required this.url,
     required this.isWebSocket,
     this.auth = const McpNoAuth(),
+    this.headers = const {},
     this.resourceMetadataUrl,
     this.authorizationServer,
     super.enabled,
@@ -80,6 +81,10 @@ class McpUrlServerSpec extends McpServerSpec {
   final Uri url;
   final bool isWebSocket;
   final McpAuthSpec auth;
+
+  /// Optional static HTTP/WebSocket headers forwarded on every request
+  /// (e.g. per-session headers supplied by an ACP client in `session/new`).
+  final Map<String, String> headers;
 
   /// Cached RFC 9728 resource-metadata URL discovered on a prior
   /// session. Skips one HTTP round-trip at startup. Self-healing —
@@ -95,6 +100,7 @@ class McpUrlServerSpec extends McpServerSpec {
     url: url,
     isWebSocket: isWebSocket,
     auth: auth,
+    headers: headers,
     resourceMetadataUrl: resourceMetadataUrl,
     authorizationServer: authorizationServer,
     enabled: enabled ?? this.enabled,

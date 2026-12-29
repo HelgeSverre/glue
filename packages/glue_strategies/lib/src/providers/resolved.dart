@@ -41,11 +41,13 @@ class ResolvedModel {
     required this.def,
     required this.provider,
     this.reasoning = const ReasoningConfig(),
+    this.promptCacheKey,
   });
 
   final ModelDef def;
   final ProviderDef provider;
   final ReasoningConfig reasoning;
+  final String? promptCacheKey;
 
   String get id => def.id;
   String get name => def.name;

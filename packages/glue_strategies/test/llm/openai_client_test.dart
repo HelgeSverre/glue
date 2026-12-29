@@ -129,6 +129,91 @@ void main() {
     });
   });
 
+  group('OpenAiClient prompt_cache_key routing', () {
+    test(
+      'sends prompt_cache_key on native CompatibilityProfile.openai',
+      () async {
+        Map<String, dynamic>? requestBody;
+        final client = OpenAiClient(
+          apiKey: 'test',
+          model: 'gpt-5.4',
+          systemPrompt: 'sys',
+          baseUrl: 'https://api.openai.com/v1',
+          profile: CompatibilityProfile.openai,
+          promptCacheKey: 'glue-session-123',
+          requestClientFactory: () => MockClient((request) async {
+            requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response('data: [DONE]\n\n', 200);
+          }),
+        );
+
+        await client.stream([Message.user('hi')]).toList();
+
+        expect(requestBody?['prompt_cache_key'], 'glue-session-123');
+      },
+    );
+
+    test('omits prompt_cache_key when null or empty', () async {
+      for (final key in [null, '']) {
+        Map<String, dynamic>? requestBody;
+        final client = OpenAiClient(
+          apiKey: 'test',
+          model: 'gpt-5.4',
+          systemPrompt: 'sys',
+          baseUrl: 'https://api.openai.com/v1',
+          profile: CompatibilityProfile.openai,
+          promptCacheKey: key,
+          requestClientFactory: () => MockClient((request) async {
+            requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response('data: [DONE]\n\n', 200);
+          }),
+        );
+
+        await client.stream([Message.user('hi')]).toList();
+
+        expect(
+          requestBody?.containsKey('prompt_cache_key'),
+          isFalse,
+          reason: 'key=$key',
+        );
+      }
+    });
+
+    test(
+      'omits prompt_cache_key for non-OpenAI compatibility profiles',
+      () async {
+        for (final profile in [
+          CompatibilityProfile.groq,
+          CompatibilityProfile.openrouter,
+          CompatibilityProfile.vllm,
+          CompatibilityProfile.mistral,
+        ]) {
+          Map<String, dynamic>? requestBody;
+          final client = OpenAiClient(
+            apiKey: 'test',
+            model: 'model',
+            systemPrompt: 'sys',
+            baseUrl: 'https://example.test/v1',
+            profile: profile,
+            promptCacheKey: 'glue-session-123',
+            requestClientFactory: () => MockClient((request) async {
+              requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+              return http.Response('data: [DONE]\n\n', 200);
+            }),
+          );
+
+          await client.stream([Message.user('hi')]).toList();
+
+          expect(
+            requestBody?.containsKey('prompt_cache_key'),
+            isFalse,
+            reason: 'profile=$profile must not receive prompt_cache_key',
+          );
+        }
+      },
+    );
+  });
+
   group('OpenAiClient.parseStreamEvents finish_reason=length', () {
     test('emits LlmNoticeChunk when text response is truncated', () async {
       final events = Stream<Map<String, dynamic>>.fromIterable([

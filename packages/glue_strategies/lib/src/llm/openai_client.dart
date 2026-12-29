@@ -29,6 +29,7 @@ class OpenAiClient implements LlmClient {
   final Uri _baseUri;
   final ReasoningConfig reasoning;
   final int? maxOutputTokens;
+  final String? promptCacheKey;
 
   OpenAiClient({
     required this.apiKey,
@@ -39,6 +40,7 @@ class OpenAiClient implements LlmClient {
     this.extraHeaders = const {},
     this.reasoning = const ReasoningConfig(),
     this.maxOutputTokens,
+    this.promptCacheKey,
     http.Client Function()? requestClientFactory,
   }) : _requestClientFactory = requestClientFactory ?? http.Client.new,
        _baseUri = Uri.parse(baseUrl);
@@ -54,6 +56,10 @@ class OpenAiClient implements LlmClient {
       'stream_options': {'include_usage': true},
       'messages': mapped.messages,
       if (maxOutputTokens != null) profile.maxTokensField: maxOutputTokens,
+      if (promptCacheKey != null &&
+          promptCacheKey!.isNotEmpty &&
+          profile == CompatibilityProfile.openai)
+        'prompt_cache_key': promptCacheKey,
     };
 
     if (tools != null && tools.isNotEmpty) {

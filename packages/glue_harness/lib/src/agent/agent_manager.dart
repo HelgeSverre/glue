@@ -309,7 +309,9 @@ class AgentManager {
 
     final stopwatch = Stopwatch()..start();
     try {
-      final result = await runner.runToCompletion(task);
+      final result = await (obs != null && span != null
+          ? obs!.runWithSpan(span, () => runner.runToCompletion(task))
+          : runner.runToCompletion(task));
       flushPendingMessages();
       _finaliseSubagentUsage(subagentId, runner.stats, ref);
       onPersistEvent?.call('subagent_completed', {

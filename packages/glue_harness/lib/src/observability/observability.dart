@@ -115,6 +115,11 @@ abstract class ObservabilitySink {
   Future<void> close();
 }
 
+final class _ActiveSpanSlot {
+  _ActiveSpanSlot(this.span);
+  ObservabilitySpan? span;
+}
+
 /// Central coordinator for tracing spans and routing them to registered sinks.
 class Observability {
   final DebugController _debugController;
@@ -122,8 +127,28 @@ class Observability {
   Timer? _flushTimer;
   bool _isFlushing = false;
 
-  // TODO: use Zone values for concurrent turn support instead of mutable field.
-  ObservabilitySpan? activeSpan;
+  final Object _activeSpanZoneKey = Object();
+  ObservabilitySpan? _fallbackActiveSpan;
+
+  /// The currently active span for this execution context.
+  ///
+  /// Resolves from the current [Zone] when running inside [runWithSpan] or
+  /// [runWithSpanSync], falling back to the legacy mutable slot for
+  /// non-zoned callers.
+  ObservabilitySpan? get activeSpan {
+    final slot = Zone.current[_activeSpanZoneKey] as _ActiveSpanSlot?;
+    if (slot != null) return slot.span;
+    return _fallbackActiveSpan;
+  }
+
+  set activeSpan(ObservabilitySpan? span) {
+    final slot = Zone.current[_activeSpanZoneKey] as _ActiveSpanSlot?;
+    if (slot != null) {
+      slot.span = span;
+    } else {
+      _fallbackActiveSpan = span;
+    }
+  }
 
   Observability({required this._debugController});
 
@@ -137,6 +162,25 @@ class Observability {
 
   /// Registers a [sink] to receive completed spans.
   void addSink(ObservabilitySink sink) => _sinks.add(sink);
+
+  /// Runs synchronous [body] in a child [Zone] whose [activeSpan] is [span].
+  ///
+  /// Any nested [activeSpan] reads/writes inside [body] are isolated to this
+  /// zone so sibling turns and outer scopes are never clobbered.
+  R runWithSpanSync<R>(ObservabilitySpan span, R Function() body) {
+    final slot = _ActiveSpanSlot(span);
+    return runZoned(body, zoneValues: {_activeSpanZoneKey: slot});
+  }
+
+  /// Runs asynchronous [body] in a child [Zone] whose [activeSpan] is [span].
+  ///
+  /// Concurrent turns and parallel subagents wrapped in [runWithSpan] each
+  /// retain their own [activeSpan] across `await` suspension points with zero
+  /// cross-contamination.
+  Future<R> runWithSpan<R>(ObservabilitySpan span, Future<R> Function() body) {
+    final slot = _ActiveSpanSlot(span);
+    return runZoned(body, zoneValues: {_activeSpanZoneKey: slot});
+  }
 
   /// Starts a new span with the given [name].
   ObservabilitySpan startSpan(
@@ -164,12 +208,20 @@ class Observability {
   void endSpanOnce(ObservabilitySpan? span, {Map<String, dynamic>? extra}) {
     if (span == null) return;
     if (span.endTime == null) endSpan(span, extra: extra);
-    if (activeSpan == span) activeSpan = null;
+    final slot = Zone.current[_activeSpanZoneKey] as _ActiveSpanSlot?;
+    if (slot != null) {
+      if (identical(slot.span, span)) slot.span = null;
+    } else if (identical(_fallbackActiveSpan, span)) {
+      _fallbackActiveSpan = null;
+    }
   }
 
   /// Ends a [span] and forwards it to all registered sinks.
   void endSpan(ObservabilitySpan span, {Map<String, dynamic>? extra}) {
     span.end(extra: extra);
+    if (identical(_fallbackActiveSpan, span)) {
+      _fallbackActiveSpan = null;
+    }
     for (final sink in _sinks) {
       sink.onSpan(span);
     }
@@ -178,12 +230,13 @@ class Observability {
   /// Runs [body] inside a span named [name], owning the start/end lifecycle.
   ///
   /// The span is started with [kind]/[attributes]/[parent] (the same shape as
-  /// [startSpan]), passed to [body], and always ended — even when [body]
-  /// throws. On success the span is closed with the attributes returned by
-  /// [onSuccess] (if provided); on error it is closed with the standard
-  /// `error.*` attributes followed by anything [onError] contributes, then the
-  /// error is rethrown. This owns the start-span / end-span boilerplate so
-  /// callers stop hand-rolling try/catch span management.
+  /// [startSpan]), bound as the Zone-scoped [activeSpan] for the duration of
+  /// [body], passed to [body], and always ended — even when [body] throws. On
+  /// success the span is closed with the attributes returned by [onSuccess]
+  /// (if provided); on error it is closed with the standard `error.*`
+  /// attributes followed by anything [onError] contributes, then the error is
+  /// rethrown. This owns the start-span / end-span boilerplate so callers stop
+  /// hand-rolling try/catch span management.
   Future<T> withSpan<T>(
     String name, {
     String kind = 'internal',
@@ -200,7 +253,7 @@ class Observability {
       parent: parent,
     );
     try {
-      final value = await body(span);
+      final value = await runWithSpan(span, () => body(span));
       endSpan(span, extra: onSuccess?.call(value));
       return value;
     } catch (e, st) {

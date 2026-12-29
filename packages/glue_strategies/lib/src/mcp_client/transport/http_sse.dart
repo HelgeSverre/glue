@@ -30,6 +30,7 @@ class McpHttpTransport implements JsonRpcTransport {
   McpHttpTransport({
     required this.endpoint,
     this.bearerToken,
+    this.extraHeaders = const {},
     http.Client? httpClient,
   }) : _client = httpClient ?? http.Client();
 
@@ -38,6 +39,9 @@ class McpHttpTransport implements JsonRpcTransport {
   /// Optional bearer token. When set, every request carries
   /// `Authorization: Bearer <token>`.
   final String? bearerToken;
+
+  /// Optional static headers forwarded on every outbound POST.
+  final Map<String, String> extraHeaders;
 
   final http.Client _client;
   final _incoming = StreamController<JsonRpcMessage>.broadcast();
@@ -75,6 +79,7 @@ class McpHttpTransport implements JsonRpcTransport {
     };
     final body = encodeJsonRpcString(message);
     final req = http.Request('POST', endpoint);
+    req.headers.addAll(extraHeaders);
     req.headers['Content-Type'] = 'application/json';
     req.headers['Accept'] = 'application/json, text/event-stream';
     if (bearerToken != null) {

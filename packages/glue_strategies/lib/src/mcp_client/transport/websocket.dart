@@ -33,6 +33,7 @@ class McpWebSocketConnectError implements Exception {
 Future<JsonRpcTransport> connectMcpWebSocket({
   required Uri url,
   String? bearerToken,
+  Map<String, String> extraHeaders = const {},
   Duration timeout = const Duration(seconds: 10),
 }) async {
   if (url.scheme != 'ws' && url.scheme != 'wss') {
@@ -43,6 +44,7 @@ Future<JsonRpcTransport> connectMcpWebSocket({
     );
   }
   final headers = <String, Object>{
+    ...extraHeaders,
     if (bearerToken != null) 'Authorization': 'Bearer $bearerToken',
   };
   try {

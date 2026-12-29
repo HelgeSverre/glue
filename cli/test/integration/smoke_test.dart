@@ -33,11 +33,17 @@ class _MockLlm implements LlmClient {
 
 class _MockFactory implements LlmClientFactory {
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) =>
-      _MockLlm();
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _MockLlm();
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) => _MockLlm();
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _MockLlm();
 
   @override
   LlmClient createSmall({required String systemPrompt}) => _MockLlm();

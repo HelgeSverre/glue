@@ -17,11 +17,17 @@ class _EchoLlm implements LlmClient {
 
 class _EchoFactory implements LlmClientFactory {
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) =>
-      _EchoLlm();
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _EchoLlm();
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) => _EchoLlm();
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _EchoLlm();
 
   @override
   LlmClient createSmall({required String systemPrompt}) => _EchoLlm();

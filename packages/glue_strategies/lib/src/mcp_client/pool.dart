@@ -143,12 +143,18 @@ Future<McpClient> defaultMcpClientFactory(
       );
       return McpClient(transport: transport, callTimeout: callTimeout);
     }(),
-    McpUrlServerSpec(:final url, :final auth, :final isWebSocket) =>
+    McpUrlServerSpec(
+      :final url,
+      :final auth,
+      :final headers,
+      :final isWebSocket,
+    ) =>
       isWebSocket
           ? () async {
               final transport = await connectMcpWebSocket(
                 url: url,
                 bearerToken: resolveMcpBearerToken(auth, credentials, spec.id),
+                extraHeaders: headers,
               );
               return McpClient(transport: transport, callTimeout: callTimeout);
             }()
@@ -156,6 +162,7 @@ Future<McpClient> defaultMcpClientFactory(
               final transport = McpHttpTransport(
                 endpoint: url,
                 bearerToken: resolveMcpBearerToken(auth, credentials, spec.id),
+                extraHeaders: headers,
               );
               return McpClient(transport: transport, callTimeout: callTimeout);
             }(),

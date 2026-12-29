@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:glue_harness/glue_harness.dart';
 import 'package:glue_core/glue_core.dart';
 import 'package:test/test.dart';
@@ -15,11 +17,17 @@ class _EchoLlm implements LlmClient {
 
 class _EchoFactory implements LlmClientFactory {
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) =>
-      _EchoLlm();
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _EchoLlm();
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) => _EchoLlm();
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _EchoLlm();
 
   @override
   LlmClient createSmall({required String systemPrompt}) => _EchoLlm();
@@ -409,16 +417,118 @@ void main() {
       expect(blockedRes.content, contains('not allowed'));
       expect(mutatingExecutions, 0);
     });
+
+    test('parallel subagents isolate Zone-scoped Observability spans with zero cross-parenting', () async {
+      final sink = _RecordingObsSink();
+      final obs = Observability(debugController: DebugController())
+        ..addSink(sink);
+
+      final turnSpan = obs.startSpan('agent.turn');
+      obs.activeSpan = turnSpan;
+
+      // Barrier forces both subagent LLM streams to overlap concurrently so
+      // any shared mutable `activeSpan` would cross-contaminate HTTP spans.
+      var arrived = 0;
+      final bothRunning = Completer<void>();
+
+      final parallelManager = AgentManager(
+        tools: const {},
+        configProvider: () => testConfig(env: {'ANTHROPIC_API_KEY': 'sk-test'}),
+        llmFactoryProvider: (_) => _InspectingFactory(
+          llm: _InspectingLlm(
+            onStream: (messages, _, _) async* {
+              final task = messages.lastWhere((m) => m.role == Role.user).text!;
+              arrived++;
+              if (arrived == 2 && !bothRunning.isCompleted) {
+                bothRunning.complete();
+              }
+              await bothRunning.future;
+              // Simulate LoggingHttpClient starting an HTTP span inside the
+              // active LLM call.
+              final httpSpan = obs.startSpan(
+                'http.llm.$task',
+                kind: 'http.llm',
+              );
+              await Future<void>.delayed(const Duration(milliseconds: 5));
+              obs.endSpan(httpSpan);
+              yield TextDelta('done:$task');
+              yield UsageInfo(inputTokens: 3, outputTokens: 2);
+            },
+          ),
+        ),
+        systemPrompt: 'parent',
+        obs: obs,
+      );
+
+      final results = await parallelManager.spawnParallel(
+        tasks: ['alpha', 'beta'],
+      );
+      expect(results, ['done:alpha', 'done:beta']);
+      // Outer fallback activeSpan must remain untouched.
+      expect(obs.activeSpan, same(turnSpan));
+
+      final byId = {for (final s in sink.spans) s.spanId: s};
+      final subagentByTask = {
+        for (final s in sink.spans.where((s) => s.name == 'subagent'))
+          s.attributes['subagent.task'] as String: s,
+      };
+      expect(subagentByTask.keys, containsAll(['alpha', 'beta']));
+
+      for (final task in ['alpha', 'beta']) {
+        final subSpan = subagentByTask[task]!;
+        final httpSpan = sink.spans.singleWhere(
+          (s) => s.name == 'http.llm.$task',
+        );
+        expect(httpSpan.traceId, turnSpan.traceId);
+        // Walk ancestors from http.llm.<task> → llm.stream → iteration → subagent
+        final ancestors = <String>{};
+        String? cursor = httpSpan.parentSpanId;
+        while (cursor != null) {
+          ancestors.add(cursor);
+          cursor = byId[cursor]?.parentSpanId;
+        }
+        expect(
+          ancestors,
+          contains(subSpan.spanId),
+          reason: 'http.llm.$task must descend from subagent($task)',
+        );
+        final otherTask = task == 'alpha' ? 'beta' : 'alpha';
+        expect(
+          ancestors,
+          isNot(contains(subagentByTask[otherTask]!.spanId)),
+          reason: 'http.llm.$task must NOT cross-parent under $otherTask',
+        );
+      }
+    });
   });
+}
+
+class _RecordingObsSink extends ObservabilitySink {
+  final List<ObservabilitySpan> spans = [];
+
+  @override
+  void onSpan(ObservabilitySpan span) => spans.add(span);
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() async {}
 }
 
 class _ThrowingFactory implements LlmClientFactory {
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) =>
-      _ThrowingLlm();
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _ThrowingLlm();
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) => _ThrowingLlm();
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _ThrowingLlm();
 
   @override
   LlmClient createSmall({required String systemPrompt}) => _ThrowingLlm();
@@ -433,12 +543,17 @@ class _ThrowingLlm implements LlmClient {
 
 class _MultiDeltaFactory implements LlmClientFactory {
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) =>
-      _MultiDeltaLlm();
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _MultiDeltaLlm();
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) =>
-      _MultiDeltaLlm();
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) => _MultiDeltaLlm();
 
   @override
   LlmClient createSmall({required String systemPrompt}) => _MultiDeltaLlm();
@@ -461,13 +576,20 @@ class _InspectingFactory implements LlmClientFactory {
   final void Function(String systemPrompt)? onCreate;
 
   @override
-  LlmClient createFor(ModelRef ref, {required String systemPrompt}) {
+  LlmClient createFor(
+    ModelRef ref, {
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) {
     onCreate?.call(systemPrompt);
     return llm;
   }
 
   @override
-  LlmClient createFromConfig({required String systemPrompt}) {
+  LlmClient createFromConfig({
+    required String systemPrompt,
+    String? promptCacheKey,
+  }) {
     onCreate?.call(systemPrompt);
     return llm;
   }

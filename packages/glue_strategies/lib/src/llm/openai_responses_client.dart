@@ -17,6 +17,7 @@ class OpenAiResponsesClient implements LlmClient {
     required this.baseUrl,
     this.reasoning = const ReasoningConfig(),
     this.maxOutputTokens,
+    this.promptCacheKey,
     this.extraHeaders = const {},
     http.Client Function()? requestClientFactory,
   }) : _requestClientFactory = requestClientFactory ?? http.Client.new,
@@ -29,6 +30,7 @@ class OpenAiResponsesClient implements LlmClient {
   final String baseUrl;
   final ReasoningConfig reasoning;
   final int? maxOutputTokens;
+  final String? promptCacheKey;
   final Map<String, String> extraHeaders;
   final Uri _baseUri;
 
@@ -45,7 +47,33 @@ class OpenAiResponsesClient implements LlmClient {
     for (final message in messages) {
       switch (message.role) {
         case Role.user:
-          input.add({'role': 'user', 'content': message.text ?? ''});
+          final parts = message.contentParts;
+          if (parts != null && parts.isNotEmpty) {
+            input.add({
+              'role': 'user',
+              'content': [
+                if (message.text != null && message.text!.isNotEmpty)
+                  {'type': 'input_text', 'text': message.text},
+                for (final part in parts)
+                  switch (part) {
+                    TextPart(:final text) => {
+                      'type': 'input_text',
+                      'text': text,
+                    },
+                    ImagePart(:final mimeType) => {
+                      'type': 'input_image',
+                      'image_url': 'data:$mimeType;base64,${part.toBase64()}',
+                    },
+                    ResourceLinkPart() => {
+                      'type': 'input_text',
+                      'text': part.toMarkdownLink(),
+                    },
+                  },
+              ],
+            });
+          } else {
+            input.add({'role': 'user', 'content': message.text ?? ''});
+          }
         case Role.assistant:
           input.addAll(message.reasoningArtifacts);
           if (message.text case final text? when text.isNotEmpty) {
@@ -73,6 +101,8 @@ class OpenAiResponsesClient implements LlmClient {
       'input': input,
       'stream': true,
       if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
+      if (promptCacheKey != null && promptCacheKey!.isNotEmpty)
+        'prompt_cache_key': promptCacheKey,
       if (reasoning.effort != ReasoningEffort.auto || reasoning.showThoughts)
         'reasoning': {
           if (reasoning.effort != ReasoningEffort.auto)
