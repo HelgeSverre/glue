@@ -8,7 +8,10 @@ import 'package:glue_runtimes/daytona.dart';
 import 'package:glue_runtimes/src/daytona/client.dart';
 
 void main() {
-  const config = DaytonaConfig(apiKey: 'sk-test');
+  const config = DaytonaConfig(
+    apiKey: 'sk-test',
+    apiBaseUrl: DaytonaConfig.v0BaseUrl,
+  );
   // Shared sandbox stub used by every toolbox-side test. The
   // `toolboxBaseUrl` here exercises the EU-region routing path.
   final sandbox = DaytonaSandbox(
@@ -66,7 +69,11 @@ void main() {
         );
       });
       final client = DaytonaClient(
-        config: const DaytonaConfig(apiKey: 'sk-test', snapshot: 'my-snap'),
+        config: const DaytonaConfig(
+          apiKey: 'sk-test',
+          apiBaseUrl: DaytonaConfig.v0BaseUrl,
+          snapshot: 'my-snap',
+        ),
         httpClient: mock,
       );
       await client.createSandbox();
@@ -89,6 +96,7 @@ void main() {
       final client = DaytonaClient(
         config: const DaytonaConfig(
           apiKey: 'sk-test',
+          apiBaseUrl: DaytonaConfig.v0BaseUrl,
           // ...but we force traffic through this override.
           toolboxBaseUrlOverride: 'https://proxy.staging/toolbox',
         ),

@@ -38,11 +38,28 @@ void main() {
       expect(out[1].message, contains('default sandbox shape'));
     });
 
+    test('warns about explicit v0 URL', () {
+      final out = daytonaDiagnostics(
+        _ctx(
+          {'api_base_url': DaytonaConfig.v0BaseUrl},
+          {'DAYTONA_API_KEY': 'k'},
+        ),
+      );
+      expect(
+        out.any(
+          (d) =>
+              d.level == RuntimeDiagnosticLevel.warn &&
+              d.message.contains('January 7'),
+        ),
+        isTrue,
+      );
+    });
+
     test('snapshot from options surfaces as info', () {
       final out = daytonaDiagnostics(
         _ctx(const {'api_key': 'k', 'snapshot': 'glue-base:1'}, const {}),
       ).toList();
-      expect(out[1].message, 'Daytona snapshot: glue-base:1');
+      expect(out[1].message, 'Daytona image: glue-base:1');
     });
   });
 }

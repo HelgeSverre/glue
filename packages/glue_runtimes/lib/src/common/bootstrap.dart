@@ -41,12 +41,14 @@ Future<BootstrapResult> runWorkspaceBootstrap({
   required String hostCwd,
   required String runtimeCwd,
   String? prepCommand,
+  String? bundleBaseDir,
   bool foldOutputIntoMessage = false,
 }) async {
   final ws = WorkspaceBootstrap(
     exec: exec,
     sessionId: sessionId,
     prepCommand: prepCommand,
+    bundleBaseDir: bundleBaseDir,
   );
   try {
     return await ws.bootstrap(hostCwd: hostCwd, runtimeCwd: runtimeCwd);

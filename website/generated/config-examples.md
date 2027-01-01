@@ -65,9 +65,12 @@ the source file, not this one.
 
 # daytona:
 #   api_key: env:DAYTONA_API_KEY
-#   api_base_url: https://app.daytona.io/api    # US default; EU: https://app-eu.daytona.io/api
+#   api_base_url: https://api.daytona.com       # v2 default
+#   # api_version: 2                            # explicit legacy /api URLs infer v0
 #   # toolbox_base_url: https://proxy.staging   # proxy override; usually omit
-#   # snapshot: my-snapshot-id                  # org default if omitted
+#   # image: my-converted-image                 # provider default if omitted
+#   # region_id: eu                             # provider default if omitted
+#   # sandbox_timeout_seconds: 14400            # v2 hard lifetime cap
 
 # sprites:
 #   sprite_cli: sprite                          # path to the `sprite` binary

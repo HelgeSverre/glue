@@ -75,19 +75,27 @@ class _DaytonaBackend implements CaptureBackend {
     // exec into a now-deleted session. A per-command session keeps
     // kills isolated; DaytonaRunningCommand deletes its own session on
     // completion or kill so they don't accumulate.
-    final sessionId =
+    final name =
         'glue-bg-${DateTime.now().microsecondsSinceEpoch}-${_streamSeq++}';
-    await client.createSession(sandbox, sessionId);
-    final sessionCmd = await client.executeSessionCommand(
-      sandbox,
-      sessionId,
-      command,
-      runAsync: true,
-    );
-    return DaytonaRunningCommand(
-      client: client,
-      sandbox: sandbox,
-      command: sessionCmd,
-    );
+    final sessionId = await client.createSession(sandbox, name);
+    try {
+      final sessionCmd = await client.executeSessionCommand(
+        sandbox,
+        sessionId,
+        command,
+        runAsync: true,
+      );
+      return DaytonaRunningCommand(
+        client: client,
+        sandbox: sandbox,
+        command: sessionCmd,
+      );
+    } catch (_) {
+      // A rejected command must not leak its newly-created shell.
+      try {
+        await client.deleteSession(sandbox, sessionId);
+      } catch (_) {}
+      rethrow;
+    }
   }
 }

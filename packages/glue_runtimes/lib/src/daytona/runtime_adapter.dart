@@ -9,21 +9,33 @@ import 'package:glue_runtimes/src/daytona/runtime.dart';
 /// process environment. Used by the registration helper below; exposed
 /// so tests can verify the parsing independently of the live API.
 ///
-/// Region selection: set `api_base_url` (or `DAYTONA_API_BASE_URL`)
-/// to `https://app-eu.daytona.io/api` for EU accounts. The toolbox
-/// URL is always discovered per-sandbox from the create response, so
-/// no toolbox config is needed unless you're routing through a proxy
-/// (`toolbox_base_url` override).
+/// v2 uses one control plane; select a region by region_id. Explicit
+/// legacy v0 control-plane URLs remain supported during migration.
 DaytonaConfig daytonaConfigFromOptions(
   Map<String, Object?> options, {
   Map<String, String>? env,
 }) {
   final e = env ?? Platform.environment;
   final apiKey = (options['api_key'] as String?) ?? e['DAYTONA_API_KEY'] ?? '';
+  final versionValue = options['api_version'] ?? e['DAYTONA_API_VERSION'];
+  final version = versionValue == null ? null : int.tryParse('$versionValue');
+  if (versionValue != null && version != 0 && version != 2) {
+    throw ArgumentError('daytona.api_version must be 0 or 2');
+  }
+  final timeoutValue =
+      options['sandbox_timeout_seconds'] ??
+      e['DAYTONA_SANDBOX_TIMEOUT_SECONDS'] ??
+      14400;
+  final timeout = int.tryParse('$timeoutValue');
+  if (timeout == null || timeout < 1 || timeout > 2147483647) {
+    throw ArgumentError(
+      'daytona.sandbox_timeout_seconds must be a positive integer',
+    );
+  }
   final apiBaseUrl =
       (options['api_base_url'] as String?) ??
       e['DAYTONA_API_BASE_URL'] ??
-      'https://app.daytona.io/api';
+      (version == 0 ? DaytonaConfig.v0BaseUrl : DaytonaConfig.v2BaseUrl);
   final toolboxOverride =
       (options['toolbox_base_url'] as String?) ?? e['DAYTONA_TOOLBOX_BASE_URL'];
   final snapshot = (options['snapshot'] as String?) ?? e['DAYTONA_SNAPSHOT'];
@@ -32,6 +44,10 @@ DaytonaConfig daytonaConfigFromOptions(
     apiBaseUrl: apiBaseUrl,
     toolboxBaseUrlOverride: toolboxOverride,
     snapshot: snapshot,
+    image: (options['image'] as String?) ?? e['DAYTONA_IMAGE'],
+    regionId: (options['region_id'] as String?) ?? e['DAYTONA_REGION_ID'],
+    apiVersionOverride: version,
+    sandboxTimeoutSeconds: timeout,
   );
 }
 
@@ -69,7 +85,21 @@ Iterable<RuntimeDiagnostic> daytonaDiagnostics(RuntimeDiagnosticContext ctx) {
   final hasKey =
       (ctx.options['api_key'] as String?)?.isNotEmpty == true ||
       (ctx.env('DAYTONA_API_KEY')?.isNotEmpty ?? false);
-  final snapshot = ctx.optionOrEnv('snapshot', 'DAYTONA_SNAPSHOT');
+  final resolved = daytonaConfigFromOptions(
+    ctx.options,
+    env: {
+      for (final key in [
+        'DAYTONA_API_BASE_URL',
+        'DAYTONA_API_VERSION',
+        'DAYTONA_SNAPSHOT',
+        'DAYTONA_IMAGE',
+        'DAYTONA_REGION_ID',
+        'DAYTONA_SANDBOX_TIMEOUT_SECONDS',
+      ])
+        if (ctx.env(key) != null) key: ctx.env(key)!,
+    },
+  );
+  final image = resolved.effectiveImage;
   return [
     hasKey
         ? const RuntimeDiagnostic.ok('DAYTONA_API_KEY: present')
@@ -77,9 +107,18 @@ Iterable<RuntimeDiagnostic> daytonaDiagnostics(RuntimeDiagnosticContext ctx) {
             'DAYTONA_API_KEY missing — set the env var or daytona.api_key in config',
           ),
     RuntimeDiagnostic.info(
-      snapshot == null
-          ? 'Daytona: default sandbox shape (2 vCPU / 4 GiB / 8 GiB)'
-          : 'Daytona snapshot: $snapshot',
+      image == null
+          ? 'Daytona: default sandbox shape (provider default)'
+          : 'Daytona ${resolved.usesV0 ? 'snapshot' : 'image'}: $image',
     ),
+    if (resolved.usesV0)
+      const RuntimeDiagnostic.warn(
+        'Daytona v0: Tier 1 containers stop January 7, 2027; '
+        'migrate to v2 and remove the legacy API URL.',
+      )
+    else
+      RuntimeDiagnostic.info(
+        'Daytona v2 sandbox lifetime: ${resolved.sandboxTimeoutSeconds}s',
+      ),
   ];
 }

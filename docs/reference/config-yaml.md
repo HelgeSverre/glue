@@ -94,9 +94,12 @@ commented out.
 
 # daytona:
 #   api_key: env:DAYTONA_API_KEY
-#   api_base_url: https://app.daytona.io/api    # US default; EU: https://app-eu.daytona.io/api
+#   api_base_url: https://api.daytona.com       # v2 default
+#   # api_version: 2                            # explicit legacy /api URLs infer v0
 #   # toolbox_base_url: https://proxy.staging   # proxy override; usually omit
-#   # snapshot: my-snapshot-id                  # org default if omitted
+#   # image: my-converted-image                 # provider default if omitted
+#   # region_id: eu                             # provider default if omitted
+#   # sandbox_timeout_seconds: 14400            # v2 hard lifetime cap
 
 # sprites:
 #   sprite_cli: sprite                          # path to the `sprite` binary
@@ -219,7 +222,11 @@ commented out.
 | `daytona.api_key`                    | string                        | `DAYTONA_API_KEY`                   |
 | `daytona.api_base_url`               | string                        | `DAYTONA_API_BASE_URL`              |
 | `daytona.toolbox_base_url`           | string                        | `DAYTONA_TOOLBOX_BASE_URL`          |
-| `daytona.snapshot`                   | string                        | `DAYTONA_SNAPSHOT`                  |
+| `daytona.snapshot`                   | string                        | `DAYTONA_SNAPSHOT` (legacy)         |
+| `daytona.api_version`                | integer (0 or 2)              | `DAYTONA_API_VERSION`               |
+| `daytona.image`                      | string                        | `DAYTONA_IMAGE`                     |
+| `daytona.region_id`                  | string                        | `DAYTONA_REGION_ID`                 |
+| `daytona.sandbox_timeout_seconds`    | positive integer              | `DAYTONA_SANDBOX_TIMEOUT_SECONDS`   |
 | `sprites.sprite_cli`                 | string                        | `SPRITES_CLI`                       |
 | `sprites.sprite_name`                | string                        | `SPRITES_NAME`                      |
 | `sprites.delete_on_close`            | boolean                       | `SPRITES_DELETE_ON_CLOSE`           |

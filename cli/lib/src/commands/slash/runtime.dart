@@ -49,11 +49,15 @@ class RuntimeCommand extends SlashCommand {
           env: ctx.environment.vars,
         );
         buf.writeln('  Daytona base URL: ${daytona.apiBaseUrl}');
+        buf.writeln('  Daytona API: v${daytona.apiVersion}');
         buf.writeln(
-          daytona.snapshot == null
-              ? '  Daytona shape: default (2 vCPU / 4 GiB / 8 GiB disk)'
-              : '  Daytona snapshot: ${daytona.snapshot}',
+          daytona.effectiveImage == null
+              ? '  Daytona shape: provider default'
+              : '  Daytona ${daytona.usesV0 ? 'snapshot' : 'image'}: ${daytona.effectiveImage}',
         );
+        if (!daytona.usesV0) {
+          buf.writeln('  Sandbox timeout: ${daytona.sandboxTimeoutSeconds}s');
+        }
       case 'modal':
         final modal = modalConfigFromOptions(
           config.runtimeOptions,
