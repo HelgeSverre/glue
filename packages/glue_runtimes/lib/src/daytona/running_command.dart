@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:glue_core/glue_core.dart';
 import 'package:glue_runtimes/src/daytona/client.dart';
+import 'package:glue_runtimes/src/common/runtime_exception.dart';
 
 /// [RunningCommandHandle] backed by Daytona's session+logs API.
 ///
@@ -46,7 +47,11 @@ class DaytonaRunningCommand implements RunningCommandHandle {
     required this._command,
     this.pollInterval = const Duration(milliseconds: 250),
   }) {
-    _pump();
+    if (_client.config.usesV0) {
+      _pump();
+    } else {
+      _pumpV2();
+    }
   }
 
   @override
@@ -64,15 +69,15 @@ class DaytonaRunningCommand implements RunningCommandHandle {
     _killed = true;
     try {
       await _client.deleteSession(_sandbox, _command.sessionId);
-      if (force) {
-        // Honour the force contract — at the host runtime, a SIGKILL
-        // is unavoidable. The cloud equivalent is "terminate the
-        // sandbox" since Daytona has no per-process kill. Drastic
-        // but matches the documented escalation.
-        await _client.stopSandbox(_sandbox.id);
-      }
     } catch (_) {
-      // Best-effort — pump will close once polling fails.
+      // Best-effort — do not let session cleanup suppress force.
+    }
+    if (force) {
+      // Preserve Glue's documented force contract: terminate the
+      // entire sandbox, including siblings, during shutdown.
+      try {
+        await _client.stopSandbox(_sandbox.id);
+      } catch (_) {}
     }
     if (!_exitCompleter.isCompleted) _exitCompleter.complete(-1);
     await _stop();
@@ -127,6 +132,58 @@ class DaytonaRunningCommand implements RunningCommandHandle {
       }
       if (_stopped) return;
       await Future.delayed(pollInterval);
+    }
+  }
+
+  // v2 logs are cursor pages, not cumulative strings. Never derive the
+  // next cursor from characters or bytes, and drain through EOF after
+  // terminal status before deleting the command's own session.
+  Future<void> _pumpV2() async {
+    var cursor = '';
+    int? exitCode;
+    Stopwatch? drain;
+    while (!_stopped && !_killed) {
+      try {
+        final page = await _client.readProcessLogs(
+          _sandbox,
+          _command.commandId,
+          cursor,
+        );
+        if (_stopped || _killed) return;
+        final advanced = page.nextCursor != cursor;
+        cursor = page.nextCursor;
+        if (page.output.isNotEmpty) _stdoutCtrl.add(utf8.encode(page.output));
+        if (exitCode == null) {
+          final status = await _client.getSessionCommandStatus(
+            _sandbox,
+            _command.sessionId,
+            _command.commandId,
+          );
+          if (_stopped || _killed) return;
+          exitCode = status.exitCode;
+          if (exitCode != null) drain = Stopwatch()..start();
+        }
+        if (exitCode != null && page.eof) {
+          if (!_exitCompleter.isCompleted) _exitCompleter.complete(exitCode);
+          await _stop();
+          return;
+        }
+        if (drain != null && drain.elapsed > const Duration(seconds: 30)) {
+          throw const RuntimeApiException(
+            runtimeId: 'daytona',
+            endpoint: 'session_logs',
+            message: 'terminal process logs did not reach EOF before timeout',
+          );
+        }
+        // Catch up to outstanding pages immediately, but do not busy
+        // poll a quiet process or a terminal process still flushing logs.
+        if (!advanced) await Future<void>.delayed(pollInterval);
+      } catch (e, st) {
+        if (_killed || _stopped) return;
+        if (!_exitCompleter.isCompleted) _exitCompleter.completeError(e, st);
+        await _stop();
+        return;
+      }
     }
   }
 

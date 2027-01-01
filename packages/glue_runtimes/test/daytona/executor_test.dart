@@ -11,7 +11,10 @@ import 'package:glue_runtimes/src/daytona/client.dart';
 import 'package:glue_runtimes/src/daytona/executor.dart';
 
 void main() {
-  const config = DaytonaConfig(apiKey: 'sk-test');
+  const config = DaytonaConfig(
+    apiKey: 'sk-test',
+    apiBaseUrl: DaytonaConfig.v0BaseUrl,
+  );
   final sandbox = DaytonaSandbox(
     id: 'sb-abc',
     toolboxBaseUrl: 'https://proxy.app-eu.daytona.io/toolbox',

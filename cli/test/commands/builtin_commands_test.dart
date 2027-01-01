@@ -730,6 +730,20 @@ void main() {
       expect(result, contains('Daytona snapshot: glue-base'));
     });
 
+    test('/runtime shows v2 image and lifetime', () {
+      final fx = _CommandTestFixture();
+      fx.config = testConfig(
+        runtime: 'daytona',
+        runtimeOptions: {'image': 'v2-image', 'sandbox_timeout_seconds': 7200},
+      );
+      final registry = createRegistry(fixture: fx);
+      final result = registry.execute('/runtime')!;
+      expect(result, contains('Daytona API: v2'));
+      expect(result, contains('Daytona base URL: https://api.daytona.com'));
+      expect(result, contains('Daytona image: v2-image'));
+      expect(result, contains('Sandbox timeout: 7200s'));
+    });
+
     test('/runtime falls back to sprites auto naming', () {
       final fx = _CommandTestFixture();
       fx.config = testConfig(runtime: 'sprites');

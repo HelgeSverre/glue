@@ -58,6 +58,7 @@ class DaytonaRuntime implements RuntimeSession {
     String runtimeCwd = '/workspace',
     http.Client? httpClient,
     RuntimeEventSink? eventSink,
+    String? bundleBaseDir,
   }) async {
     if (config.apiKey.isEmpty) {
       throw StateError(
@@ -75,6 +76,7 @@ class DaytonaRuntime implements RuntimeSession {
         client: client,
         sandbox: sandbox,
         sessionId: generateSessionId(),
+        bundleBaseDir: bundleBaseDir,
       );
       final bootstrapResult = await bootstrap.bootstrap(
         hostCwd: hostCwd,

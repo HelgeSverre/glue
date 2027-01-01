@@ -1,76 +1,81 @@
 /// Configuration for the Daytona runtime adapter.
 ///
-/// Daytona has two regional control planes (US and EU) and returns a
-/// per-sandbox toolbox URL on create — so the user only configures
-/// the control plane, and the toolbox URL is resolved per sandbox at
-/// runtime:
-///
-///   - **Control plane** ([apiBaseUrl]) for sandbox lifecycle
-///     (create, stop, list). Defaults to the US region
-///     (`https://app.daytona.io/api`); set to
-///     `https://app-eu.daytona.io/api` for EU accounts (or pass
-///     `runtime: daytona` + `daytona.api_base_url: …` in config).
-///   - **Toolbox** for the per-sandbox surface (exec, files,
-///     sessions) — the URL is returned by the create-sandbox response
-///     as `toolboxProxyUrl` (e.g.
-///     `https://proxy.app-eu.daytona.io/toolbox`), and glue uses it
-///     automatically. An optional [toolboxBaseUrlOverride] is
-///     available for staging / proxy testing.
-///
-/// Both bases accept the same `Authorization: Bearer <apiKey>` header.
+/// Daytona v2 uses a shared control plane and a per-sandbox toolbox
+/// URL. The latter is discovered from the sandbox response. Existing
+/// explicit v0 URLs ending in /api remain usable where v0 is still
+/// supported; other custom endpoints can specify [apiVersionOverride].
 class DaytonaConfig {
-  /// API token used as the `Authorization: Bearer <apiKey>` header on
-  /// every request. Required; without it [DaytonaRuntime.start] throws.
+  static const v2BaseUrl = 'https://api.daytona.com';
+  static const v0BaseUrl = 'https://app.daytona.io/api';
+
   final String apiKey;
-
-  /// Base URL for the Daytona REST control-plane API. Defaults to the
-  /// US region — override for EU (`https://app-eu.daytona.io/api`) or
-  /// for self-hosted / staging deployments.
   final String apiBaseUrl;
-
-  /// Optional override for the toolbox URL. When `null` (default),
-  /// glue uses the per-sandbox `toolboxProxyUrl` returned by the
-  /// create-sandbox call, which routes to the correct region
-  /// automatically. Set this only when you need to force traffic
-  /// through a proxy or staging endpoint.
   final String? toolboxBaseUrlOverride;
 
-  /// Pre-built snapshot id the new sandbox should be based on. When
-  /// `null`, Daytona uses the org's default snapshot (currently
-  /// `daytonaio/sandbox:0.7.0`) — usually what you want.
+  /// Legacy v0 snapshot, also accepted as a v2 image name after migration.
   final String? snapshot;
 
-  /// How long to wait for the sandbox to become responsive after
-  /// creation before giving up.
-  final Duration startTimeout;
+  /// v2 image name or id. Takes precedence over [snapshot].
+  final String? image;
 
-  /// Cap on how long a single exec call may run before the executor
-  /// times it out. Per-call timeouts can override via the optional
-  /// `timeout` parameter; this is just the upper bound.
+  /// v2 region id; omitted to use the provider/project default.
+  final String? regionId;
+
+  /// Explicit protocol version for custom deployments, otherwise infer
+  /// v0 from an explicitly configured legacy /api control-plane path.
+  final int? apiVersionOverride;
+
+  int get apiVersion =>
+      apiVersionOverride ??
+      (Uri.parse(apiBaseUrl).path.replaceFirst(RegExp(r'/+$'), '') == '/api'
+          ? 0
+          : 2);
+  bool get usesV0 => apiVersion == 0;
+  String? get effectiveImage => image ?? snapshot;
+
+  /// Explicit finite v2 lifetime avoids the default five-minute timeout,
+  /// and bounds cost if the client crashes before deleting its sandbox.
+  final int sandboxTimeoutSeconds;
+
+  final Duration startTimeout;
   final Duration execTimeout;
 
   const DaytonaConfig({
     required this.apiKey,
-    this.apiBaseUrl = 'https://app.daytona.io/api',
+    String? apiBaseUrl,
     this.toolboxBaseUrlOverride,
     this.snapshot,
+    this.image,
+    this.regionId,
+    this.apiVersionOverride,
+    this.sandboxTimeoutSeconds = 14400,
     this.startTimeout = const Duration(minutes: 2),
     this.execTimeout = const Duration(minutes: 30),
-  });
+  }) : apiBaseUrl =
+           apiBaseUrl ?? (apiVersionOverride == 0 ? v0BaseUrl : v2BaseUrl);
 
   DaytonaConfig copyWith({
     String? apiKey,
     String? apiBaseUrl,
     String? toolboxBaseUrlOverride,
     String? snapshot,
+    String? image,
+    String? regionId,
+    int? apiVersionOverride,
+    int? sandboxTimeoutSeconds,
     Duration? startTimeout,
     Duration? execTimeout,
   }) => DaytonaConfig(
     apiKey: apiKey ?? this.apiKey,
-    apiBaseUrl: apiBaseUrl ?? this.apiBaseUrl,
+    apiBaseUrl:
+        apiBaseUrl ?? (apiVersionOverride == null ? this.apiBaseUrl : null),
     toolboxBaseUrlOverride:
         toolboxBaseUrlOverride ?? this.toolboxBaseUrlOverride,
     snapshot: snapshot ?? this.snapshot,
+    image: image ?? this.image,
+    regionId: regionId ?? this.regionId,
+    apiVersionOverride: apiVersionOverride ?? this.apiVersionOverride,
+    sandboxTimeoutSeconds: sandboxTimeoutSeconds ?? this.sandboxTimeoutSeconds,
     startTimeout: startTimeout ?? this.startTimeout,
     execTimeout: execTimeout ?? this.execTimeout,
   );

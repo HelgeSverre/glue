@@ -13,11 +13,13 @@ class DaytonaBootstrap {
   final DaytonaClient client;
   final DaytonaSandbox sandbox;
   final String sessionId;
+  final String? bundleBaseDir;
 
   DaytonaBootstrap({
     required this.client,
     required this.sandbox,
     required this.sessionId,
+    this.bundleBaseDir,
   });
 
   Future<BootstrapResult> bootstrap({
@@ -30,9 +32,10 @@ class DaytonaBootstrap {
       sessionId: sessionId,
       hostCwd: hostCwd,
       runtimeCwd: runtimeCwd,
+      bundleBaseDir: bundleBaseDir,
       prepCommand:
-          'sudo mkdir -p $runtimeCwd && '
-          'sudo chown "\$(id -u):\$(id -g)" $runtimeCwd',
+          '(mkdir -p $runtimeCwd || sudo mkdir -p $runtimeCwd) && '
+          '(test -w $runtimeCwd || sudo chown "\$(id -u):\$(id -g)" $runtimeCwd)',
     );
   }
 }

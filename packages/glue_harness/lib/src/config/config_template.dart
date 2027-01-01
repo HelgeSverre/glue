@@ -121,12 +121,16 @@ runtime: host
 #     - /absolute/path:ro         # bind mount, read-only
 
 # Daytona cloud runtime. Activates when `runtime: daytona`.
-# Env overrides: DAYTONA_API_KEY, DAYTONA_API_BASE_URL, DAYTONA_SNAPSHOT,
-# DAYTONA_TOOLBOX_BASE_URL.
+# Env overrides: DAYTONA_API_KEY, DAYTONA_API_BASE_URL, DAYTONA_API_VERSION,
+# DAYTONA_IMAGE, DAYTONA_REGION_ID, DAYTONA_SANDBOX_TIMEOUT_SECONDS,
+# DAYTONA_SNAPSHOT (legacy), DAYTONA_TOOLBOX_BASE_URL.
 # daytona:
 #   api_key: your-daytona-key
-#   api_base_url: https://app.daytona.io/api     # use https://app-eu.daytona.io/api for EU
-#   snapshot: null                                # null → org default snapshot
+#   api_base_url: https://api.daytona.com         # v2 default
+#   api_version: 2                                # explicit v0 legacy URLs remain supported
+#   image: null                                   # null → provider default image
+#   region_id: null                               # null → provider default region
+#   sandbox_timeout_seconds: 14400                # v2 hard lifetime cap
 #   toolbox_base_url: null                        # only for staging / proxy testing
 
 # Sprites runtime. Activates when `runtime: sprites`.

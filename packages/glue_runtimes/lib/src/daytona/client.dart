@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -23,9 +24,8 @@ class DaytonaSandbox {
 
 /// Result of a synchronous `execCapture` call.
 ///
-/// Daytona's `/process/execute` endpoint returns a single combined
-/// `result` string (stdout + stderr interleaved) plus an `exitCode`.
-/// There is no separate stderr field at this layer.
+/// Combined output (stdout and stderr) and exit code. Both Daytona
+/// protocols preserve the existing Glue combined-output contract.
 class DaytonaExecResult {
   final int exitCode;
   final String result;
@@ -57,9 +57,9 @@ class DaytonaFsEntry {
 
 /// REST client for Daytona's sandbox + toolbox APIs.
 ///
-/// Endpoint shapes match the live API as of May 2026 — see
-/// https://www.daytona.io/docs/en/process-code-execution/ and
-/// https://www.daytona.io/docs/en/file-system-operations/.
+/// v2 contracts: https://www.daytona.com/docs/openapi.json and
+/// https://www.daytona.com/docs/toolbox-openapi.json. The v0 paths
+/// remain separate for explicitly configured legacy deployments.
 ///
 /// **Naming/test-seam pattern:** Daytona speaks plain HTTP, so the
 /// concrete `DaytonaClient` accepts an `http.Client` for tests to
@@ -78,7 +78,7 @@ class DaytonaClient {
 
   /// Creates a fresh sandbox.
   ///
-  /// Endpoint: `POST <apiBaseUrl>/sandbox`
+  /// v0 endpoint: `POST <apiBaseUrl>/sandbox`
   /// Body: `{"snapshot": "<name>"}` when [DaytonaConfig.snapshot] is
   /// set, otherwise `{}` — letting Daytona apply the org's default
   /// snapshot. Sending `cpu`/`memory`/`disk` alongside a snapshot
@@ -89,6 +89,7 @@ class DaytonaClient {
   /// host (region-specific), which we use for every subsequent
   /// toolbox call unless [DaytonaConfig.toolboxBaseUrlOverride] is set.
   Future<DaytonaSandbox> createSandbox() async {
+    if (!config.usesV0) return _createSandboxV2();
     final body = config.snapshot != null && config.snapshot!.isNotEmpty
         ? {'snapshot': config.snapshot}
         : <String, dynamic>{};
@@ -130,11 +131,125 @@ class DaytonaClient {
 
   /// Stops a running sandbox and releases its resources.
   ///
-  /// Endpoint: `DELETE <apiBaseUrl>/sandbox/{id}`
+  /// v0: `DELETE /sandbox/{id}`; v2: `DELETE /sandboxes/{id}`.
   Future<void> stopSandbox(String sandboxId) async {
-    await _delete(
-      endpoint: 'stop_sandbox',
-      uri: Uri.parse('${config.apiBaseUrl}/sandbox/$sandboxId'),
+    final path = config.usesV0 ? '/sandbox' : '/sandboxes';
+    final uri = _apiUri('$path/${Uri.encodeComponent(sandboxId)}');
+    final res = await _delete(endpoint: 'stop_sandbox', uri: uri);
+    if (!config.usesV0 && res.statusCode != 404) {
+      await _waitForSandboxState(sandboxId, 'deleted', config.startTimeout);
+    }
+  }
+
+  Future<DaytonaSandbox> _createSandboxV2() async {
+    if (config.apiVersion != 2 ||
+        config.sandboxTimeoutSeconds < 1 ||
+        config.sandboxTimeoutSeconds > 2147483647) {
+      throw ArgumentError('Invalid Daytona v2 version or sandbox lifetime');
+    }
+    final body = <String, dynamic>{
+      'persistent': false,
+      'wait_seconds': 0,
+      'create_timeout_seconds': math.max(1, config.startTimeout.inSeconds),
+      'lifecycle_policy': {
+        'timeout_seconds': config.sandboxTimeoutSeconds,
+        'on_timeout': 'delete',
+      },
+      if (config.effectiveImage?.isNotEmpty == true)
+        'image': config.effectiveImage,
+      if (config.regionId?.isNotEmpty == true) 'region_id': config.regionId,
+    };
+    final clock = Stopwatch()..start();
+    final res = await _postApi(
+      endpoint: 'create_sandbox',
+      path: '/sandboxes',
+      body: body,
+      timeout: config.startTimeout,
+    );
+    final json = _decodeJson(res, 'create_sandbox');
+    final id = json['id'];
+    if (id is! String || id.isEmpty) {
+      throw const RuntimeApiException(
+        runtimeId: 'daytona',
+        endpoint: 'create_sandbox',
+        message: 'response missing sandbox id',
+      );
+    }
+    try {
+      final running = json['status'] == 'running'
+          ? json
+          : await _waitForSandboxState(
+              id,
+              'running',
+              config.startTimeout - clock.elapsed,
+            );
+      final toolbox = running['toolbox_proxy_url'] ?? json['toolbox_proxy_url'];
+      if (toolbox is! String || toolbox.isEmpty) {
+        throw const RuntimeApiException(
+          runtimeId: 'daytona',
+          endpoint: 'create_sandbox',
+          message: 'response missing toolbox_proxy_url',
+        );
+      }
+      return DaytonaSandbox(id: id, state: 'running', toolboxBaseUrl: toolbox);
+    } catch (_) {
+      // The runtime cannot clean up a create that never returned its ID.
+      // Clean up here instead; the configured lifetime is a fallback.
+      await _bestEffort(() => stopSandbox(id));
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> _waitForSandboxState(
+    String id,
+    String target,
+    Duration timeout,
+  ) async {
+    final clock = Stopwatch()..start();
+    while (clock.elapsed < timeout) {
+      final remainingMs = (timeout - clock.elapsed).inMilliseconds;
+      if (remainingMs <= 0) break;
+      final waitMs = math.min(remainingMs, 60000);
+      final uri = _apiUri('/sandboxes/${Uri.encodeComponent(id)}').replace(
+        queryParameters: {
+          if (target == 'deleted') 'wait_exact': target else 'wait': target,
+          'timeout_ms': '$waitMs',
+        },
+      );
+      final res = await _bounded(
+        _http.get(uri, headers: _headers()),
+        Duration(milliseconds: remainingMs),
+        'wait_sandbox',
+      );
+      if (target == 'deleted' && res.statusCode == 404) return {};
+      _ensureOk(res, 'wait_sandbox');
+      final json = _decodeJson(res, 'wait_sandbox');
+      final status = json['status'];
+      if (status == target) return json;
+      if (const {'failed', 'lost'}.contains(status) ||
+          (target == 'running' &&
+              const {
+                'failed',
+                'lost',
+                'stopped',
+                'deleted',
+                'deleting',
+                'stopping',
+                'paused',
+                'pausing',
+              }.contains(status))) {
+        throw RuntimeApiException(
+          runtimeId: 'daytona',
+          endpoint: 'wait_sandbox',
+          message: 'sandbox did not reach $target (status: $status)',
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    throw RuntimeApiException(
+      runtimeId: 'daytona',
+      endpoint: 'wait_sandbox',
+      message: 'sandbox did not reach $target before timeout',
     );
   }
 
@@ -142,7 +257,7 @@ class DaytonaClient {
 
   /// Runs [command] synchronously and waits for completion.
   ///
-  /// Endpoint: `POST <toolboxBaseUrl>/{id}/process/execute`
+  /// v0 endpoint: `POST <toolboxBaseUrl>/{id}/process/execute`
   /// Body: `{"command": <cmd>, "cwd"?: <cwd>, "timeout"?: <ms>}`
   /// Response: `{"result": "...", "exitCode": N}`
   Future<DaytonaExecResult> execCapture(
@@ -151,6 +266,9 @@ class DaytonaClient {
     Duration? timeout,
     String? cwd,
   }) async {
+    if (!config.usesV0) {
+      return _execCaptureV2(sandbox, command, timeout: timeout, cwd: cwd);
+    }
     final body = <String, dynamic>{'command': command};
     if (cwd != null) body['cwd'] = cwd;
     if (timeout != null) body['timeout'] = timeout.inMilliseconds;
@@ -169,15 +287,26 @@ class DaytonaClient {
 
   /// Creates a long-lived process session inside the sandbox.
   ///
-  /// Endpoint: `POST <toolboxBaseUrl>/{id}/process/session`
+  /// v0 endpoint: `POST <toolboxBaseUrl>/{id}/process/session`
   /// Body: `{"sessionId": "<sid>"}`
-  Future<void> createSession(DaytonaSandbox sandbox, String sessionId) async {
+  Future<String> createSession(DaytonaSandbox sandbox, String sessionId) async {
+    if (!config.usesV0) {
+      final res = await _postToolbox(
+        endpoint: 'create_session',
+        sandbox: sandbox,
+        path: '/processes',
+        body: {'kind': 'session', 'name': sessionId},
+        timeout: config.startTimeout,
+      );
+      return _processId(res, 'create_session');
+    }
     await _postToolbox(
       endpoint: 'create_session',
       sandbox: sandbox,
       path: '/process/session',
       body: {'sessionId': sessionId},
     );
+    return sessionId;
   }
 
   /// Starts a command inside an existing session. With [runAsync] true
@@ -185,7 +314,7 @@ class DaytonaClient {
   /// caller polls [getSessionCommandLogs] + [getSessionCommandStatus]
   /// for output and completion.
   ///
-  /// Endpoint: `POST <toolboxBaseUrl>/{id}/process/session/{sid}/exec`
+  /// v0 endpoint: `POST <toolboxBaseUrl>/{id}/process/session/{sid}/exec`
   /// Body: `{"command": <cmd>, "runAsync": true}`
   /// Response: 202 + `{"cmdId": "<id>", …}` (other fields are
   /// null until the command finishes).
@@ -195,6 +324,30 @@ class DaytonaClient {
     String command, {
     bool runAsync = true,
   }) async {
+    if (!config.usesV0) {
+      final res = await _postToolbox(
+        endpoint: 'session_exec',
+        sandbox: sandbox,
+        path: '/processes',
+        body: {
+          'kind': 'exec',
+          'sessionId': sessionId,
+          'shellCommand': command,
+          if (!runAsync) 'timeoutMs': config.execTimeout.inMilliseconds,
+        },
+        query: runAsync
+            ? null
+            : {
+                'waitMs':
+                    '${math.min(config.execTimeout.inMilliseconds, 600000)}',
+              },
+        timeout: runAsync ? config.startTimeout : config.execTimeout,
+      );
+      return DaytonaSessionCommand(
+        sessionId: sessionId,
+        commandId: _processId(res, 'session_exec'),
+      );
+    }
     final res = await _postToolbox(
       endpoint: 'session_exec',
       sandbox: sandbox,
@@ -231,6 +384,9 @@ class DaytonaClient {
     String sessionId,
     String commandId,
   ) async {
+    if (!config.usesV0) {
+      throw StateError('Use cursor-based readProcessLogs for Daytona v2');
+    }
     final uri = _toolboxUri(
       sandbox,
       '/process/session/$sessionId/command/$commandId/logs',
@@ -250,14 +406,20 @@ class DaytonaClient {
   ) async {
     final uri = _toolboxUri(
       sandbox,
-      '/process/session/$sessionId/command/$commandId',
+      config.usesV0
+          ? '/process/session/$sessionId/command/$commandId'
+          : '/processes/${Uri.encodeComponent(commandId)}',
     );
     final res = await _getToolbox(endpoint: 'session_command_status', uri: uri);
     final json = _decodeJson(res, 'session_command_status');
     final exitCode = json['exitCode'];
     return DaytonaSessionCommandStatus(
-      command: (json['command'] ?? '') as String,
-      exitCode: exitCode is int ? exitCode : null,
+      command: (json['command'] ?? json['shellCommand'] ?? '') as String,
+      exitCode: exitCode is int
+          ? exitCode
+          : !config.usesV0 && json['state'] == 'terminal'
+          ? -1
+          : null,
     );
   }
 
@@ -267,7 +429,12 @@ class DaytonaClient {
   Future<void> deleteSession(DaytonaSandbox sandbox, String sessionId) async {
     await _delete(
       endpoint: 'delete_session',
-      uri: _toolboxUri(sandbox, '/process/session/$sessionId'),
+      uri: _toolboxUri(
+        sandbox,
+        config.usesV0
+            ? '/process/session/$sessionId'
+            : '/processes/${Uri.encodeComponent(sessionId)}',
+      ),
     );
   }
 
@@ -310,13 +477,15 @@ class DaytonaClient {
   /// Lists the contents of a directory.
   ///
   /// Endpoint: `GET <toolboxBaseUrl>/{id}/files/?path=<p>`
-  /// (trailing slash — the no-slash form 301-redirects).
+  /// (v0 requires the trailing slash; v2 documents the no-slash path).
   /// Response: JSON array of `{name, isDir, size, …}`.
   Future<List<DaytonaFsEntry>> listDir(
     DaytonaSandbox sandbox,
     String path,
   ) async {
-    final uri = _toolboxUri(sandbox, '/files/', {'path': path});
+    final uri = _toolboxUri(sandbox, config.usesV0 ? '/files/' : '/files', {
+      'path': path,
+    });
     final res = await _http.get(uri, headers: _headers());
     _ensureOk(res, 'list_files');
     final decoded = jsonDecode(res.body);
@@ -348,6 +517,196 @@ class DaytonaClient {
     );
   }
 
+  // ─── Daytona v2 process API ────────────────────────────────────────────
+
+  String _processId(http.Response res, String endpoint) {
+    final id = _decodeJson(res, endpoint)['id'];
+    if (id is String && id.isNotEmpty) return id;
+    throw RuntimeApiException(
+      runtimeId: 'daytona',
+      endpoint: endpoint,
+      message: 'response missing process id',
+    );
+  }
+
+  Future<DaytonaExecResult> _execCaptureV2(
+    DaytonaSandbox sandbox,
+    String command, {
+    Duration? timeout,
+    String? cwd,
+  }) async {
+    final budget = timeout ?? config.execTimeout;
+    final clock = Stopwatch()..start();
+    final res = await _postToolbox(
+      endpoint: 'execute',
+      sandbox: sandbox,
+      path: '/processes',
+      body: {
+        'kind': 'exec',
+        'shellCommand': command,
+        'timeoutMs': budget.inMilliseconds,
+        'cwd': ?cwd,
+      },
+      timeout: budget,
+    );
+    final id = _processId(res, 'execute');
+    final path = '/processes/${Uri.encodeComponent(id)}';
+    try {
+      int? exitCode;
+      while (clock.elapsed < budget) {
+        final left = (budget - clock.elapsed).inMilliseconds;
+        if (left <= 0) break;
+        final wait = math.min(left, 25000);
+        final waitRes = await _bounded(
+          _http.get(
+            _toolboxUri(sandbox, '$path/wait', {'timeoutMs': '$wait'}),
+            headers: _headers(),
+          ),
+          Duration(milliseconds: left),
+          'execute',
+        );
+        _ensureOk(waitRes, 'execute');
+        final status = _decodeJson(waitRes, 'execute');
+        if (status['exitCode'] is int) {
+          exitCode = status['exitCode'] as int;
+          break;
+        }
+        // A long-poll timeout is not necessarily execution timeout.
+        // Read the record before declaring a command terminal.
+        final record = await _bounded(
+          getSessionCommandStatus(sandbox, '', id),
+          budget - clock.elapsed,
+          'execute',
+        );
+        if (record.exitCode != null) {
+          exitCode = record.exitCode;
+          break;
+        }
+      }
+      if (exitCode == null) {
+        throw RuntimeApiException(
+          runtimeId: 'daytona',
+          endpoint: 'execute',
+          message: 'command timed out after ${budget.inMilliseconds}ms',
+        );
+      }
+      final output = StringBuffer();
+      var cursor = '';
+      // Paginate rather than trusting the inline first log page. The
+      // server provides an EOF bit when all terminal output is drained.
+      final drain = Stopwatch()..start();
+      while (true) {
+        final left = _pollTimeout - drain.elapsed;
+        if (left <= Duration.zero) {
+          throw const RuntimeApiException(
+            runtimeId: 'daytona',
+            endpoint: 'execute',
+            message: 'terminal process logs did not reach EOF before timeout',
+          );
+        }
+        final page = await _bounded(
+          readProcessLogs(sandbox, id, cursor),
+          left,
+          'execute',
+        );
+        output.write(page.output);
+        if (page.eof) break;
+        if (page.nextCursor == cursor) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        cursor = page.nextCursor;
+      }
+      return DaytonaExecResult(exitCode: exitCode, result: output.toString());
+    } finally {
+      // DELETE stops a still-running process and removes its log record.
+      await _bestEffort(
+        () => _delete(
+          endpoint: 'delete_process',
+          uri: _toolboxUri(sandbox, path),
+        ),
+      );
+    }
+  }
+
+  Future<DaytonaLogPage> readProcessLogs(
+    DaytonaSandbox sandbox,
+    String commandId,
+    String cursor,
+  ) async {
+    final res = await _getToolbox(
+      endpoint: 'session_logs',
+      uri: _toolboxUri(
+        sandbox,
+        '/processes/${Uri.encodeComponent(commandId)}/logs',
+        {'encoding': 'text', if (cursor.isNotEmpty) 'cursor': cursor},
+      ),
+    );
+    final json = _decodeJson(res, 'session_logs');
+    final frames = json['frames'];
+    final next = json['nextCursor'];
+    final eof = json['eof'];
+    if (frames is! List ||
+        next is! String ||
+        eof is! bool ||
+        json['truncatedHead'] == true) {
+      throw const RuntimeApiException(
+        runtimeId: 'daytona',
+        endpoint: 'session_logs',
+        message: 'invalid or truncated Daytona process logs',
+      );
+    }
+    final output = StringBuffer();
+    for (final frame in frames) {
+      if (frame is! Map || frame['data'] is! String) {
+        throw const RuntimeApiException(
+          runtimeId: 'daytona',
+          endpoint: 'session_logs',
+          message: 'invalid Daytona log frame',
+        );
+      }
+      output.write(frame['data'] as String);
+    }
+    if (frames.isNotEmpty && next == cursor) {
+      throw const RuntimeApiException(
+        runtimeId: 'daytona',
+        endpoint: 'session_logs',
+        message: 'Daytona log cursor did not advance',
+      );
+    }
+    return DaytonaLogPage(
+      output: output.toString(),
+      nextCursor: next,
+      eof: eof,
+    );
+  }
+
+  Future<void> _bestEffort(Future<dynamic> Function() action) async {
+    try {
+      await action();
+    } catch (_) {
+      /* preserve original result/error */
+    }
+  }
+
+  Uri _apiUri(String path) =>
+      Uri.parse('${config.apiBaseUrl.replaceFirst(RegExp(r'/+$'), '')}$path');
+
+  Future<T> _bounded<T>(
+    Future<T> future,
+    Duration timeout,
+    String endpoint,
+  ) async {
+    try {
+      return await future.timeout(timeout);
+    } on TimeoutException {
+      throw RuntimeApiException(
+        runtimeId: 'daytona',
+        endpoint: endpoint,
+        message: 'request timed out after ${timeout.inMilliseconds}ms',
+      );
+    }
+  }
+
   /// Closes the underlying HTTP client.
   void close() => _http.close();
 
@@ -364,8 +723,9 @@ class DaytonaClient {
     String path, [
     Map<String, String>? query,
   ]) {
-    final base = config.toolboxBaseUrlOverride ?? sandbox.toolboxBaseUrl;
-    return Uri.parse('$base/${sandbox.id}$path')
+    final base = (config.toolboxBaseUrlOverride ?? sandbox.toolboxBaseUrl)
+        .replaceFirst(RegExp(r'/+$'), '');
+    return Uri.parse('$base/${Uri.encodeComponent(sandbox.id)}$path')
         .replace(queryParameters: query);
   }
 
@@ -373,13 +733,17 @@ class DaytonaClient {
     required String endpoint,
     required String path,
     required Map<String, dynamic> body,
+    Duration? timeout,
   }) async {
-    final uri = Uri.parse('${config.apiBaseUrl}$path');
-    final res = await _http.post(
+    final uri = _apiUri(path);
+    final req = _http.post(
       uri,
       headers: _headers(json: true),
       body: jsonEncode(body),
     );
+    final res = timeout == null
+        ? await req
+        : await _bounded(req, timeout, endpoint);
     _ensureOk(res, endpoint);
     return res;
   }
@@ -390,8 +754,9 @@ class DaytonaClient {
     required String path,
     required Map<String, dynamic> body,
     Duration? timeout,
+    Map<String, String>? query,
   }) async {
-    final uri = _toolboxUri(sandbox, path);
+    final uri = _toolboxUri(sandbox, path, query);
     Future<http.Response> req() =>
         _http.post(uri, headers: _headers(json: true), body: jsonEncode(body));
     final http.Response res;
@@ -447,7 +812,10 @@ class DaytonaClient {
     required String endpoint,
     required Uri uri,
   }) async {
-    final res = await _http.delete(uri, headers: _headers());
+    final req = _http.delete(uri, headers: _headers());
+    final res = config.usesV0
+        ? await req
+        : await _bounded(req, _pollTimeout, endpoint);
     if (res.statusCode == 404) return res; // idempotent
     _ensureOk(res, endpoint);
     return res;
@@ -515,4 +883,17 @@ class DaytonaSessionCommandStatus {
   final int? exitCode;
 
   DaytonaSessionCommandStatus({required this.command, required this.exitCode});
+}
+
+/// A single v2 cursor-based page, with the existing combined-output contract.
+class DaytonaLogPage {
+  final String output;
+  final String nextCursor;
+  final bool eof;
+
+  DaytonaLogPage({
+    required this.output,
+    required this.nextCursor,
+    required this.eof,
+  });
 }
